@@ -50,11 +50,12 @@ fn steps() -> Vec<Step> {
         step("and the light one as soon as it is chosen", |w, v| set_theme(w, v, false), DARK, "false"),
         step("the image under the pointer is found", |_, _| {}, &image_address_at(0.5, 0.5), &format!("{IMAGE:?}")),
         step("and nothing where there is none", |_, _| {}, &image_address_at(0.1, 0.1), "\"\""),
+        step("a tab answers in the whole height of its row, up to the edge", |_, v| tab_strip(v), MISSED_CLICKS, "\"\""),
+        // It loads the page that the rest of the test needs.
         step("bars styled by the page keep their size", |_, v| style_bars(v), BAR_WIDTH, "20"),
         step("the person's styles get past the security policy of a site", |_, v| strict_site(v), &styled(), "[0,1,2]"),
         step("and its sizes grow with the fonts instead of being replaced", |_, _| {}, &sized(20, 14), "[12.5,14,20]"),
         step("until the person takes that back", |_, _| {}, &sized(16, 0), "[10,8,16]"),
-        step("a tab answers in the whole height of its row, up to the edge", |_, v| tab_strip(v), MISSED_CLICKS, "\"\""),
     ];
     // On macOS it depends on the mouse and on a setting of the system.
     if !cfg!(target_os = "macos") {
