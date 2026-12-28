@@ -709,6 +709,16 @@ pub struct TitlebarMetrics {
     pub maximized: bool,
 }
 
+impl TitlebarMetrics {
+    /// Whether the window is dragged from here: the empty part of the row of tabs. All in logical pixels,
+    /// from the top left corner of a window that is `width` wide.
+    pub fn drags_at(&self, x: f64, y: f64, width: f64) -> bool {
+        !self.fullscreen
+            && (0.0..f64::from(self.drag_height)).contains(&y)
+            && (f64::from(self.left_reserved)..width - f64::from(self.right_reserved)).contains(&x)
+    }
+}
+
 /// Fill the monitor that the window is on (`metrics.fullscreen`), or go back to the place and size from
 /// before. The hooks of the window learn it first: Windows asks them for the inside of the window while
 /// it changes, and with the old answer the page ended where the taskbar begins.
@@ -734,4 +744,22 @@ pub struct ClearKinds {
     pub everything: bool,
     /// Optional Unix timestamp cutoff (when set, clear only data at or after this time).
     pub since_epoch_secs: Option<i64>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_is_dragged_by_the_empty_part_of_the_row_of_tabs() {
+        let row = TitlebarMetrics { drag_height: 40, left_reserved: 300, right_reserved: 44, ..Default::default() };
+        let drags = |x, y| row.drags_at(x, y, 1000.0);
+        assert!(drags(300.0, 0.0) && drags(955.0, 39.0));
+        assert!(!drags(299.0, 10.0), "a tab");
+        assert!(!drags(956.0, 10.0), "a button");
+        assert!(!drags(500.0, 40.0) && !drags(500.0, -1.0), "the row under it, and outside");
+        assert!(!TitlebarMetrics { fullscreen: true, ..row }.drags_at(500.0, 10.0, 1000.0));
+        assert!(!TitlebarMetrics::default().drags_at(500.0, 0.0, 1000.0), "nobody has said yet where it is");
+        assert!(!TitlebarMetrics { left_reserved: 1000, ..row }.drags_at(990.0, 10.0, 1000.0), "no room is left");
+    }
 }

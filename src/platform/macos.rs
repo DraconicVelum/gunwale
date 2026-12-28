@@ -310,8 +310,18 @@ fn keys_pressed(event: &NSEvent) -> Option<keys::Pressed> {
     ))
 }
 
-/// A window and who gets to know about its keys.
-type Listener = (Weak<NSWindow>, Rc<dyn Fn(WindowEventSignal)>);
+/// A window, who gets to know about its keys, and where it is dragged from.
+struct Listener {
+    window: Weak<NSWindow>,
+    tell: Rc<dyn Fn(WindowEventSignal)>,
+    titlebar: TitlebarMetrics,
+}
+
+impl Listener {
+    fn is_of(&self, window: &NSWindow) -> bool {
+        self.window.load().is_some_and(|ours| std::ptr::eq(&*ours, window))
+    }
+}
 
 thread_local! {
     static LISTENERS: RefCell<Vec<Listener>> = const { RefCell::new(Vec::new()) };
@@ -331,8 +341,8 @@ pub fn install_window_hooks(window: &Window, proxy_cb: Rc<dyn Fn(WindowEventSign
     // SAFETY: `ns_window()` is the live `NSWindow` owned by tao on the main thread.
     let ours = Weak::new(unsafe { &*ptr });
     LISTENERS.with_borrow_mut(|all| {
-        all.retain(|(window, _)| window.load().is_some());
-        all.push((ours, proxy_cb));
+        all.retain(|one| one.window.load().is_some());
+        all.push(Listener { window: ours, tell: proxy_cb, titlebar: TitlebarMetrics::default() });
     });
     WATCHING.call_once(|| watch_input(mtm));
 }
@@ -343,8 +353,7 @@ fn watch_input(mtm: MainThreadMarker) {
         // SAFETY: AppKit passes a live event for the duration of the block.
         let key = unsafe { event.as_ref() };
         let Some(window) = key.window(mtm) else { return event.as_ptr() };
-        let is_its = |of: &Weak<NSWindow>| of.load().is_some_and(|of| std::ptr::eq(&*of, &*window));
-        let tell = LISTENERS.with_borrow(|all| all.iter().find(|(of, _)| is_its(of)).map(|(_, tell)| Rc::clone(tell)));
+        let tell = LISTENERS.with_borrow(|all| all.iter().find(|one| one.is_of(&window)).map(|one| Rc::clone(&one.tell)));
         let Some(tell) = tell else { return event.as_ptr() };
         super::note_input();
         match keys_pressed(key) {
@@ -355,12 +364,18 @@ fn watch_input(mtm: MainThreadMarker) {
             None => event.as_ptr(),
         }
     });
-    let on_mouse = RcBlock::new(|event: NonNull<NSEvent>| -> *mut NSEvent {
+    let on_mouse = RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
         super::note_input();
         // SAFETY: AppKit passes a live event for the duration of the block.
         let click = unsafe { event.as_ref() };
         if click.r#type() == NSEventType::LeftMouseDown {
-            PRESSED.set(Some(click.retain()));
+            // The second press of a double click makes the window large: the page answers it.
+            let from = click.window(mtm).filter(|window| click.clickCount() == 1 && drags_from(window, click));
+            // The page asks for this one too, some moves later.
+            PRESSED.set(from.is_none().then(|| click.retain()));
+            if let Some(window) = from {
+                window.performWindowDragWithEvent(click);
+            }
         }
         event.as_ptr()
     });
@@ -373,8 +388,28 @@ fn watch_input(mtm: MainThreadMarker) {
     }
 }
 
-/// No-op on macOS (titlebar dragging uses native AppKit hit-testing / drag).
-pub fn set_titlebar_metrics(_window: &Window, _metrics: TitlebarMetrics) {}
+/// AppKit moves a window well only when it is asked while the press is on its way. The page would ask some
+/// moves of the mouse later, so it says beforehand where the empty part of the row of tabs is.
+pub fn set_titlebar_metrics(window: &Window, metrics: TitlebarMetrics) {
+    let ptr = window.ns_window() as *const NSWindow;
+    if ptr.is_null() {
+        return;
+    }
+    // SAFETY: `ns_window()` is the live `NSWindow` owned by tao on the main thread.
+    let ours = unsafe { &*ptr };
+    LISTENERS.with_borrow_mut(|all| {
+        if let Some(one) = all.iter_mut().find(|one| one.is_of(ours)) {
+            one.titlebar = metrics;
+        }
+    });
+}
+
+fn drags_from(window: &NSWindow, press: &NSEvent) -> bool {
+    let (at, size) = (press.locationInWindow(), window.frame().size);
+    LISTENERS.with_borrow(|all| {
+        all.iter().any(|one| one.is_of(window) && one.titlebar.drags_at(at.x, size.height - at.y, size.width))
+    })
+}
 
 pub fn minimize_window(window: &Window) {
     window.set_minimized(true);
@@ -395,8 +430,8 @@ pub fn close_window(window: &Window) {
     }
 }
 
-/// AppKit wants the press that the drag began with. The page asks some moves of the mouse later, and
-/// `tao` hands over the event of that moment, with which the window stays where it is.
+/// From the empty places that [`set_titlebar_metrics`] doesn't know, beside the address bar. AppKit wants
+/// the press that the drag began with: `tao` hands over the event of this moment.
 pub fn start_drag_window(window: &Window) {
     let ptr = window.ns_window() as *const NSWindow;
     if let Some(press) = PRESSED.take()

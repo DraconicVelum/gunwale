@@ -1437,9 +1437,10 @@ fn popup(
     page.evaluate_script(OPEN_WINDOW).expect("the page runs scripts");
     wait_for(Duration::from_secs(5), || !titles().is_empty());
     check("an empty one says so", &titles(), "about:blank");
-    let closed = platform::close_popups(&page);
+    // The one that its page closed may still be on the list for a moment.
+    let closed = platform::close_popups(&page) > 0;
     wait_for(Duration::from_secs(5), || titles().is_empty());
-    check("and it closes with the window of its page", &format!("{closed}{}", titles()), "1");
+    check("and it closes with the window of its page", &format!("{closed}{}", titles()), "true");
 }
 
 /// The tabs of a private window are one session, that no other window has. Each had one of its own until
