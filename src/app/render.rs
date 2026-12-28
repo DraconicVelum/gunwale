@@ -32,6 +32,8 @@ struct TabInfo<'a> {
     audio: bool,
     muted: bool,
     group_id: Option<TabGroupId>,
+    /// Belongs to a Split View, also while another tab has the window.
+    paired: bool,
 }
 
 #[derive(Serialize)]
@@ -284,6 +286,7 @@ impl Browser {
         } else {
             Vec::new()
         };
+        let pair = self.tabs.pair();
         ChromeState {
             tabs: self
                 .tabs
@@ -300,6 +303,7 @@ impl Browser {
                     audio: t.playing_audio,
                     muted: t.muted,
                     group_id: t.group_id,
+                    paired: pair.is_some_and(|sv| sv.has(t.id)),
                 })
                 .collect(),
             active_id: self.tabs.active_id(),

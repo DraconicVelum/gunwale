@@ -2,7 +2,7 @@
 
 How to keep the browser's look and feel consistent as it changes. Everything here describes the current code. When you change the design, change the code and this file together.
 
-Sources of truth: `VERSIONING.md` (channels **Harbor** / **Open Sea**, codenames — current **1.0-b8 — Keel**), `ui/shared/tokens.css` (tokens & 18 themes + custom), `ui/chrome/styles.css` (top bar), `ui/chrome/ntp.js` (New Tab page), `ui/pages/pages.css` (shared by every internal page) plus one page-only sheet each for `settings.css`, `stats.css`, `welcome.css` and `error.css`, `ui/pages/lists.js` (list pages & modals), `ui/overlay/overlay.css` (popovers, Downloads popover, native context menus, login popups, find bar, suggestions), `ui/locales/en.json`, `pt-BR.json`, `fr.json` and `ru.json` (all text, 1,850 keys, 100% key parity), `src/config.rs` (`Appearance`, `Theme`).
+Sources of truth: `VERSIONING.md` (channels **Harbor** / **Open Sea**, codenames — current **1.0-b8 — Keel**), `ui/shared/tokens.css` (tokens & 18 themes + custom), `ui/chrome/styles.css` (top bar), `ui/chrome/ntp.js` (New Tab page), `ui/pages/pages.css` (shared by every internal page) plus one page-only sheet each for `settings.css`, `stats.css`, `welcome.css` and `error.css`, `ui/pages/lists.js` (list pages & modals), `ui/overlay/overlay.css` (popovers, Downloads popover, native context menus, login popups, find bar, suggestions), `ui/locales/en.json`, `pt-BR.json`, `fr.json` and `ru.json` (all text, 1,851 keys, 100% key parity), `src/config.rs` (`Appearance`, `Theme`).
 
 ## 1. Principles
 
@@ -152,6 +152,8 @@ Tab states, in order of visual weight:
 The progress bar is 2px, accent, at the bottom edge of the top bar, scaled with `transform`.
 
 **Split View** leaves a 6px bar between the two pages (`split_gap` in `src/webview.rs`). Dragging it resizes them (25 to 75%), in every layout; the cursor changes over it.
+
+The two tabs belong together until the person ends Split View, puts one of them to sleep, closes one, or joins other tabs. Any other tab has the window alone, and either of the two brings both back, also after a restart. While one of them shows the New Tab page it has the window alone too, because the top bar draws that page. Both keep the accent border in the strip meanwhile. The button is off, and says why, when there are no two pages.
 
 Tab icons show the site's **favicon**; the colored monogram is the fallback while it loads or when a site has none.
 

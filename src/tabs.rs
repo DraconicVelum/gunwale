@@ -10,6 +10,8 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
+use crate::protocol::{self, InternalPage};
+
 pub type TabId = u64;
 pub type TabGroupId = u64;
 
@@ -113,7 +115,7 @@ pub enum SplitOrientation {
     Vertical,
 }
 
-/// Active split-view pair reusing two existing tab WebViews.
+/// Two tabs that the person put side by side, in the views that they have.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SplitView {
@@ -121,6 +123,12 @@ pub struct SplitView {
     pub secondary: TabId,
     pub ratio: f32,
     pub orientation: SplitOrientation,
+}
+
+impl SplitView {
+    pub fn has(&self, id: TabId) -> bool {
+        self.primary == id || self.secondary == id
+    }
 }
 
 /// Matching open tab returned by [`TabManager::search`].
@@ -341,7 +349,7 @@ pub struct TabManager {
     groups: Vec<TabGroup>,
     next_group_id: TabGroupId,
     mru: Vec<TabId>,
-    split_view: Option<SplitView>,
+    pair: Option<SplitView>,
 }
 
 impl Default for TabManager {
@@ -380,7 +388,7 @@ impl TabManager {
             groups: Vec::new(),
             next_group_id: 1,
             mru: Vec::new(),
-            split_view: None,
+            pair: None,
         }
     }
 
@@ -522,11 +530,13 @@ impl TabManager {
     pub fn activate(&mut self, id: TabId, now: Instant) -> Option<Activation> {
         self.get(id)?;
         let previous = self.active.filter(|&p| p != id);
-        if let Some(prev) = previous.and_then(|p| self.get_mut(p)) {
-            if prev.state == TabState::Active {
-                prev.state = TabState::Background;
+        let halves = self.split_view().map(|sv| [sv.primary, sv.secondary]);
+        for left in previous.into_iter().chain(halves.into_iter().flatten()) {
+            let Some(tab) = self.get_mut(left) else { continue };
+            if tab.state == TabState::Active {
+                tab.state = TabState::Background;
             }
-            prev.last_active_at = now;
+            tab.last_active_at = now;
         }
         let tab = self.get_mut(id)?;
         let needs_wake = tab.state == TabState::Sleeping;
@@ -543,7 +553,7 @@ impl TabManager {
     pub fn next_after_closing(&self, closing: &[TabId]) -> Option<TabId> {
         let stays = |id: TabId| !closing.contains(&id);
         let active = self.active?;
-        if let Some(split) = self.split_view.filter(|_| self.is_in_split(active)) {
+        if let Some(split) = self.split_view() {
             let other = if split.primary == active { split.secondary } else { split.primary };
             if stays(other) {
                 return Some(other);
@@ -584,9 +594,7 @@ impl TabManager {
             self.closed.pop_front();
         }
         self.mru.retain(|&tid| tid != id);
-        if self.is_in_split(id) {
-            self.split_view = None;
-        }
+        self.pair.take_if(|pair| pair.has(id));
         if let Some(gid) = tab.group_id {
             self.prune_empty_group(gid);
         }
@@ -997,8 +1005,17 @@ impl TabManager {
 
     // ── Split View ──────────────────────────────────────────────────────
 
+    /// The two tabs that belong together until the person ends it, or closes one of them.
+    pub fn pair(&self) -> Option<SplitView> {
+        self.pair
+    }
+
+    /// The pair while it is on the screen: with one of its tabs in front. Any other tab has the window
+    /// alone, and so has a New Tab page, which the top bar draws in the whole of it.
     pub fn split_view(&self) -> Option<SplitView> {
-        self.split_view
+        let pair = self.pair.filter(|pair| self.active.is_some_and(|id| pair.has(id)))?;
+        let has_page = |id| self.get(id).is_some_and(|t| protocol::page_of(&t.url) != Some(InternalPage::NewTab));
+        (has_page(pair.primary) && has_page(pair.secondary)).then_some(pair)
     }
 
     pub fn enter_split(
@@ -1010,7 +1027,7 @@ impl TabManager {
         if primary == secondary || self.get(primary).is_none() || self.get(secondary).is_none() {
             return false;
         }
-        self.split_view = Some(SplitView { primary, secondary, ratio: 0.5, orientation });
+        self.pair = Some(SplitView { primary, secondary, ratio: 0.5, orientation });
         true
     }
 
@@ -1021,11 +1038,11 @@ impl TabManager {
     }
 
     pub fn exit_split(&mut self) -> bool {
-        self.split_view.take().is_some()
+        self.pair.take().is_some()
     }
 
     pub fn swap_split(&mut self) -> bool {
-        let Some(sv) = self.split_view.as_mut() else {
+        let Some(sv) = self.pair.as_mut() else {
             return false;
         };
         std::mem::swap(&mut sv.primary, &mut sv.secondary);
@@ -1036,7 +1053,7 @@ impl TabManager {
         if ratio.is_nan() {
             return false;
         }
-        let Some(sv) = self.split_view.as_mut() else {
+        let Some(sv) = self.pair.as_mut() else {
             return false;
         };
         sv.ratio = ratio.clamp(0.25, 0.75);
@@ -1044,7 +1061,7 @@ impl TabManager {
     }
 
     pub fn set_split_orientation(&mut self, orientation: SplitOrientation) -> bool {
-        let Some(sv) = self.split_view.as_mut() else {
+        let Some(sv) = self.pair.as_mut() else {
             return false;
         };
         sv.orientation = orientation;
@@ -1052,7 +1069,7 @@ impl TabManager {
     }
 
     pub fn is_in_split(&self, id: TabId) -> bool {
-        self.split_view.is_some_and(|sv| sv.primary == id || sv.secondary == id)
+        self.split_view().is_some_and(|sv| sv.has(id))
     }
 
     // ── Tab Search ──────────────────────────────────────────────────────
@@ -1186,7 +1203,7 @@ mod tests {
                 assert!(g.pinned_to_bookmarks || m.tabs().iter().any(|t| t.group_id == Some(g.id)), "step {step}: {g:?}");
             }
             assert!(m.active_id().is_none_or(|id| m.get(id).is_some()), "step {step}");
-            assert!(m.split_view().is_none_or(|s| m.get(s.primary).is_some() && m.get(s.secondary).is_some()), "step {step}");
+            assert!(m.pair().is_none_or(|s| m.get(s.primary).is_some() && m.get(s.secondary).is_some()), "step {step}");
             assert!(m.next_id_mru().is_none_or(|id| m.get(id).is_some()), "step {step}");
         }
     }
@@ -1764,12 +1781,49 @@ mod tests {
     }
 
     #[test]
+    fn a_split_view_waits_while_another_tab_has_the_window() {
+        let now = Instant::now();
+        let later = |secs| now + Duration::from_secs(secs);
+        let mut m = TabManager::new();
+        let [c, a, b] = ["c", "a", "b"].map(|url| open(&mut m, url, now));
+        m.activate(a, now);
+        assert!(m.enter_split(a, b, SplitOrientation::Horizontal) && m.set_split_ratio(0.3));
+        let pair = m.split_view();
+        assert!(pair.is_some());
+
+        // A tab that is open, a new one, and back by either half.
+        m.activate(c, later(10));
+        assert_eq!((m.split_view(), m.pair(), m.is_in_split(a)), (None, pair, false));
+        // Both were on the screen until then: the page beside the active one is not older.
+        assert_eq!([a, b].map(|id| m.get(id).unwrap().last_active_at), [later(10); 2]);
+        m.activate(b, later(20));
+        assert_eq!(m.split_view(), pair);
+        let new = m.open("gunwale://newtab", "", Placement::End, false, false, later(30));
+        m.activate(new, later(30));
+        assert_eq!(m.split_view(), None);
+        m.close(new, later(40));
+        assert_eq!(m.split_view(), pair, "the nearest tab is one of the two");
+
+        // The New Tab page takes the whole window, and gives it back.
+        m.set_url(b, "gunwale://newtab");
+        assert_eq!((m.split_view(), m.pair()), (None, pair));
+        m.set_url(b, "b");
+        assert_eq!(m.split_view(), pair);
+
+        // Only one of the two, or the person, ends it.
+        m.activate(c, later(50));
+        m.close(a, later(60));
+        assert_eq!(m.pair(), None);
+    }
+
+    #[test]
     fn split_view_lifecycle_and_auto_exit_on_close() {
         let now = Instant::now();
         let mut m = TabManager::new();
         let a = open(&mut m, "a", now);
         let b = open(&mut m, "b", now);
         let c = open(&mut m, "c", now);
+        m.activate(a, now);
 
         assert_eq!(m.split_view(), None);
         assert!(!m.enter_split(a, a, SplitOrientation::Horizontal));
@@ -1821,7 +1875,7 @@ mod tests {
         let d = open(&mut m, "d", now);
         assert!(m.enter_split(b, d, SplitOrientation::Horizontal));
         assert!(m.exit_split());
-        assert_eq!(m.split_view(), None);
+        assert_eq!(m.pair(), None);
     }
 
     #[test]

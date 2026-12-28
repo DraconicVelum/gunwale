@@ -1355,8 +1355,9 @@ impl Views {
         platform::focus_view(&self.chrome);
     }
 
-    pub fn set_split(&mut self, split: Option<SplitView>) {
-        self.split = split;
+    /// The two tabs that share the window from now on. Returns the ones that did until now.
+    pub fn set_split(&mut self, split: Option<SplitView>) -> Option<SplitView> {
+        std::mem::replace(&mut self.split, split)
     }
 
     /// Whether the pointer is on the bar between the two split tabs.

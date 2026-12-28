@@ -405,7 +405,7 @@
       el.classList.toggle("in-group", !!group);
       el.classList.toggle("group-first", isGroupFirst);
       el.classList.toggle("group-last", isGroupLast);
-      el.classList.toggle("in-split", inSplit);
+      el.classList.toggle("in-split", !!tab.paired);
       if (group) el.dataset.groupColor = group.color || "blue";
       else delete el.dataset.groupColor;
       // What is on screen stays in the strip, also when its group is closed.
@@ -710,7 +710,8 @@
     els.timeMachine.classList.toggle("has-snapshots", !!state.hasSnapshots);
     els.splitBtn.hidden = !tb.splitView;
     els.splitBtn.classList.toggle("on", !!state.split);
-    els.splitBtn.disabled = tabs < 2 && !state.split;
+    els.splitBtn.disabled = !state.split && splitPartner({ id: state.activeId }) === null;
+    setTip(els.splitBtn, els.splitBtn.disabled ? MB.t("chrome.splitNeedsTwo") : MB.withKeys(MB.t("chrome.splitView"), "toggle-split"));
     els.tabCount.hidden = !tb.tabCount;
     if (tb.tabCount) {
       setText(els.tabCount.firstChild, tabs > 99 ? "99+" : String(tabs));
@@ -1414,7 +1415,7 @@
     };
   });
 
-  // The tab to put beside the dragged one: the one that was active, or else the first. The New Tab
+  // The tab to put beside this one: the one that was active when it is dragged, or else the first. The New Tab
   // page can't be half of the window, as this page draws it in the whole of it.
   function splitPartner(d) {
     var fits = state ? state.tabs.filter(function (t) { return addressText(t.url, true) !== ""; }) : [];

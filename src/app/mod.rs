@@ -1844,18 +1844,11 @@ impl Browser {
         self.leave_page_full_screen(Some(act.current));
         self.hide_overlay();
         self.opened_behind = None;
-        let stay_in_split = self.tabs.split_view().is_some_and(|sv| sv.primary == act.current || sv.secondary == act.current);
-        let mut previous: Vec<TabId> = Vec::new();
-        if !stay_in_split
-            && let Some(sv) = self.tabs.split_view()
-        {
-            self.tabs.exit_split();
-            self.views.set_split(None);
-            previous.extend([sv.primary, sv.secondary]);
-        }
-        previous.extend(act.previous.filter(|&prev| !(stay_in_split && self.tabs.is_in_split(prev))));
-        previous.retain(|&t| t != act.current && self.views.has_view(t));
-        previous.dedup();
+        // A Split View that this tab is no half of leaves the screen, and waits for one of its tabs.
+        let halves = self.views.set_split(self.tabs.split_view()).map(|sv| [sv.primary, sv.secondary]);
+        let mut previous: Vec<TabId> = halves.into_iter().flatten().collect();
+        previous.extend(act.previous.filter(|prev| !previous.contains(prev)));
+        previous.retain(|&t| t != act.current && !self.tabs.is_in_split(t) && self.views.has_view(t));
         if self.shows_card_pictures() {
             // While it is still drawn.
             previous.iter().for_each(|&t| self.take_card_picture(t));
@@ -1871,12 +1864,7 @@ impl Browser {
             self.create_view(act.current, &url, previous.is_empty() && !self.views.shows_new_tab());
         }
         self.show_over(previous, act.current, new_tab);
-        if stay_in_split {
-            self.sync_split_views();
-        } else {
-            self.views.set_split(self.tabs.split_view());
-            self.relayout();
-        }
+        self.sync_split_views();
         if new_tab {
             self.focus_address_bar();
         }
@@ -1970,9 +1958,10 @@ impl Browser {
 
     /// The active tab covers these: they stay drawn under it for a while where that is possible.
     /// Not under the New Tab page: the top bar draws it, and what is under it shows for a frame
-    /// when it changes.
+    /// when it changes. Nor under two pages: it would show between them, and take the mouse there.
     fn retire(&mut self, mut tabs: Vec<TabId>) {
-        let keep = platform::CAN_RAISE && !self.energy_saver_active() && !self.layout().expanded;
+        let covered = !self.layout().expanded && self.tabs.split_view().is_none();
+        let keep = platform::CAN_RAISE && !self.energy_saver_active() && covered;
         if !keep {
             tabs.extend(self.leaving.take_warm());
         }
@@ -2021,9 +2010,13 @@ impl Browser {
         self.relayout();
     }
 
+    /// Show the pages that the window has now: both halves of the Split View, or the active one alone.
     fn sync_split_views(&mut self) {
         let split = self.tabs.split_view();
-        self.views.set_split(split);
+        if let Some(old) = self.views.set_split(split) {
+            self.put_away(old.primary);
+            self.put_away(old.secondary);
+        }
         if let Some(sv) = split {
             let active = self.tabs.active_id();
             for tid in [sv.primary, sv.secondary] {
@@ -2033,22 +2026,18 @@ impl Browser {
                     continue;
                 }
                 let Some(url) = self.tabs.get(tid).map(|t| t.url.clone()) else { continue };
-                if !is_new_tab(&url) {
-                    if let Some(tab) = self.tabs.get_mut(tid)
-                        && tab.state == TabState::Sleeping
-                    {
-                        tab.state = if active == Some(tid) { TabState::Active } else { TabState::Background };
-                    }
-                    if self.views.has_view(tid) {
-                        self.views.set_tab_visible(tid, true, false);
-                    } else {
-                        self.create_view(tid, &url, true);
-                    }
+                if let Some(tab) = self.tabs.get_mut(tid)
+                    && tab.state == TabState::Sleeping
+                {
+                    tab.state = if active == Some(tid) { TabState::Active } else { TabState::Background };
+                }
+                if self.views.has_view(tid) {
+                    self.views.set_tab_visible(tid, true, false);
+                } else {
+                    self.create_view(tid, &url, true);
                 }
             }
-            if let Some(act) = active.filter(|&a| a == sv.primary || a == sv.secondary)
-                && self.views.has_view(act)
-            {
+            if let Some(act) = active.filter(|&a| self.views.has_view(a)) {
                 self.views.focus_tab(act);
             }
         }
@@ -2070,21 +2059,10 @@ impl Browser {
         if !self.fits_in_split(primary) || !self.fits_in_split(secondary) {
             return;
         }
-        let old_split = self.tabs.split_view();
         if !self.tabs.enter_split(primary, secondary, orientation) {
             return;
         }
-        if let Some(old) = old_split {
-            for tid in [old.primary, old.secondary] {
-                if tid != primary && tid != secondary && self.tabs.active_id() != Some(tid) {
-                    let can_suspend =
-                        self.tabs.get(tid).is_some_and(|t| !t.playing_audio && !t.loading && !is_new_tab(&t.url));
-                    self.views.set_tab_visible(tid, false, can_suspend);
-                }
-            }
-        }
-        let active = self.tabs.active_id();
-        if active != Some(primary) && active != Some(secondary) {
+        if self.tabs.split_view().is_none() {
             self.activate_tab(primary);
         } else {
             self.sync_split_views();
@@ -2093,22 +2071,10 @@ impl Browser {
     }
 
     fn exit_split_view(&mut self) {
-        let old_split = self.tabs.split_view();
         if !self.tabs.exit_split() {
             return;
         }
-        self.views.set_split(None);
-        if let Some(sv) = old_split {
-            let active = self.tabs.active_id();
-            for tid in [sv.primary, sv.secondary] {
-                if Some(tid) != active {
-                    let can_suspend =
-                        self.tabs.get(tid).is_some_and(|t| !t.playing_audio && !t.loading && !is_new_tab(&t.url));
-                    self.views.set_tab_visible(tid, false, can_suspend);
-                }
-            }
-        }
-        self.relayout();
+        self.sync_split_views();
         // The keyboard may have been in the page that was just hidden.
         self.focus_active();
         self.mark_changed();
@@ -2190,7 +2156,7 @@ impl Browser {
         if self.find.tab == Some(id) {
             self.close_find();
         }
-        let old_split = self.tabs.split_view();
+        let was_half = self.tabs.is_in_split(id);
         self.pending_sleep.remove(&id);
         self.clear_block_counts(id);
         self.https_upgraded.remove(&id);
@@ -2220,26 +2186,14 @@ impl Browser {
         maybe_shrink_map(&mut self.recent_download_tabs);
         maybe_shrink_map(&mut self.pending_aborts);
         if let Some(outcome) = self.tabs.close(id, Instant::now()) {
-            self.views.set_split(self.tabs.split_view());
             if let Some(act) = outcome.activation {
                 // The closed page goes once the next tab is in its place.
                 self.apply_activation(Activation { previous: Some(id), ..act });
             } else {
                 self.views.close_tab_view(id);
             }
-            if outcome.activation.is_none()
-                && let Some(sv) = old_split
-                && self.tabs.split_view().is_none()
-            {
-                let active = self.tabs.active_id();
-                for tid in [sv.primary, sv.secondary] {
-                    if tid != id && Some(tid) != active {
-                        let can_suspend =
-                            self.tabs.get(tid).is_some_and(|t| !t.playing_audio && !t.loading && !is_new_tab(&t.url));
-                        self.views.set_tab_visible(tid, false, can_suspend);
-                    }
-                }
-                self.relayout();
+            if was_half && outcome.activation.is_none() {
+                self.sync_split_views();
             }
         }
         self.mark_changed();
@@ -2462,9 +2416,6 @@ impl Browser {
             || navigation::host_of(&old_url).is_some_and(|h| !self.config.privacy.exception_for(&h).is_empty());
 
         if is_new_tab(display_url) {
-            if self.tabs.is_in_split(id) {
-                self.exit_split_view();
-            }
             if is_active {
                 let left = self.leave_page(id);
                 self.show_over(left, id, true);
@@ -2502,7 +2453,8 @@ impl Browser {
             }
         }
         if is_active {
-            self.relayout();
+            // Half of a Split View has the window alone while it shows the New Tab page.
+            self.sync_split_views();
             if is_new_tab(display_url) {
                 self.focus_address_bar();
             }
@@ -2693,11 +2645,7 @@ impl Browser {
         self.hide_overlay();
         // Before the window: it asks for them while it changes.
         self.views.set_full_screen(self.titlebar_metrics());
-        if self.tabs.split_view().is_some() {
-            self.sync_split_views();
-        } else {
-            self.relayout();
-        }
+        self.sync_split_views();
         self.chrome_dirty = true;
     }
 
@@ -6281,7 +6229,7 @@ fn session_of(tabs: &TabManager, restart: bool, maximized: bool) -> Session {
                 pinned_to_bookmarks: g.pinned_to_bookmarks,
             })
             .collect(),
-        split: tabs.split_view().and_then(|sv| {
+        split: tabs.pair().and_then(|sv| {
             Some(SessionSplit {
                 primary: tabs.index_of(sv.primary)?,
                 secondary: tabs.index_of(sv.secondary)?,
@@ -6439,10 +6387,12 @@ mod tests {
         assert_eq!(front.url, "https://d.test/");
         assert_eq!(front.omnibox_draft.as_deref(), Some("half typed"));
         assert_eq!(front.search_draft.as_deref(), Some("boats"));
-        let split = back.split_view().unwrap();
+        let split = back.pair().unwrap();
         let of = |id| back.get(id).unwrap().url.as_str();
         assert_eq!((of(split.primary), of(split.secondary)), (urls(&tabs)[3].as_str(), urls(&tabs)[2].as_str()));
         assert_eq!((split.ratio, split.orientation), (0.3, SplitOrientation::Vertical));
+        tabs.activate(ids[0], now);
+        assert_eq!(session_of(&tabs, false, false).split, saved.split, "another tab has the window");
     }
 
     #[test]
