@@ -9,7 +9,7 @@
 //!   `WKContentRuleListStore::defaultStore()`, and attached/detached on each
 //!   tab's `WKUserContentController` (respecting per-site pauses).
 //! * **Private windows**: `with_incognito(true)` uses a non-persistent
-//!   `WKWebsiteDataStore`.
+//!   `WKWebsiteDataStore`, which all views of the window share ([`share_engine`]).
 //! * **Page menu**: WebKit's own, plus "Copy image address", which only its GTK port has.
 //! * Popups open as tabs and downloads use wry's portable handlers; mute and
 //!   audio state need private WebKit API and are not available.
@@ -42,11 +42,11 @@ use objc2_foundation::{
 use objc2_quartz_core::{CAGradientLayer, CATransaction};
 use objc2_web_kit::{
     WKContentRuleList, WKContentRuleListStore, WKContentWorld, WKSnapshotConfiguration, WKUserContentController,
-    WKUserScript, WKUserScriptInjectionTime, WKWebView, WKWebsiteDataStore,
+    WKUserScript, WKUserScriptInjectionTime, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
 };
 use tao::platform::macos::{WindowBuilderExtMacOS, WindowExtMacOS};
 use tao::window::{Window, WindowBuilder};
-use wry::{WebView, WebViewBuilder, WebViewExtMacOS, WryWebView};
+use wry::{WebView, WebViewBuilder, WebViewBuilderExtMacos, WebViewExtMacOS, WryWebView};
 
 use super::{
     ClearKinds, Cut, DownloadHooks, EngineOptions, Enough, FilesDone, MemoryDone, NativeFilterFn, PageText, PictureDone, PrivacyRequestPolicy, TabHooks, TabSignal,
@@ -473,8 +473,20 @@ pub fn relate_to_chrome<'a>(builder: WebViewBuilder<'a>, _chrome: &WebView) -> W
     builder
 }
 
-pub fn share_engine<'a>(builder: WebViewBuilder<'a>, _chrome: &WebView) -> WebViewBuilder<'a> {
-    builder
+/// A private window is one session, in memory: `wry` would give each of its views a store of its own, and
+/// a site would not know the person in the next tab. The other windows have the one store of the program.
+pub fn share_engine<'a>(builder: WebViewBuilder<'a>, chrome: &WebView) -> WebViewBuilder<'a> {
+    let Some(main_thread) = MainThreadMarker::new() else { return builder };
+    // SAFETY: plain properties of a live view and of a new object, on the main thread.
+    unsafe {
+        let store = chrome.webview().configuration().websiteDataStore();
+        if store.isPersistent() {
+            return builder;
+        }
+        let configuration = WKWebViewConfiguration::new(main_thread);
+        configuration.setWebsiteDataStore(&store);
+        builder.with_webview_configuration(configuration)
+    }
 }
 
 /// The engine drops the tooltip together with the `title` it came from.
