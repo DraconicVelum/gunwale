@@ -1954,7 +1954,13 @@ fn tune_settings(wv: &webkit2gtk::WebView, options: Option<EngineOptions>) {
 /// answers the first drawing of a view by waiting up to half a second for its picture. A web
 /// process that is starting cannot send one: it needs an answer of this very thread first, so
 /// nothing moves until the time runs out. Draw only the background until it starts to load.
+/// WebKitGTK 2.54 no longer waits, and there the first picture is never sent again: one that came
+/// before the load and wasn't drawn left the page, or our whole window, empty for good.
 fn draw_when_ready(wv: &webkit2gtk::WebView) {
+    // SAFETY: they only read numbers.
+    if unsafe { (wk::webkit_get_major_version(), wk::webkit_get_minor_version()) } >= (2, 54) {
+        return;
+    }
     let compositing = std::env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_none();
     let handlers = Rc::new(RefCell::new(Vec::new()));
     let drawing = wv.connect_draw(|wv, cr| {

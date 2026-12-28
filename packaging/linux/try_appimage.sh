@@ -142,6 +142,15 @@ check "the page is drawn" drawn
 say "The same, extracted"
 open_page extracted http://127.0.0.1:8000/page APPIMAGE_EXTRACT_AND_RUN=1
 check "the page is drawn" drawn
+say "Again and again: the first picture of a page must not get lost"
+for round in 1 2 3 4 5 6 7 8; do
+  profile="${TRY}/profile-again-${round}"
+  cp -r "${TRY}/profile-extracted" "${profile}" && chown -R person "${profile}"
+  : >"${OUT}/server.log"
+  runuser -u person -- env HOME=/home/person XDG_RUNTIME_DIR="${TRY}" DISPLAY="${DISPLAY}" MB_PROFILE_DIR="${profile}" \
+    timeout --kill-after=3 5 "${RUN}" http://127.0.0.1:8000/page >"${OUT}/again-${round}.log" 2>&1
+  check "the page is drawn (${round})" drawn
+done
 say "A page with HTTPS"
 open_page https https://example.com/ APPIMAGE_EXTRACT_AND_RUN=1 | tee "${OUT}/https.txt"
 check "it is in the history with its title" grep -q "Example Domain" "${OUT}/https.txt"
