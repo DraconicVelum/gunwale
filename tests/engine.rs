@@ -1024,6 +1024,17 @@ fn later_script(page: &WebView, check: &mut dyn FnMut(&str, &str, &str) -> i32) 
     arrives("a script that comes later runs at the start of the next page", "one");
     page.load_url(&address.replace("/one", "/two")).expect("the engine loads it");
     arrives("and of the one after it", "two");
+    // A page can take functions out of an empty frame that it has just made: `video_ads` has to be there first.
+    let (tell, told) = std::sync::mpsc::channel();
+    let frame = "(function () { var frame = document.body.appendChild(document.createElement('iframe'));
+        return [typeof frame.contentWindow.document.later, frame.contentWindow.origin === origin].join(' '); })()";
+    let _ = page.evaluate_script_with_callback(frame, move |answer| tell.send(answer).unwrap_or_default());
+    let mut answer = String::new();
+    wait_for(Duration::from_secs(5), || {
+        answer = told.try_recv().unwrap_or(std::mem::take(&mut answer));
+        !answer.is_empty()
+    });
+    check("and is in an empty frame before its page is", &answer, "\"string true\"");
 }
 
 /// Which key systems the engine has for films that sites protect. Windows has to give keys for
