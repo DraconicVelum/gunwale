@@ -350,7 +350,8 @@ fn main() {
                     }
                     #[cfg(not(windows))]
                     keyboard(&window, &mut check);
-                    // On macOS sites get tabs instead.
+                    #[cfg(target_os = "macos")]
+                    private_session(&host, &window, options, &mut check);
                     #[cfg(not(target_os = "macos"))]
                     popup(&engine, &view, &mut check);
                     #[cfg(target_os = "linux")]
@@ -1329,6 +1330,61 @@ fn popup(engine: &Engine, _: &WebView, check: &mut dyn FnMut(&str, &str, &str) -
     unsafe { window.destroy() };
     wait_for(Duration::from_secs(5), || windows() == before);
     check("and it closes with the window of its page", &(windows() - before).to_string(), "0");
+}
+
+/// What a script answers.
+#[cfg(target_os = "macos")]
+fn ask(page: &WebView, script: &str) -> String {
+    let (tell, told) = std::sync::mpsc::channel();
+    page.evaluate_script_with_callback(script, move |answer| drop(tell.send(answer))).expect("the page runs scripts");
+    let mut answer = None;
+    wait_for(Duration::from_secs(5), || {
+        answer = told.try_recv().ok();
+        answer.is_some()
+    });
+    answer.unwrap_or_default()
+}
+
+/// The tabs of a private window are one session, that no other window has. Each had one of its own until
+/// 1.0-b8, and who signed in was a stranger in the next tab (#8).
+#[cfg(target_os = "macos")]
+fn private_session(
+    host: &WebViewHost,
+    window: &Window,
+    options: EngineOptions,
+    check: &mut dyn FnMut(&str, &str, &str) -> i32,
+) {
+    use wry::WebViewExtMacOS;
+
+    let site = app_page();
+    let page = |is_private, chrome: Option<&WebView>| {
+        let (tell, told) = std::sync::mpsc::channel();
+        let mut builder = WebViewBuilder::new().with_url(&site).with_on_page_load_handler(move |event, _| {
+            if matches!(event, wry::PageLoadEvent::Finished) {
+                let _ = tell.send(());
+            }
+        });
+        if let Some(chrome) = chrome {
+            builder = platform::share_engine(builder, chrome);
+        }
+        let options = EngineOptions { is_private, ..options };
+        let page = host.build(window, platform::configure_builder(builder, options)).expect("the page of a tab");
+        wait_for(Duration::from_secs(10), || told.try_recv().is_ok());
+        page
+    };
+    let knows = |page: &WebView| ask(page, "document.cookie + ' ' + localStorage.who");
+    let bar = page(true, None);
+    let first = page(true, Some(&bar));
+    first.evaluate_script("document.cookie = 'who=me'; localStorage.who = 'me'").expect("the page runs scripts");
+    wait_for(Duration::from_millis(500), || false);
+    let second = page(true, Some(&bar));
+    check("the tabs of a private window are one session", &knows(&second), "\"who=me me\"");
+    let other = page(true, None);
+    let seen = [knows(&page(true, Some(&other))), knows(&page(false, None))].join(", ");
+    check("that no other window has", &seen, "\" undefined\", \" undefined\"");
+    // SAFETY: live views, on the main thread.
+    let kept = [&first, &second].map(|page| unsafe { page.webview().configuration().websiteDataStore().isPersistent() });
+    check("and that is only in memory", &format!("{kept:?}"), "[false, false]");
 }
 
 /// A click of the person in the middle of a view, as GTK hands it over. WebKit does not tell which

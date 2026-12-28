@@ -43,6 +43,45 @@ SWIFT
 swiftc -O -o "$WORK/windows" "$WORK/windows.swift" 2>>"$OUT/smoke.log" \
   || fail "could not build the window-list helper"
 
+# Takes the window by the empty part of the row of tabs, as a person does (#8). Without the right to move
+# the mouse (Accessibility) it says so and changes nothing.
+cat > "$WORK/drag.swift" <<'SWIFT'
+import AppKit
+import Foundation
+let pid = Int32(CommandLine.arguments[1]) ?? -1
+func place() -> CGRect? {
+    let opts = CGWindowListOption(arrayLiteral: .optionOnScreenOnly, .excludeDesktopElements)
+    let list = CGWindowListCopyWindowInfo(opts, kCGNullWindowID) as? [[String: Any]] ?? []
+    for w in list where (w[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid {
+        guard let b = w[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b) else { continue }
+        if r.width >= 400 && r.height >= 300 { return r }
+    }
+    return nil
+}
+func mouse(_ type: CGEventType, _ at: CGPoint) {
+    let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: at, mouseButton: .left)
+    if type != .mouseMoved { event?.setIntegerValueField(.mouseEventClickState, value: 1) }
+    event?.post(tap: .cghidEventTap)
+    usleep(30_000)
+}
+guard CGPreflightPostEventAccess() else { print("not allowed to move the mouse"); exit(3) }
+NSRunningApplication(processIdentifier: pid)?.activate(options: [])
+sleep(1)
+guard let before = place() else { print("no window"); exit(2) }
+let start = CGPoint(x: before.minX + before.width * 0.7, y: before.minY + 14)
+mouse(.mouseMoved, start)
+mouse(.leftMouseDown, start)
+for i in 1...20 { mouse(.leftMouseDragged, CGPoint(x: start.x - CGFloat(4 * i), y: start.y + CGFloat(3 * i))) }
+mouse(.leftMouseUp, CGPoint(x: start.x - 80, y: start.y + 60))
+sleep(1)
+guard let after = place() else { print("no window after it"); exit(2) }
+let (x, y) = (Int(after.minX - before.minX), Int(after.minY - before.minY))
+print("asked for -80,60 and the window moved \(x),\(y)")
+exit(x <= -60 && y >= 40 ? 0 : 1)
+SWIFT
+swiftc -O -o "$WORK/drag" "$WORK/drag.swift" 2>>"$OUT/smoke.log" \
+  || fail "could not build the helper that drags the window"
+
 # Clean quit: the same path as Cmd+Q, no Automation (TCC) prompt.
 cat > "$WORK/quit.swift" <<'SWIFT'
 import AppKit
@@ -125,6 +164,8 @@ JSON
 
   /usr/sbin/screencapture -x "$OUT/screenshot-attempt-$n.png" 2>>"$OUT/smoke.log" \
     || note "attempt $n: screencapture failed (evidence only, window check already passed)"
+
+  note "drag: $("$WORK/drag" "$pid" 2>>"$OUT/smoke.log") (status $?)"
 
   "$WORK/quit" "$pid" >>"$OUT/smoke.log" 2>&1
   waited=0
