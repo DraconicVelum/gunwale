@@ -1719,15 +1719,14 @@ impl Engine {
         });
 
         // The process of the page is gone. Without this the tab would load, or stay blank, for good.
-        // WebKit also ends it when a site redirects to a file, and says no more than this: before
-        // the first answer was shown that is by far the likely reason.
         let signal = Rc::clone(&hooks.signal);
         let loads = hooks.loads.clone();
         wv.connect_web_process_terminated(move |wv, reason| {
             let url = wv.uri().unwrap_or_default().to_string();
             if reason != WebProcessTerminationReason::TerminatedByApi && url.starts_with("http") {
                 tracing::warn!("the process of a page ended: {reason:?}");
-                let code = if waiting.get() { "ERR_BLOCKED_BY_RESPONSE" } else { "ERR_PAGE_CRASHED" };
+                let over_limit = reason == WebProcessTerminationReason::ExceededMemoryLimit;
+                let code = crate::loads::webkitgtk_end_code(over_limit, !waiting.get());
                 signal(TabSignal::NavigationFailed { url, code: code.to_string(), load: loads.begin() });
             }
         });

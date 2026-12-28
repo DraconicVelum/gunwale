@@ -792,6 +792,7 @@ fn categorize_error_code(code: &str) -> &'static str {
         "ERR_UNSAFE_REDIRECT" => "redirect",
         "ERR_BLOCKED_BY_RESPONSE" => "refused",
         "ERR_PAGE_CRASHED" => "crashed",
+        "ERR_OUT_OF_MEMORY" => "memory",
         c if c.starts_with("ERR_CERT_") => "cert",
         c if c.starts_with("HTTP ERROR ") => "http",
         _ => "conn",
@@ -6417,6 +6418,8 @@ mod tests {
             ("ERR_UNSAFE_PORT", "blocked"),
             ("ERR_ADDRESS_INVALID", "blocked"),
             ("ERR_BLOCKED_BY_RESPONSE", "refused"),
+            ("ERR_PAGE_CRASHED", "crashed"),
+            ("ERR_OUT_OF_MEMORY", "memory"),
             ("HTTP ERROR 404", "http"),
         ] {
             assert_eq!(categorize_error_code(code), category, "{code}");

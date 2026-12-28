@@ -29,6 +29,7 @@
     scheme: { title: "errorPage.schemeTitle", body: "errorPage.schemeBody", icon: "broken-link", tips: false, back: true, diag: false },
     redirect: { title: "errorPage.redirectTitle", body: "errorPage.redirectBody", icon: "broken-link", tips: false, back: true, diag: false },
     crashed: { title: "errorPage.crashedTitle", body: "errorPage.crashedBody", icon: "broken-link", tips: false, back: true, diag: false },
+    memory: { title: "errorPage.memoryTitle", body: "errorPage.memoryBody", icon: "broken-link", tips: false, back: true, diag: false },
     refused: { title: "errorPage.refusedTitle", body: "errorPage.refusedBody", icon: "broken-link", tips: false, back: true, diag: false },
     http: { title: "errorPage.httpTitle", body: "errorPage.httpBody", icon: "broken-link", tips: false, back: true, diag: false },
     conn: { title: "errorPage.connTitle", body: "errorPage.connBody", icon: "broken-link", tips: true, back: false, diag: true },
@@ -45,6 +46,7 @@
     if (c.indexOf("UNSAFE_PORT") !== -1 || c.indexOf("ADDRESS_INVALID") !== -1) return "blocked";
     if (c.indexOf("URL_SCHEME") !== -1) return "scheme";
     if (c.indexOf("CRASHED") !== -1) return "crashed";
+    if (c.indexOf("OUT_OF_MEMORY") !== -1) return "memory";
     if (c.indexOf("BLOCKED_BY_RESPONSE") !== -1) return "refused";
     if (c.indexOf("HTTP ERROR") === 0) return "http";
     if (c.indexOf("UNSAFE_REDIRECT") !== -1) return "redirect";

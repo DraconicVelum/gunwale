@@ -160,6 +160,18 @@ impl LoadTracker {
     }
 }
 
+/// The code shown when the process of a page ended by itself in WebKitGTK. Only the engine's own word
+/// for it makes it a matter of memory: a graphics driver that fails ends the process just the same.
+pub fn webkitgtk_end_code(over_memory_limit: bool, answered: bool) -> &'static str {
+    match (over_memory_limit, answered) {
+        (true, _) => "ERR_OUT_OF_MEMORY",
+        // WebKit also ends it when a site redirects to a file, and says no more than this: before
+        // the first answer was shown that is by far the likely reason.
+        (false, false) => "ERR_BLOCKED_BY_RESPONSE",
+        (false, true) => "ERR_PAGE_CRASHED",
+    }
+}
+
 /// The code shown for a load that failed in WKWebView, or `None` when the page did not fail: the load
 /// was stopped or replaced, had nothing to show (204), or became a download or a media player.
 pub fn wkwebview_error_code(domain: &str, code: isize) -> Option<&'static str> {
@@ -185,6 +197,14 @@ mod tests {
     use super::*;
 
     const PAGE: &str = "https://example.com/";
+
+    #[test]
+    fn a_page_that_crashed_is_not_said_to_have_used_too_much_memory() {
+        assert_eq!(webkitgtk_end_code(false, true), "ERR_PAGE_CRASHED");
+        assert_eq!(webkitgtk_end_code(true, true), "ERR_OUT_OF_MEMORY");
+        assert_eq!(webkitgtk_end_code(true, false), "ERR_OUT_OF_MEMORY");
+        assert_eq!(webkitgtk_end_code(false, false), "ERR_BLOCKED_BY_RESPONSE");
+    }
 
     #[test]
     fn a_real_failure_is_reported_once() {

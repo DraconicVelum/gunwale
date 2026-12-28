@@ -140,6 +140,12 @@ check "the page is drawn" drawn
 say "A page with HTTPS"
 open_page https https://example.com/ APPIMAGE_EXTRACT_AND_RUN=1 | tee "${OUT}/https.txt"
 check "it is in the history with its title" grep -q "Example Domain" "${OUT}/https.txt"
+say "Sites that ask a lot of the engine"
+page_stays() { grep -q "starting" "$1" && ! grep -q "the process of a page ended" "$1"; }
+for site in www.youtube.com en.wikipedia.org; do
+  open_page "${site}" "https://${site}/" APPIMAGE_EXTRACT_AND_RUN=1
+  check "the page stays open (${site})" page_stays "${OUT}/${site}.log"
+done
 say "What the engine calls the way around a broken graphics driver"
 grep -aoh 'WEBKIT_[A-Z_]*DMABUF[A-Z_]*' /usr/lib/libwebkit2gtk-4.1.so.0 | sort -u
 exit "${FAILED}"
