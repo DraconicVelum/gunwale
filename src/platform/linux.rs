@@ -105,6 +105,10 @@ impl WebViewHost {
         let scrolled = gtk::ScrolledWindow::new(None::<&gtk::Adjustment>, None::<&gtk::Adjustment>);
         scrolled.set_policy(gtk::PolicyType::External, gtk::PolicyType::External);
         scrolled.set_shadow_type(gtk::ShadowType::None);
+        // It is here so that the window can shrink, and never scrolls. What no page wants of the wheel or
+        // of a finger ends here, or GTK draws its glow at the edges of the window (#38).
+        scrolled.set_kinetic_scrolling(false);
+        scrolled.connect_scroll_event(|_, _| glib::Propagation::Stop);
         scrolled.add(&fixed);
         match window.default_vbox() {
             Some(vbox) => vbox.pack_start(&scrolled, true, true, 0),

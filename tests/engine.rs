@@ -310,6 +310,8 @@ fn main() {
                     #[cfg(not(target_os = "macos"))]
                     popup(&engine, &view, &mut check);
                     #[cfg(target_os = "linux")]
+                    wheel_at_the_edge(&view, &mut check);
+                    #[cfg(target_os = "linux")]
                     links(&mut check);
                     #[cfg(not(target_os = "macos"))]
                     video_in_full_screen(
@@ -1286,6 +1288,47 @@ fn keyboard(window: &Window, check: &mut dyn FnMut(&str, &str, &str) -> i32) {
     press("F5", "\u{f708}", 96, Held::Function, "Command(Reload)");
     press("not Option+Left", "\u{f702}", 123, Held::Option, "");
     press("not Cmd+C", "c", 8, Held::Command, "");
+}
+
+/// The wheel turned over something that doesn't scroll reaches the box of all views, and GTK drew its glow
+/// along the edges of the window (#38).
+#[cfg(target_os = "linux")]
+fn wheel_at_the_edge(view: &WebView, check: &mut dyn FnMut(&str, &str, &str) -> i32) {
+    use gtk::cairo::{Context, Format, ImageSurface};
+    use gtk::gdk::ffi;
+    use gtk::glib::translate::ToGlibPtr;
+    use gtk::prelude::*;
+    use wry::WebViewExtUnix;
+
+    let views = view.webview();
+    let bin = views.ancestor(gtk::ScrolledWindow::static_type()).expect("the box of the views");
+    let picture = || {
+        let mut picture = ImageSurface::create(Format::ARgb32, bin.allocated_width(), 40).expect("a picture");
+        bin.draw(&Context::new(&picture).expect("a pen"));
+        picture.flush();
+        picture.data().expect("its pixels").to_vec()
+    };
+    let surface = bin.window().expect("it is on screen");
+    let pointer = surface.display().default_seat().and_then(|seat| seat.pointer()).expect("a pointer");
+    // The pages of the test are above it, and would draw something of their own.
+    let hidden: Vec<_> = views.parent().and_downcast::<gtk::Container>().map(|c| c.children()).unwrap_or_default();
+    hidden.iter().for_each(|view| view.set_opacity(0.0));
+    let before = picture();
+    for _ in 0..20 {
+        // SAFETY: as in `keyboard`.
+        unsafe {
+            let event = ffi::gdk_event_new(ffi::GDK_SCROLL);
+            let fields = &mut *event.cast::<ffi::GdkEventScroll>();
+            fields.window = surface.to_glib_full();
+            (fields.direction, fields.delta_y) = (ffi::GDK_SCROLL_SMOOTH, -1.0);
+            ffi::gdk_event_set_device(event, pointer.to_glib_none().0);
+            gtk::ffi::gtk_widget_event(bin.to_glib_none().0, event);
+            ffi::gdk_event_free(event);
+        }
+    }
+    let after = picture();
+    hidden.iter().for_each(|view| view.set_opacity(1.0));
+    check("the wheel draws no glow at the edges of the window", &format!("{}", before == after), "true");
 }
 
 /// A link clicked with Ctrl or the middle button: the program is told, and the page stays where it is.
