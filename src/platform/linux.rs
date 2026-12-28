@@ -44,7 +44,7 @@ use super::update::as_launched;
 use super::{
     AddressWatch, ClearKinds, Cut, DownloadHooks, EngineOptions, Enough, FilesDone, LinkClick, MemoryDone, NativeFilterFn, PageText,
     PictureDone, PrivacyRequestPolicy, TabHooks, TabSignal,
-    TitlebarMetrics, WebContextMenuInfo, WindowEventSignal, WindowThemeColors, linux_chooser, linux_egl,
+    TitlebarMetrics, WebContextMenuInfo, WindowEventSignal, WindowThemeColors, linux_chooser, linux_copy, linux_egl,
 };
 use crate::adblock::NativeFilter;
 use crate::config::Paths;
@@ -1581,6 +1581,7 @@ impl Engine {
         leave_room(&wv);
         draw_when_ready(&wv);
         swipe_when_used(&wv);
+        linux_copy::give_pictures(&wv);
         if let Some(opts) = options
             && let Some(cm) = self.context.as_ref().and_then(|c| c.cookie_manager())
         {
@@ -2076,6 +2077,7 @@ fn create_popup(
 ) -> webkit2gtk::WebView {
     let popup = webkit2gtk::WebView::with_related_view(opener);
     linux_chooser::attach(&popup, Rc::clone(&hooks.text));
+    linux_copy::give_pictures(&popup);
     guard_permissions(&popup, &hooks, &answers);
     limit_dialogs(&popup, &hooks);
     let text = Rc::clone(&hooks.text);

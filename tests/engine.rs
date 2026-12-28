@@ -341,6 +341,11 @@ fn main() {
                     programs(|hooks| page_of_a_tab(&engine, &host, &window, &mut context, options, hooks), &mut check);
                     if std::env::var_os("MB_KEEP_CLIPBOARD").is_none() {
                         clipboard(&window, &view, &mut check);
+                        #[cfg(target_os = "linux")]
+                        pasted_picture(
+                            &page_of_a_tab(&engine, &host, &window, &mut context, options, failure_hooks(Told::default(), |_| {})),
+                            &mut check,
+                        );
                     }
                     #[cfg(not(windows))]
                     keyboard(&window, &mut check);
@@ -514,6 +519,55 @@ fn secret_marks() -> &'static str {
 #[cfg(target_os = "linux")]
 fn page_menu(_: &Window, view: &WebView, check: &mut dyn FnMut(&str, &str, &str) -> i32) {
     file_input(view, check);
+}
+
+/// A page gets the picture that is pasted in it (#40), and only then.
+#[cfg(target_os = "linux")]
+fn pasted_picture(page: &WebView, check: &mut dyn FnMut(&str, &str, &str) -> i32) {
+    use gtk::gdk_pixbuf::{Colorspace, Pixbuf};
+    use webkit2gtk::WebViewExt;
+    use wry::WebViewExtUnix;
+
+    // `later` runs once the engine has pasted, and before the browser can have given the picture.
+    const FIELDS: &str = r#"<!doctype html><title>-</title><p id="field" contenteditable>a</p><input id="other"><script>
+        var later = "";
+        addEventListener("paste", function () { setTimeout(later); }, true);
+        field.onpaste = other.onpaste = function (e) {
+            var data = e.clipboardData, file = data && data.files[0], what = file ? file.type : data && data.getData("text/plain");
+            document.title += " " + this.id + (e.isTrusted ? ":" : " from us:") + (what || "nothing");
+            e.preventDefault();
+        };</script>"#;
+    let clipboard = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
+    let title = || page.webview().title().unwrap_or_default().to_string();
+    let paste = |later: &str, script: &str| {
+        page.load_html(FIELDS).expect("the page loads");
+        wait_for(Duration::from_secs(10), || title() == "-");
+        page.evaluate_script(&format!("later = '{later}'; field.focus(); {script}")).expect("the page runs scripts");
+        if script.is_empty() {
+            page.webview().execute_editing_command("Paste");
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        wait_for(Duration::from_millis(700), || false);
+        let got = title();
+        page.load_html("<title>over</title>").expect("the page loads");
+        wait_for(Duration::from_secs(10), || title() == "over");
+        got
+    };
+    let picture = Pixbuf::new(Colorspace::Rgb, true, 8, 3, 2).expect("a picture");
+    picture.fill(0x4060_80ff);
+    clipboard.set_image(&picture);
+    let got = paste("", "");
+    check("a picture is pasted once", &got.replace(" from us", ""), "- field:image/png");
+    // WebKitGTK 2.54.1 gives it by itself, and at once.
+    if got.contains("from us") {
+        let away = "other.focus(); field.focus()";
+        check("also when the field lost the keyboard and has it again", &paste(away, ""), "- field from us:image/png");
+        check("but not in another field", &paste("other.focus()", ""), "-");
+    }
+    let pretend = "field.dispatchEvent(new ClipboardEvent(\"paste\"))";
+    check("a page that pretends a paste gets no picture", &paste("", pretend), "- field from us:nothing");
+    clipboard.set_text("text");
+    check("text is pasted as before", &paste("", ""), "- field:text");
 }
 
 /// Let the engine work until `done`.
