@@ -374,6 +374,11 @@ pub fn activation_token() -> Option<String> {
     ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"].iter().find_map(|name| std::env::var(name).ok())
 }
 
+/// The system brings the window to the desktop of the person, or takes them to it, as it is set to.
+pub fn is_on_this_desktop(_window: &Window) -> bool {
+    true
+}
+
 /// Bring the window to the front. Desktops that prevent focus stealing need the launch's token.
 pub fn raise_window(window: &Window, activation: Option<&str>) {
     let gtk_window = window.gtk_window();

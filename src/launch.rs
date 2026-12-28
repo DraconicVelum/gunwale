@@ -101,6 +101,14 @@ fn address_of(text: &str, path: &Path) -> Option<String> {
     navigation::normalize_url(text)
 }
 
+/// The normal window that answers a launch. `windows`: the last one used first, and whether each is on
+/// the virtual desktop that the person sees. Showing one of another desktop changes the desktop: only
+/// links do that, because they belong to the browser that is open. `None`: a new window, here.
+pub fn window_for<T: Copy>(windows: &[(T, bool)], with_links: bool) -> Option<T> {
+    let here = windows.iter().find(|(_, here)| *here);
+    here.or(windows.first().filter(|_| with_links)).map(|(window, _)| *window)
+}
+
 pub fn version_text() -> String {
     format!("{} {}", branding::APP_NAME, branding::APP_VERSION)
 }
@@ -276,6 +284,18 @@ mod tests {
 
     fn open(urls: &[&str], private: bool) -> Command {
         Command::Open(LaunchRequest { urls: urls.iter().map(ToString::to_string).collect(), private, ..Default::default() })
+    }
+
+    #[test]
+    fn a_launch_stays_on_the_virtual_desktop_of_the_person() {
+        let (used, other) = (1, 2);
+        assert_eq!(window_for(&[(used, true), (other, true)], false), Some(used));
+        assert_eq!(window_for(&[(used, false), (other, true)], false), Some(other));
+        assert_eq!(window_for(&[(used, false), (other, true)], true), Some(other));
+        // None is here: a new one, but links go to the browser that is open.
+        assert_eq!(window_for(&[(used, false), (other, false)], false), None);
+        assert_eq!(window_for(&[(used, false), (other, false)], true), Some(used));
+        assert_eq!(window_for::<i32>(&[], true), None);
     }
 
     #[test]

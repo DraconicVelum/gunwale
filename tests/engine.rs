@@ -360,6 +360,8 @@ fn main() {
                     #[cfg(windows)]
                     two_windows(target, &mut check);
                     #[cfg(windows)]
+                    another_desktop(target, &mut check);
+                    #[cfg(windows)]
                     clearing(&engine, &view, &mut check);
                     #[cfg(not(windows))]
                     let _ = target;
@@ -622,6 +624,44 @@ fn two_windows(
         // SAFETY: a live window of this thread.
         let _ = unsafe { SetActiveWindow(HWND(window.hwnd() as _)) };
         check(name, &active(), expected);
+    }
+}
+
+/// A window that stayed on another virtual desktop is known as such. The keys of Windows make a desktop
+/// here and remove it again.
+#[cfg(windows)]
+fn another_desktop(
+    target: &tao::event_loop::EventLoopWindowTarget<Option<String>>,
+    check: &mut dyn FnMut(&str, &str, &str) -> i32,
+) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_D, VK_F4, VK_LCONTROL,
+        VK_LWIN,
+    };
+
+    let window = WindowBuilder::new().with_inner_size(LogicalSize::new(300.0, 200.0)).build(target).expect("a window");
+    let press = |key: VIRTUAL_KEY| {
+        let event = |key, flags| INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: key, dwFlags: flags, ..Default::default() } },
+        };
+        let keys = [VK_LCONTROL, VK_LWIN, key];
+        let down = keys.map(|key| event(key, Default::default()));
+        let up = keys.map(|key| event(key, KEYEVENTF_KEYUP));
+        // SAFETY: whole structures of the size that is given.
+        unsafe { SendInput(&[down, up].concat(), size_of::<INPUT>() as i32) };
+    };
+    let becomes = |here| {
+        wait_for(Duration::from_secs(5), || platform::is_on_this_desktop(&window) == here);
+        platform::is_on_this_desktop(&window).to_string()
+    };
+    check("a window is on the desktop it was opened on", &becomes(true), "true");
+    press(VK_D);
+    let away = becomes(false);
+    check("and not on a new one", &away, "false");
+    if away == "false" {
+        press(VK_F4);
+        check("it is there again when that one is gone", &becomes(true), "true");
     }
 }
 

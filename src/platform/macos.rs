@@ -242,6 +242,11 @@ pub fn activation_token() -> Option<String> {
     None
 }
 
+/// The system brings the window to the desktop of the person, or takes them to it, as it is set to.
+pub fn is_on_this_desktop(_window: &Window) -> bool {
+    true
+}
+
 pub fn raise_window(window: &Window, _activation: Option<&str>) {
     window.set_minimized(false);
     window.set_focus();

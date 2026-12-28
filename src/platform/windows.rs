@@ -83,7 +83,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::Shell::{
     ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAR, APPBARDATA, FOS_FORCEFILESYSTEM,
     FOS_OVERWRITEPROMPT, FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog, IFileOpenDialog, IFileSaveDialog, IShellItem,
-    SHAppBarMessage, SHCreateItemFromParsingName, SHCreateMemStream, SIGDN_FILESYSPATH, ShellExecuteW,
+    IVirtualDesktopManager, SHAppBarMessage, SHCreateItemFromParsingName, SHCreateMemStream, SIGDN_FILESYSPATH, ShellExecuteW,
+    VirtualDesktopManager,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     ASFW_ANY, AllowSetForegroundWindow, CallWindowProcW, DefWindowProcW, EnumWindows, GA_ROOT, GWL_STYLE, GWLP_WNDPROC,
@@ -388,6 +389,16 @@ pub fn activation_token() -> Option<String> {
     // SAFETY: no preconditions; without the permission the taskbar button flashes instead.
     let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
     None
+}
+
+/// Whether the window is on the virtual desktop that the person sees. When Windows can't say, it is.
+pub fn is_on_this_desktop(window: &Window) -> bool {
+    // SAFETY: COM runs on this thread (tao starts it), and the window is a live one of ours.
+    unsafe {
+        CoCreateInstance::<_, IVirtualDesktopManager>(&VirtualDesktopManager, None, CLSCTX_INPROC_SERVER)
+            .and_then(|desktops| desktops.IsWindowOnCurrentVirtualDesktop(HWND(window.hwnd() as _)))
+            .map_or(true, |here| here.as_bool())
+    }
 }
 
 pub fn raise_window(window: &Window, _activation: Option<&str>) {
