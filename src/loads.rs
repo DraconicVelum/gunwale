@@ -162,9 +162,10 @@ impl LoadTracker {
 
 /// The code shown when the process of a page ended by itself in WebKitGTK. Only the engine's own word
 /// for it makes it a matter of memory: a graphics driver that fails ends the process just the same.
-pub fn webkitgtk_end_code(over_memory_limit: bool, answered: bool) -> &'static str {
+pub fn webkitgtk_end_code(over_memory_limit: bool, answered: bool, plays_sound: bool) -> &'static str {
     match (over_memory_limit, answered) {
         (true, _) => "ERR_OUT_OF_MEMORY",
+        (false, _) if !plays_sound => "ERR_NO_SOUND_PLUGINS",
         // WebKit also ends it when a site redirects to a file, and says no more than this: before
         // the first answer was shown that is by far the likely reason.
         (false, false) => "ERR_BLOCKED_BY_RESPONSE",
@@ -202,10 +203,12 @@ mod tests {
 
     #[test]
     fn a_page_that_crashed_is_not_said_to_have_used_too_much_memory() {
-        assert_eq!(webkitgtk_end_code(false, true), "ERR_PAGE_CRASHED");
-        assert_eq!(webkitgtk_end_code(true, true), "ERR_OUT_OF_MEMORY");
-        assert_eq!(webkitgtk_end_code(true, false), "ERR_OUT_OF_MEMORY");
-        assert_eq!(webkitgtk_end_code(false, false), "ERR_BLOCKED_BY_RESPONSE");
+        assert_eq!(webkitgtk_end_code(false, true, true), "ERR_PAGE_CRASHED");
+        assert_eq!(webkitgtk_end_code(true, true, true), "ERR_OUT_OF_MEMORY");
+        assert_eq!(webkitgtk_end_code(true, false, false), "ERR_OUT_OF_MEMORY");
+        assert_eq!(webkitgtk_end_code(false, false, true), "ERR_BLOCKED_BY_RESPONSE");
+        // Arch installs the engine without what plays sound, and any page with a video ends so.
+        assert_eq!(webkitgtk_end_code(false, true, false), "ERR_NO_SOUND_PLUGINS");
     }
 
     #[test]

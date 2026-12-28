@@ -91,13 +91,18 @@ time (LC_ALL=C ldd "${TRY}/squashfs-root/usr/bin/gunwale" >/dev/null)
 if ! command -v pacman >/dev/null; then exit "${FAILED}"; fi
 
 cat >"${TRY}/server.py" <<'PY'
-import http.server
+import http.server, io, wave
 PAGE = b"""<!doctype html><title>Sail</title><body style="margin:0;background:#ff00ff"><h1>Sail</h1>
 <script>requestAnimationFrame(() => requestAnimationFrame(() => fetch('/drawn')))</script>"""
+SOUND = io.BytesIO()
+with wave.open(SOUND, "wb") as wav:
+    wav.setparams((1, 2, 8000, 0, "NONE", "")); wav.writeframes(bytes(16000))
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        self.send_response(200); self.send_header("Content-Type", "text/html"); self.send_header("Content-Length", str(len(PAGE)))
-        self.end_headers(); self.wfile.write(PAGE)
+        kind, body = {"/sound": ("text/html", b'<title>Bell</title><audio src="/bell.wav" autoplay></audio>'),
+                      "/bell.wav": ("audio/wav", SOUND.getvalue())}.get(self.path, ("text/html", PAGE))
+        self.send_response(200); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body)))
+        self.end_headers(); self.wfile.write(body)
     def log_message(self, form, *args): print(self.path, self.headers.get("User-Agent"), flush=True)
 http.server.ThreadingHTTPServer(("127.0.0.1", 8000), Handler).serve_forever()
 PY
@@ -140,8 +145,11 @@ check "the page is drawn" drawn
 say "A page with HTTPS"
 open_page https https://example.com/ APPIMAGE_EXTRACT_AND_RUN=1 | tee "${OUT}/https.txt"
 check "it is in the history with its title" grep -q "Example Domain" "${OUT}/https.txt"
-say "Sites that ask a lot of the engine"
 page_stays() { grep -q "starting" "$1" && ! grep -q "the process of a page ended" "$1"; }
+say "A page with sound"
+open_page sound http://127.0.0.1:8000/sound APPIMAGE_EXTRACT_AND_RUN=1
+check "the page stays open" page_stays "${OUT}/sound.log"
+say "Sites that ask a lot of the engine"
 for site in www.youtube.com en.wikipedia.org; do
   open_page "${site}" "https://${site}/" APPIMAGE_EXTRACT_AND_RUN=1
   check "the page stays open (${site})" page_stays "${OUT}/${site}.log"

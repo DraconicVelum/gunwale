@@ -82,10 +82,10 @@ Gunwale shows websites with the web engine of your system, **WebKitGTK 4.1**, an
 
 | System | Command |
 |---|---|
-| Arch, CachyOS, Manjaro | `sudo pacman -S --needed webkit2gtk-4.1 openssl-3` |
+| Arch, CachyOS, Manjaro | `sudo pacman -S --needed webkit2gtk-4.1 gst-plugins-good openssl-3` |
 | Debian 12+, Ubuntu 22.04+ | `sudo apt install libwebkit2gtk-4.1-0 libssl3` |
 | Fedora | `sudo dnf install webkit2gtk4.1 openssl3-libs` |
-| openSUSE | `sudo zypper install libwebkit2gtk-4_1-0 libopenssl3` |
+| openSUSE | `sudo zypper install libwebkit2gtk-4_1-0 gstreamer-plugins-good libopenssl3` |
 
 If something is missing, the AppImage says what, with the command for your system, in the terminal or in a window. An automatic test runs that command and starts the program on eight systems: Arch, CachyOS, Fedora, openSUSE Tumbleweed, Debian 12 and 13, Ubuntu 22.04 and 24.04. On Arch and CachyOS it opens a page too.
 

@@ -1407,6 +1407,8 @@
     "httpBlockedBody": "{host} was opened over HTTP, which isn’t encrypted. macOS allows that only for addresses on your own network, so nothing was sent.",
     "memoryTitle": "This page used too much memory",
     "memoryBody": "{host} needed more memory than one page may use, so the page was closed. Your other tabs are fine.",
+    "noSoundTitle": "This system can’t play sound or video yet",
+    "noSoundBody": "The page of {host} closed because a package of your system is missing. Install gst-plugins-good (on openSUSE, gstreamer-plugins-good) and try again.",
     "schemeTitle": "This address can’t be opened",
     "schemeBody": "{app} doesn’t open addresses of the type {host}. Nothing was sent to the internet.",
     "redirectTitle": "This redirect was blocked",

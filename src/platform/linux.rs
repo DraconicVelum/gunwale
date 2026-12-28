@@ -1731,7 +1731,7 @@ impl Engine {
             if reason != WebProcessTerminationReason::TerminatedByApi && url.starts_with("http") {
                 tracing::warn!("the process of a page ended: {reason:?}");
                 let over_limit = reason == WebProcessTerminationReason::ExceededMemoryLimit;
-                let code = crate::loads::webkitgtk_end_code(over_limit, !waiting.get());
+                let code = crate::loads::webkitgtk_end_code(over_limit, !waiting.get(), plays_sound());
                 signal(TabSignal::NavigationFailed { url, code: code.to_string(), load: loads.begin() });
             }
         });
@@ -1916,6 +1916,19 @@ fn keep_view_transitions_out(settings: &webkit2gtk::Settings) {
         }
         free(features);
     }
+}
+
+/// Whether GStreamer has the plugin that finds the sound card. WebKitGTK ends the process of a page
+/// with sound or video without it, and on Arch and openSUSE it is a package of its own. Where the
+/// plugins aren't next to the library (Nix) this says yes: nothing is known then.
+fn plays_sound() -> bool {
+    let maps = std::fs::read_to_string("/proc/self/maps").unwrap_or_default();
+    let library = maps.lines().find_map(|line| line.find("/").map(|at| &line[at..]).filter(|path| path.contains("/libgstreamer-1.0.so")));
+    let Some(plugins) = library.and_then(|path| Path::new(path).parent()).map(|folder| folder.join("gstreamer-1.0")) else {
+        return true;
+    };
+    let elsewhere = std::env::var_os("GST_PLUGIN_SYSTEM_PATH_1_0").is_some() || std::env::var_os("GST_PLUGIN_PATH_1_0").is_some();
+    elsewhere || !plugins.is_dir() || plugins.join("libgstautodetect.so").exists()
 }
 
 /// Lean per-tab settings: no legacy storage APIs, no hyperlink auditing pings,

@@ -1407,6 +1407,8 @@
     "httpBlockedBody": "{host} foi aberto por HTTP, que não é criptografado. O macOS só permite isso para endereços da sua própria rede, por isso nada foi enviado.",
     "memoryTitle": "Esta página usou memória demais",
     "memoryBody": "{host} precisou de mais memória do que uma página pode usar, por isso a página foi encerrada. Suas outras abas continuam normais.",
+    "noSoundTitle": "Este sistema ainda não toca som nem vídeo",
+    "noSoundBody": "A página de {host} foi encerrada porque falta um pacote do seu sistema. Instale gst-plugins-good (no openSUSE, gstreamer-plugins-good) e tente de novo.",
     "schemeTitle": "Este endereço não pode ser aberto",
     "schemeBody": "O {app} não abre endereços do tipo {host}. Nada foi enviado pela internet.",
     "redirectTitle": "Este redirecionamento foi bloqueado",

@@ -30,6 +30,7 @@
     redirect: { title: "errorPage.redirectTitle", body: "errorPage.redirectBody", icon: "broken-link", tips: false, back: true, diag: false },
     crashed: { title: "errorPage.crashedTitle", body: "errorPage.crashedBody", icon: "broken-link", tips: false, back: true, diag: false },
     memory: { title: "errorPage.memoryTitle", body: "errorPage.memoryBody", icon: "broken-link", tips: false, back: true, diag: false },
+    no_sound: { title: "errorPage.noSoundTitle", body: "errorPage.noSoundBody", icon: "broken-link", tips: false, back: true, diag: false },
     http_blocked: { title: "errorPage.httpBlockedTitle", body: "errorPage.httpBlockedBody", icon: "cert", tips: false, back: true, diag: false },
     refused: { title: "errorPage.refusedTitle", body: "errorPage.refusedBody", icon: "broken-link", tips: false, back: true, diag: false },
     http: { title: "errorPage.httpTitle", body: "errorPage.httpBody", icon: "broken-link", tips: false, back: true, diag: false },
@@ -48,6 +49,7 @@
     if (c.indexOf("URL_SCHEME") !== -1) return "scheme";
     if (c.indexOf("CRASHED") !== -1) return "crashed";
     if (c.indexOf("OUT_OF_MEMORY") !== -1) return "memory";
+    if (c.indexOf("NO_SOUND") !== -1) return "no_sound";
     if (c.indexOf("HTTP_BLOCKED") !== -1) return "http_blocked";
     if (c.indexOf("BLOCKED_BY_RESPONSE") !== -1) return "refused";
     if (c.indexOf("HTTP ERROR") === 0) return "http";

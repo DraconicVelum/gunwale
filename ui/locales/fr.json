@@ -1407,6 +1407,8 @@
     "httpBlockedBody": "{host} a été ouvert en HTTP, qui n’est pas chiffré. macOS ne l’autorise que pour les adresses de votre propre réseau, rien n’a donc été envoyé.",
     "memoryTitle": "Cette page a utilisé trop de mémoire",
     "memoryBody": "{host} avait besoin de plus de mémoire qu’une page ne peut en utiliser, la page a donc été fermée. Vos autres onglets vont bien.",
+    "noSoundTitle": "Ce système ne peut pas encore lire le son ni la vidéo",
+    "noSoundBody": "La page de {host} s’est fermée, car il manque un paquet à votre système. Installez gst-plugins-good (sur openSUSE, gstreamer-plugins-good), puis réessayez.",
     "schemeTitle": "Impossible d’ouvrir cette adresse",
     "schemeBody": "{app} n’ouvre pas les adresses de type {host}. Rien n’a été envoyé sur Internet.",
     "redirectTitle": "Cette redirection a été bloquée",

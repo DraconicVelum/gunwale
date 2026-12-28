@@ -793,6 +793,7 @@ fn categorize_error_code(code: &str) -> &'static str {
         "ERR_BLOCKED_BY_RESPONSE" => "refused",
         "ERR_PAGE_CRASHED" => "crashed",
         "ERR_OUT_OF_MEMORY" => "memory",
+        "ERR_NO_SOUND_PLUGINS" => "no_sound",
         "ERR_HTTP_BLOCKED_BY_SYSTEM" => "http_blocked",
         c if c.starts_with("ERR_CERT_") => "cert",
         c if c.starts_with("HTTP ERROR ") => "http",
@@ -6425,6 +6426,7 @@ mod tests {
             ("ERR_BLOCKED_BY_RESPONSE", "refused"),
             ("ERR_PAGE_CRASHED", "crashed"),
             ("ERR_OUT_OF_MEMORY", "memory"),
+            ("ERR_NO_SOUND_PLUGINS", "no_sound"),
             ("ERR_HTTP_BLOCKED_BY_SYSTEM", "http_blocked"),
             ("HTTP ERROR 404", "http"),
         ] {
