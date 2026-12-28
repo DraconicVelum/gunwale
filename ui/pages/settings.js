@@ -70,6 +70,9 @@
     edit: ["m10.6 3.2 2.2 2.2-7 7H3.6v-2.2Z"],
     restore: ["M3.5 6.2A5 5 0 1 1 3 8.6M3.2 3v3.4h3.4"],
     remove: ["M3 4.5h10M6 4.5V3.2a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.3M4.5 4.5l.6 8.3a1 1 0 0 0 1 .9h3.8a1 1 0 0 0 1-.9l.6-8.3"],
+    info: ["M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11Z", "M8 7.3v3.5M8 5.2v.01"],
+    puzzle: ["M3 5.4h2.9a1.7 1.7 0 1 1 3.2 0H12v2.9a1.7 1.7 0 1 1 0 3.2v2H3v-2.3a1.5 1.5 0 1 0 0-3Z"],
+    pin: ["M5.5 2.8h5l-.8 3.7 1.8 1.8v1.2h-7V8.3l1.8-1.8Z", "M8 9.5v4.2"],
     search: ["M7 2.75a4.25 4.25 0 1 0 0 8.5 4.25 4.25 0 0 0 0-8.5Z", "m10.2 10.2 3.3 3.3"],
   };
 
@@ -2705,7 +2708,120 @@
   };
 
   // ------------------------------------------------------------------
-  // 11. Site scripts & styles
+  // 11. Extensions
+  // ------------------------------------------------------------------
+
+  SECTIONS.extensions = function () {
+    var known = null; // what Rust said last
+    var open = null; // the one whose rights are shown
+    var FROM = { chrome: "chromeStore", edge: "edgeStore", own: "fromOwn" };
+
+    function act(what, id) { MB.send({ cmd: "extension", act: what, id: id || "", mark: "" }); }
+    function mb(n) { return { mb: n < 1 ? "< 1" : Math.round(n) }; }
+
+    function buildRow(e) {
+      var row = el("div", "setting extension");
+      row.classList.toggle("off", !e.enabled);
+      var text = el("div", "text");
+      text.appendChild(el("div", "label", e.name));
+      var facts = [
+        MB.t("extensions.version", { version: e.version }),
+        MB.t("settings.extensions." + FROM[e.source]),
+        MB.t("settings.extensions.disk", mb(e.bytes / 1e6)),
+      ];
+      if (e.memory != null) facts.push(MB.t("settings.extensions.memory", mb(e.memory)));
+      text.appendChild(el("div", "hint", facts.join(" · ")));
+      if (e.failed) text.appendChild(el("div", "hint warn", MB.t("extensions.refused")));
+      if (e.asks) {
+        text.appendChild(button("text-btn", MB.t("extensions.reviewUpdate", { name: e.name }), MB.single(function () {
+          act("review", e.id);
+        })));
+      }
+      if (open === e.id) text.appendChild(rights(e.may));
+
+      var tools = el("div", "row-tools");
+      var what = iconButton("info", "settings.extensions.what", function () {
+        open = open === e.id ? null : e.id;
+        render();
+      });
+      what.setAttribute("aria-expanded", String(open === e.id));
+      tools.appendChild(what);
+      if (e.enabled) {
+        var pin = iconButton("pin", e.pinned ? "extensions.unpin" : "extensions.pin", function () { act("pin", e.id); });
+        pin.setAttribute("aria-pressed", String(e.pinned));
+        tools.appendChild(pin);
+        if (e.options && known.runs) {
+          tools.appendChild(iconButton("edit", "settings.extensions.options", function () { act("options", e.id); }));
+        }
+      }
+      tools.appendChild(iconButton("remove", "settings.extensions.remove", function () {
+        confirmAction({
+          title: MB.t("settings.extensions.removeTitle", { name: e.name }),
+          desc: MB.t("settings.extensions.removeDesc"),
+          confirmLabel: MB.t("settings.extensions.remove"),
+          onConfirm: function () { act("remove", e.id); },
+        });
+      }));
+      var toggle = el("input", "switch");
+      toggle.type = "checkbox";
+      toggle.checked = e.enabled;
+      toggle.setAttribute("aria-label", e.name);
+      toggle.addEventListener("change", function () { act(toggle.checked ? "enable" : "disable", e.id); });
+      tools.appendChild(toggle);
+
+      var picture = e.icon ? new Image() : icon("puzzle");
+      if (e.icon) {
+        picture.alt = "";
+        picture.src = e.icon;
+      }
+      row.append(picture, text, tools);
+      return row;
+    }
+
+    function rights(lines) {
+      if (!lines.length) return el("div", "hint", MB.t("extensions.canNothing"));
+      var list = el("ul", "hint rights");
+      lines.forEach(function (line) {
+        var names = line.names.join(", ") + (line.more ? " " + MB.plural("extensions.namesMore", line.more) : "");
+        list.appendChild(el("li", "", MB.t("extensions.may." + line.text) + (names ? " " + names : "")));
+      });
+      return list;
+    }
+
+    function render() {
+      if (!known) return; // a private window is told nothing
+      $("extension-group").hidden = false;
+      var list = $("extension-list");
+      list.replaceChildren.apply(list, known.items.map(buildRow));
+      if (!known.items.length) list.appendChild(el("p", "empty", MB.t("settings.extensions.empty")));
+      $("extensions-wait").hidden = !known.waits;
+      $("extensions-wait-private").hidden = !known.privateWindows;
+      $("extensions-wait-downloads").hidden = !known.downloads;
+      var all = known.memory;
+      setStatus($("extensions-memory"), all == null || !known.items.length ? "" : MB.t("settings.extensions.memoryAll", { mb: Math.round(all) }));
+      $("extension-updates").hidden = !known.items.some(function (e) { return e.source !== "own"; });
+      $("extension-update").disabled = known.checking;
+      var said = known.checking ? "checking" : known.result;
+      setStatus($("extension-update-result"), said ? MB.t("settings.extensions." + said) : "", said === "noAnswer" ? "error" : "");
+    }
+
+    onClick("chrome-store", function (e) { MB.openLink(e, "https://chromewebstore.google.com/"); });
+    onClick("edge-store", function (e) { MB.openLink(e, "https://microsoftedge.microsoft.com/addons/"); });
+    onClick("extension-file", MB.single(function () { act("getFile"); }));
+    onClick("extension-folder", MB.single(function () { act("getFolder"); }));
+    onClick("extension-update", MB.single(function () { act("update"); }));
+    onClick("extensions-restart", MB.single(function () { act("restart"); }));
+
+    handlers.extensions = function (msg) {
+      known = msg.extensions;
+      render();
+    };
+
+    return { render: render, show: function () { act("measure"); } };
+  };
+
+  // ------------------------------------------------------------------
+  // 12. Site scripts & styles
   // ------------------------------------------------------------------
 
   SECTIONS.userscripts = function () {
@@ -2823,7 +2939,7 @@
   };
 
   // ------------------------------------------------------------------
-  // 12. Import & export
+  // 13. Import & export
   // ------------------------------------------------------------------
 
   SECTIONS.migration = function () {
@@ -3573,13 +3689,17 @@
 
   // What this copy or its system doesn't have is neither shown nor found.
   var store = MB.meta.fromStore ? "yes" : "no";
-  Object.keys(SECTIONS).forEach(function (id) {
-    sectionRoot(id).querySelectorAll("[data-os], [data-store]").forEach(function (row) {
+  function dropForeign(root) {
+    root.querySelectorAll("[data-os], [data-store]").forEach(function (row) {
       var data = row.dataset;
       var elsewhere = data.os && data.os.split(" ").indexOf(MB.meta.platform) < 0;
-      if (elsewhere || (data.store && data.store !== store)) row.remove();
+      if (!elsewhere && (!data.store || data.store === store)) return;
+      row.remove();
+      delete SECTIONS[row.id];
     });
-  });
+  }
+  dropForeign(document);
+  Object.keys(SECTIONS).forEach(function (id) { dropForeign(sectionRoot(id)); });
 
   document.title = MB.t("settings.title");
   MB.applyI18n();

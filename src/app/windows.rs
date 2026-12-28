@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use super::extensions::Shared;
 use super::{Browser, UserEvent, session_of};
 use crate::adblock::AdBlockConfig;
 use crate::config::{Config, Session};
@@ -20,6 +21,7 @@ pub(super) struct Open {
     windows: BTreeMap<u32, Shown>,
     opened: u32,
     cleanup: Cleanup,
+    pub extensions: Shared,
 }
 
 #[derive(Debug, Default)]
@@ -39,6 +41,11 @@ impl Open {
         self.windows.insert(self.opened, Shown::default());
         self.used(Instant::now());
         self.opened
+    }
+
+    /// Before the first window opens: the engine has to know whether there are any.
+    pub fn with(extensions: Shared) -> SharedWindows {
+        Rc::new(RefCell::new(Self { extensions, ..Self::default() }))
     }
 
     pub fn len(&self) -> usize {
@@ -101,6 +108,8 @@ pub enum News {
     Downloads { cleared: bool },
     /// The vault is gone: a window that has it open must not write to it any more.
     VaultErased,
+    /// The list of extensions is another one.
+    Extensions,
 }
 
 impl Browser {
@@ -139,7 +148,9 @@ impl Browser {
     }
 
     pub(super) fn leave_list(&self) {
-        self.windows.borrow_mut().windows.remove(&self.number);
+        let mut open = self.windows.borrow_mut();
+        open.windows.remove(&self.number);
+        open.extensions.window_closes(self.number);
     }
 
     /// The other normal windows follow.
@@ -171,6 +182,10 @@ impl Browser {
             News::ForgetVisits => self.forget_visits(),
             News::Downloads { cleared } => self.read_downloads_again(cleared),
             News::VaultErased => self.close_erased_vault(),
+            News::Extensions => {
+                self.show_extensions_again();
+                self.plan_extension_check();
+            }
         }
     }
 
@@ -187,6 +202,7 @@ impl Browser {
         self.leads = true;
         self.start_lists();
         self.schedule_update_check(crate::updater::STARTUP_DELAY_SECS);
+        self.plan_extension_check();
     }
 
     pub fn leads(&self) -> bool {

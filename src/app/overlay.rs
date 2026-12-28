@@ -58,12 +58,13 @@ pub(super) enum PanelKind {
     TimeMachine,
     Workspaces,
     WebApps,
+    Extensions,
 }
 
 impl PanelKind {
     /// Its button in the top bar shows that it is open.
     fn has_button(self) -> bool {
-        matches!(self, Self::Downloads | Self::Shield | Self::TabSearch | Self::Bookmark | Self::TimeMachine)
+        matches!(self, Self::Downloads | Self::Shield | Self::TabSearch | Self::Bookmark | Self::TimeMachine | Self::Extensions)
     }
 }
 
@@ -155,6 +156,7 @@ fn panel_width(panel: Panel) -> f64 {
         Panel::HoverCard => HOVER_CARD_WIDTH,
         Panel::PasswordAutofill => PASSWORD_POPUP_WIDTH,
         Panel::TimeMachine => TIME_MACHINE_WIDTH,
+        Panel::Extensions => super::extensions::PANEL_WIDTH,
     }
 }
 
@@ -442,6 +444,7 @@ impl Browser {
                 self.chrome_dirty = true;
             }
             PanelKind::ContextMenu => platform::close_page_menu(),
+            PanelKind::Extensions => self.extensions_hidden(),
             _ => {}
         }
     }
@@ -560,6 +563,7 @@ impl Browser {
             Panel::HoverCard => PanelKind::HoverCard,
             Panel::PasswordAutofill => PanelKind::PasswordAutofill,
             Panel::TimeMachine => PanelKind::TimeMachine,
+            Panel::Extensions => PanelKind::Extensions,
         };
         // A second click on the same button closes it.
         if self.overlay.panel == Some(kind) && self.views.overlay_visible() {
@@ -632,6 +636,9 @@ impl Browser {
         }
         if kind == PanelKind::TimeMachine {
             return self.panel_state();
+        }
+        if kind == PanelKind::Extensions {
+            return self.extensions_panel();
         }
         let appearance = self.appearance_payload();
         if kind == PanelKind::Downloads {
@@ -716,7 +723,8 @@ impl Browser {
             | PanelKind::CloseQuestion
             | PanelKind::TimeMachine
             | PanelKind::Workspaces
-            | PanelKind::WebApps => return None,
+            | PanelKind::WebApps
+            | PanelKind::Extensions => return None,
         })
     }
 

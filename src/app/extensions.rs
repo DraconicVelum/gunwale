@@ -1,0 +1,746 @@
+//! The extensions of the person in the windows: adding one, what its button does, new versions, and what
+//! Settings says about them. What may happen to the list is decided in [`crate::extensions`].
+
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+
+use super::overlay::PanelKind;
+use super::windows::News;
+use super::{Browser, Placement, UserEvent, is_web, page_cap, unix_now};
+use crate::config::save_json;
+use crate::extensions::install::{self, Failure, Origin, Place, Ready};
+use crate::extensions::manifest::{added, explain};
+use crate::extensions::{Extension, Extensions, Source, Step, id_of_address, leftover, page_script};
+use crate::ipc::ExtensionAct;
+use crate::protocol::InternalPage;
+use crate::tabs::TabId;
+use crate::webview::{LogicalRect, PanelNews};
+use crate::{favicons, platform, private_mode};
+
+pub(super) const PANEL_WIDTH: f64 = 340.0;
+/// How often the stores are asked for newer versions, and when to try again without an answer.
+const CHECK_EVERY: u64 = 24 * 60 * 60;
+const TRY_AGAIN: u64 = 60 * 60;
+/// The pages of the person come first.
+const CHECK_AFTER: Duration = Duration::from_secs(60);
+/// A click on the button of an open panel takes the keyboard from it first, which closes it.
+const REOPEN_GUARD: Duration = Duration::from_millis(300);
+
+/// What all windows of a profile share.
+#[derive(Debug, Default)]
+pub(super) struct Shared {
+    pub all: Extensions,
+    /// What the engine could not do since the start.
+    failed: HashSet<String>,
+    /// The last step of the engine.
+    last: Option<Step>,
+    /// The window that talks with the engine about them.
+    busy: Option<u32>,
+    /// The engine was asked since the start what it has.
+    compared: bool,
+    /// Packages that are unpacked now, or wait for the answer of the person.
+    unpacked: usize,
+}
+
+impl Shared {
+    pub fn new(all: Extensions) -> Self {
+        Self { all, ..Self::default() }
+    }
+
+    /// The window is gone, and with it the answer that it waited for.
+    pub fn window_closes(&mut self, number: u32) {
+        self.busy.take_if(|busy| *busy == number);
+    }
+}
+
+/// What the panel under the button shows.
+#[derive(Debug, Default)]
+enum Shows {
+    #[default]
+    List,
+    Getting(u64),
+    /// One that is not on the list yet.
+    Review(Box<Ready>),
+    /// A newer version, which may do more.
+    Update(String),
+    Failed(Failure),
+    Added(String),
+}
+
+/// What one window has open.
+#[derive(Debug, Default)]
+pub(super) struct ExtensionPanels {
+    shows: Shows,
+    asked: u64,
+    /// To run in the panel once its page is there: it can't show anything before.
+    first: Option<String>,
+    closed: Option<(String, Instant)>,
+    /// When to ask the stores.
+    due: Option<Instant>,
+    checking: bool,
+    /// How the last question to the stores ended, and what the extensions take.
+    result: Option<&'static str>,
+    memory: (HashMap<String, f32>, Option<f32>),
+}
+
+/// An answer that comes from another thread, or later from the engine.
+#[derive(Debug, Clone)]
+pub enum ExtensionNews {
+    Got { asked: u64, result: Result<Box<Ready>, Failure> },
+    /// Newer versions, each with the mark of the one that it is for. `whole`: every store answered.
+    Newer { found: Vec<(String, Ready)>, whole: bool, by_hand: bool },
+    There(Option<HashMap<String, bool>>),
+    Done(Step, Option<bool>),
+    Memory(HashMap<String, f32>, Option<f32>),
+}
+
+impl Browser {
+    /// Whether this window has to do with extensions at all.
+    fn may_extend(&self) -> bool {
+        platform::EXTENSIONS && self.is_normal()
+    }
+
+    fn with_extensions<T>(&self, work: impl FnOnce(&mut Shared) -> T) -> T {
+        work(&mut self.windows.borrow_mut().extensions)
+    }
+
+    fn extension<T>(&self, id: &str, of: impl FnOnce(&Extension) -> T) -> Option<T> {
+        self.windows.borrow().extensions.all.find(id).map(of)
+    }
+
+    fn send_later(&self) -> impl Fn(ExtensionNews) + Send + use<> {
+        let (proxy, window) = (self.proxy.clone(), self.window_id());
+        move |news| {
+            let _ = proxy.send_event(UserEvent::Extensions { window, news });
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // The list and the engine
+    // ------------------------------------------------------------------
+
+    /// Change the list. It is on the disk when this returns, or nothing changed.
+    fn change_extensions(&mut self, change: impl FnOnce(&mut Extensions) -> bool) -> bool {
+        let mut next = self.with_extensions(|shared| shared.all.clone());
+        if !change(&mut next) {
+            return false;
+        }
+        if let Err(e) = save_json(&self.paths.extensions_file(), &next) {
+            tracing::error!("the list of extensions was not written: {e}");
+            return false;
+        }
+        self.with_extensions(|shared| shared.all = next);
+        self.show_extensions_again();
+        self.tell_windows(News::Extensions);
+        true
+    }
+
+    /// The list is another one: whatever shows it follows.
+    pub(super) fn show_extensions_again(&mut self) {
+        let is_over = |url: &str| id_of_address(url).is_some() && self.extension_page(url).is_none();
+        let over: Vec<TabId> = self.tabs.tabs().iter().filter(|t| is_over(&t.url)).map(|t| t.id).collect();
+        over.into_iter().for_each(|tab| self.close_tab(tab));
+        self.chrome_dirty = true;
+        self.overlay.data_changed(PanelKind::Extensions);
+        self.tell_extensions_page();
+    }
+
+    fn tell_extensions_page(&mut self) {
+        let state = json!({ "type": "extensions", "extensions": self.extensions_state() });
+        let Some(cap) = page_cap(InternalPage::Settings) else { return };
+        for tab in self.tabs_showing(InternalPage::Settings) {
+            self.send_to_page(tab, cap, &state);
+        }
+    }
+
+    /// A website opens. The first one since the start brings the engine in line with the list.
+    pub(super) fn website_opens(&mut self) {
+        if self.engine_switches.extensions && !self.with_extensions(|shared| shared.compared) {
+            self.sync_extensions();
+        }
+    }
+
+    /// Bring the engine in line with the list, a step at a time. Without extensions it was started
+    /// without them, and the list waits for the next start.
+    fn sync_extensions(&mut self) {
+        let number = self.number;
+        if !self.engine_switches.extensions || self.with_extensions(|shared| shared.busy.is_some()) {
+            return self.sweep_extensions();
+        }
+        let tell = self.send_later();
+        let (needed, view) = match self.views.lasting_site_view() {
+            Ok(found) => found,
+            Err(e) => return tracing::error!("no view to change the extensions with: {e}"),
+        };
+        platform::extensions_there(view, move |there| {
+            tell(ExtensionNews::There(there));
+            drop(needed);
+        });
+        self.with_extensions(|shared| (shared.busy, shared.compared) = (Some(number), true));
+    }
+
+    fn on_extensions_there(&mut self, there: Option<HashMap<String, bool>>) {
+        let Some(there) = there else {
+            return self.with_extensions(|shared| (shared.busy, shared.last) = (None, None));
+        };
+        let failed = self.with_extensions(|shared| shared.failed.clone());
+        let (mut step, mut same) = (None, false);
+        let before = self.with_extensions(|shared| shared.all.clone());
+        let saved = self.change_extensions(|all| {
+            step = all.next_step(&there, &failed);
+            same = *all == before;
+            !same
+        });
+        let Some(step) = step.filter(|_| saved || same) else {
+            self.with_extensions(|shared| (shared.busy, shared.last) = (None, None));
+            self.show_extensions_again();
+            return self.sweep_extensions();
+        };
+        let (tell, dir) = (self.send_later(), self.paths.extensions_dir());
+        match self.views.lasting_site_view() {
+            Ok((needed, view)) => {
+                let did = step.clone();
+                platform::change_extensions(view, &step, &dir, move |ok| {
+                    tell(ExtensionNews::Done(did, ok));
+                    drop(needed);
+                });
+            }
+            Err(e) => {
+                tracing::error!("no view to change the extensions with: {e}");
+                self.with_extensions(|shared| shared.busy = None);
+            }
+        }
+    }
+
+    fn on_extension_step(&mut self, step: &Step, ok: Option<bool>) {
+        self.with_extensions(|shared| shared.busy = None);
+        let Some(ok) = ok else { return };
+        // The same step twice in a row: the engine said yes and did nothing.
+        let ok = ok && self.with_extensions(|shared| shared.last.replace(step.clone())).as_ref() != Some(step);
+        tracing::info!("extensions: {step:?} {}", if ok { "done" } else { "refused" });
+        let mut goes_on = true;
+        self.change_extensions(|all| {
+            goes_on = all.done(step, ok);
+            true
+        });
+        if !goes_on {
+            self.with_extensions(|shared| shared.failed.insert(step.id().to_string()));
+        }
+        self.sync_extensions();
+    }
+
+    /// Delete what no version of the list needs, once nobody works with it.
+    fn sweep_extensions(&self) {
+        let dir = self.paths.extensions_dir();
+        let old = self.with_extensions(|shared| {
+            let is_used = shared.busy.is_some() || shared.unpacked > 0 || !shared.all.removed.is_empty();
+            if is_used { Vec::new() } else { leftover(&dir, &shared.all.marks()) }
+        });
+        if old.is_empty() {
+            return;
+        }
+        let deleted = std::thread::Builder::new().name("old-extensions".into()).spawn(move || {
+            for folder in old {
+                if let Err(e) = std::fs::remove_dir_all(folder) {
+                    tracing::warn!("an old version of an extension was not deleted: {e}");
+                }
+            }
+        });
+        if let Err(e) = deleted {
+            tracing::warn!("no thread to delete old extensions: {e}");
+        }
+    }
+
+    pub(super) fn on_extensions(&mut self, news: ExtensionNews) {
+        match news {
+            ExtensionNews::There(there) => self.on_extensions_there(there),
+            ExtensionNews::Done(step, ok) => self.on_extension_step(&step, ok),
+            ExtensionNews::Got { asked, result } => self.on_extension_got(asked, result),
+            ExtensionNews::Newer { found, whole, by_hand } => self.on_newer_extensions(found, whole, by_hand),
+            ExtensionNews::Memory(scripts, total) => {
+                self.extensions.memory = (scripts, total);
+                self.show_extensions_again();
+            }
+        }
+    }
+
+    /// Remove them all, with what they kept.
+    pub(super) fn forget_extensions(&mut self) {
+        let ids: Vec<String> = self.with_extensions(|shared| shared.all.list.iter().map(|e| e.id.clone()).collect());
+        if !ids.is_empty() && self.change_extensions(|all| ids.iter().map(|id| all.remove(id)).count() > 0) {
+            self.sync_extensions();
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Adding one
+    // ------------------------------------------------------------------
+
+    /// The extension of the store whose page is on the screen, unless it is here already.
+    pub(super) fn extension_on_screen(&self) -> Option<(Source, String)> {
+        let page = self.tabs.active().filter(|t| self.may_extend() && !self.tab_errors.contains_key(&t.id))?;
+        install::store_page(&page.url).filter(|(_, id)| self.extension(id, |_| ()).is_none())
+    }
+
+    /// The person used the button of the store itself, and not ours in the address bar.
+    pub(super) fn is_extension_wanted(&self, download: &str) -> bool {
+        install::is_store_button(download) && self.extension_on_screen().is_some()
+    }
+
+    /// Get it and read it, on a thread of its own. The person is asked when that is done.
+    fn get_extension(&mut self, from: Origin) {
+        self.drop_review();
+        self.extensions.asked += 1;
+        let asked = self.extensions.asked;
+        let (dir, language, tell) = (self.paths.extensions_dir(), self.config.language.clone(), self.send_later());
+        self.with_extensions(|shared| shared.unpacked += 1);
+        let work = move || {
+            let engine = wry::webview_version().unwrap_or_default();
+            let result = install::get(&from, &Place { dir: &dir, language: &language, engine: &engine });
+            tell(ExtensionNews::Got { asked, result: result.map(Box::new) });
+        };
+        self.extensions.shows = match std::thread::Builder::new().name("extension".into()).spawn(work) {
+            Ok(_) => Shows::Getting(asked),
+            Err(_) => {
+                self.with_extensions(|shared| shared.unpacked -= 1);
+                Shows::Failed(Failure::Disk)
+            }
+        };
+        self.show_extensions();
+    }
+
+    fn on_extension_got(&mut self, asked: u64, result: Result<Box<Ready>, Failure>) {
+        let waits = matches!(self.extensions.shows, Shows::Getting(wanted) if wanted == asked);
+        match result {
+            Ok(ready) if waits => self.extensions.shows = Shows::Review(ready),
+            other => {
+                self.with_extensions(|shared| shared.unpacked -= 1);
+                self.sweep_extensions();
+                match other {
+                    Err(failure) if waits => self.extensions.shows = Shows::Failed(failure),
+                    _ => return,
+                }
+            }
+        }
+        self.show_extensions();
+    }
+
+    /// The person closed the question: what waited for the answer goes.
+    fn drop_review(&mut self) {
+        if let Shows::Review(_) = std::mem::take(&mut self.extensions.shows) {
+            self.with_extensions(|shared| shared.unpacked -= 1);
+            self.sweep_extensions();
+        }
+    }
+
+    /// The person agrees with what was on the screen: `mark` names that version.
+    fn accept_extension(&mut self, id: &str, mark: &str) {
+        let (saved, next) = match std::mem::take(&mut self.extensions.shows) {
+            Shows::Review(ready) if ready.id == id && ready.version.mark == mark => {
+                self.with_extensions(|shared| {
+                    shared.unpacked -= 1;
+                    shared.failed.remove(id);
+                });
+                let saved = self.change_extensions(|all| all.install(&ready.id, ready.source, ready.version));
+                (saved, Shows::Added(id.to_string()))
+            }
+            Shows::Update(shown) if shown == id => {
+                (self.change_extensions(|all| all.answer(id, mark, true)), Shows::List)
+            }
+            other => {
+                self.extensions.shows = other;
+                return;
+            }
+        };
+        self.extensions.shows = if saved { next } else { Shows::Failed(Failure::Disk) };
+        self.sync_extensions();
+        self.plan_extension_check();
+        self.show_extensions();
+    }
+
+    // ------------------------------------------------------------------
+    // Newer versions
+    // ------------------------------------------------------------------
+
+    /// Only for extensions of a store, and only the window that leads asks.
+    pub(super) fn plan_extension_check(&mut self) {
+        let last = self.with_extensions(|shared| {
+            let from_store = shared.all.list.iter().any(|e| e.enabled && e.source != Source::Own);
+            from_store.then_some(shared.all.checked)
+        });
+        let mine = self.may_extend() && self.leads() && self.engine_switches.extensions && !self.extensions.checking;
+        self.extensions.due = last.filter(|_| mine).map(|last| {
+            let left = (last + CHECK_EVERY).saturating_sub(unix_now().max(0) as u64).min(CHECK_EVERY);
+            Instant::now() + Duration::from_secs(left).max(CHECK_AFTER)
+        });
+    }
+
+    /// Run the timers. Without extensions there are none.
+    pub(super) fn tick_extensions(&mut self, now: Instant) -> Option<Instant> {
+        if self.extensions.due.is_some_and(|due| now >= due) {
+            self.check_extensions(false);
+        }
+        self.views.end_extension_views(now).into_iter().chain(self.extensions.due).min()
+    }
+
+    fn check_extensions(&mut self, by_hand: bool) {
+        self.extensions.due = None;
+        if self.extensions.checking {
+            return;
+        }
+        let wanted: Vec<Extension> = self.with_extensions(|shared| {
+            shared.unpacked += 1;
+            shared.all.list.iter().filter(|e| e.enabled && e.source != Source::Own && e.next.is_none()).cloned().collect()
+        });
+        let (dir, language, tell) = (self.paths.extensions_dir(), self.config.language.clone(), self.send_later());
+        let work = move || {
+            let engine = wry::webview_version().unwrap_or_default();
+            let place = Place { dir: &dir, language: &language, engine: &engine };
+            let (mut found, mut whole) = (Vec::new(), true);
+            for e in wanted {
+                match install::update(e.source, &e.id, &e.now.version, |version| e.wants(version), &place) {
+                    Ok(Some(ready)) => found.push((e.now.mark, ready)),
+                    Ok(None) | Err(Failure::NotInStore) => {}
+                    Err(failure) => {
+                        tracing::warn!("no newer version of an extension: {failure:?}");
+                        whole &= failure != Failure::Connection;
+                    }
+                }
+            }
+            tell(ExtensionNews::Newer { found, whole, by_hand });
+        };
+        self.extensions.checking = std::thread::Builder::new().name("extensions".into()).spawn(work).is_ok();
+        if !self.extensions.checking {
+            self.with_extensions(|shared| shared.unpacked -= 1);
+        }
+        self.extensions.result = None;
+        self.show_extensions_again();
+    }
+
+    /// They work from the next start on, or at once when the person asked for them.
+    fn on_newer_extensions(&mut self, found: Vec<(String, Ready)>, whole: bool, by_hand: bool) {
+        self.extensions.checking = false;
+        self.with_extensions(|shared| shared.unpacked -= 1);
+        let mut came = 0;
+        let now = unix_now().max(0) as u64;
+        self.change_extensions(|all| {
+            came = found.into_iter().filter(|(after, new)| all.offer(&new.id, after, new.version.clone())).count();
+            all.checked = if whole { now } else { now.saturating_sub(CHECK_EVERY - TRY_AGAIN) };
+            true
+        });
+        self.extensions.result = by_hand.then_some(match (whole, came) {
+            (_, 1..) => "found",
+            (true, 0) => "current",
+            (false, 0) => "noAnswer",
+        });
+        self.plan_extension_check();
+        self.show_extensions_again();
+        if by_hand && came > 0 {
+            self.sync_extensions();
+        } else {
+            self.sweep_extensions();
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // The button of an extension
+    // ------------------------------------------------------------------
+
+    /// Open its panel, or tell it that its button was used.
+    fn use_extension(&mut self, id: &str) {
+        let just_closed = self.extensions.closed.take().is_some_and(|(last, at)| last == id && at.elapsed() < REOPEN_GUARD);
+        if self.close_extension() || just_closed || !self.engine_switches.extensions {
+            return;
+        }
+        let site = self.tabs.active().filter(|t| is_web(&t.url)).and_then(|t| favicons::origin_of(&t.url));
+        let Some(Some((url, first, script))) = self.extension(id, |e| {
+            let now = &e.now;
+            let asks = now.asks_site && site.is_some();
+            let first = (now.popup.is_empty() || asks).then(|| {
+                format!("self[{}]({}, {})", json!(now.mark), json!(site.filter(|_| asks)), json!(now.popup))
+            });
+            let page = if first.is_some() { e.address(&format!("{}.html", now.mark)) } else { e.address(&now.popup) };
+            e.enabled.then(|| (page, first, page_script(&now.mark, true)))
+        }) else {
+            return;
+        };
+        self.hide_overlay();
+        self.extensions.first = first;
+        if let Err(e) = self.views.open_panel(id, &url, script) {
+            tracing::error!("the panel of an extension did not open: {e}");
+        }
+        self.chrome_dirty = true;
+        self.website_opens();
+    }
+
+    /// Returns whether one was open.
+    pub(super) fn close_extension(&mut self) -> bool {
+        let open = self.views.panel().map(str::to_string);
+        self.chrome_dirty |= open.is_some();
+        self.extensions.closed = open.map(|id| (id, Instant::now()));
+        self.views.close_panel()
+    }
+
+    pub(super) fn on_extension_panel(&mut self, news: PanelNews) {
+        if let PanelNews::Opens(address) = &news {
+            // Also after it closed.
+            return self.extension_opens(None, address);
+        }
+        if self.views.panel().is_none() {
+            return;
+        }
+        match news {
+            PanelNews::Loaded => {
+                if let Some(first) = self.extensions.first.take() {
+                    self.views.eval_panel(&first);
+                }
+            }
+            // The page that only asks for the site shows nothing.
+            PanelNews::Size(width, height) if self.extensions.first.is_none() => {
+                let (_, window) = self.views.window_size();
+                let anchor = self.top_right_anchor(width);
+                let height = height.min(window - anchor.y - 8.0).max(1.0);
+                self.views.place_panel(LogicalRect { height, ..anchor });
+            }
+            // Another program has the keyboard, or a question of the engine about this extension.
+            PanelNews::Over(false) if !platform::is_active(&self.views.window) => {}
+            PanelNews::Over(by_itself) => {
+                self.close_extension();
+                if by_itself && let Some(tab) = self.tabs.active_id() {
+                    self.views.focus_tab(tab);
+                }
+            }
+            PanelNews::Size(..) | PanelNews::Opens(_) => {}
+        }
+    }
+
+    /// A page asked for a tab with the address of an extension. `opener`: the tab it is in. Only the
+    /// extension itself can ask, for websites and pages of its own.
+    pub(super) fn extension_opens(&mut self, opener: Option<TabId>, address: &str) {
+        let asked = self.with_extensions(|shared| shared.all.asked(address).map(|(_, target, front)| (target, front)));
+        let page = opener.and_then(|id| self.tabs.get(id)).map(|t| t.url.as_str());
+        let owner = match opener {
+            Some(_) => page.and_then(id_of_address),
+            None => self.extensions.closed.as_ref().map(|(id, _)| id.as_str()).or(self.views.panel()),
+        };
+        let (target, front) = match asked {
+            Some(asked) => asked,
+            // A link in a page of its own.
+            None if owner.and_then(|id| self.extension(id, |e| e.may_open(address))) == Some(true) => (address.to_string(), true),
+            None => return tracing::warn!("a page may not open the page of an extension"),
+        };
+        let place = opener.map_or(Placement::AfterActive, Placement::After);
+        if front {
+            self.open_tab(&target, place);
+        } else {
+            self.open_behind(opener, &target, place);
+        }
+    }
+
+    /// The scripts for a tab that shows a page of an extension. `None`: it can't be shown.
+    pub(super) fn extension_page(&self, url: &str) -> Option<String> {
+        let id = id_of_address(url).filter(|_| self.engine_switches.extensions)?;
+        self.extension(id, |e| e.enabled.then(|| page_script(&e.now.mark, false)))?
+    }
+
+    // ------------------------------------------------------------------
+    // What the person sees
+    // ------------------------------------------------------------------
+
+    pub(super) fn on_extension_act(&mut self, act: ExtensionAct, id: &str, mark: &str) {
+        if !self.may_extend() {
+            return;
+        }
+        match act {
+            ExtensionAct::Use => self.use_extension(id),
+            ExtensionAct::Get => {
+                if let Some((source, id)) = self.extension_on_screen() {
+                    self.get_extension(Origin::Store(source, id));
+                }
+            }
+            ExtensionAct::GetFile => {
+                if let Some(file) = self.views.pick_package() {
+                    self.get_extension(Origin::File(file));
+                }
+            }
+            ExtensionAct::GetFolder => {
+                if let Some(folder) = self.views.pick_folder(None) {
+                    self.get_extension(Origin::Folder(folder));
+                }
+            }
+            ExtensionAct::Accept => self.accept_extension(id, mark),
+            ExtensionAct::Decline => {
+                if let Shows::Update(_) = self.extensions.shows {
+                    self.change_extensions(|all| all.answer(id, mark, false));
+                    self.sweep_extensions();
+                }
+                self.drop_review();
+                self.hide_overlay();
+            }
+            ExtensionAct::Review => {
+                self.drop_review();
+                self.extensions.shows = Shows::Update(id.to_string());
+                self.show_extensions();
+            }
+            ExtensionAct::Enable | ExtensionAct::Disable => {
+                let on = act == ExtensionAct::Enable;
+                self.with_extensions(|shared| shared.failed.remove(id));
+                if self.change_extensions(|all| all.find_mut(id).map(|e| e.enabled = on).is_some()) {
+                    self.sync_extensions();
+                    self.plan_extension_check();
+                }
+            }
+            ExtensionAct::Pin => {
+                self.change_extensions(|all| all.find_mut(id).map(|e| e.pinned = !e.pinned).is_some());
+            }
+            ExtensionAct::Remove => {
+                let removed = self.change_extensions(|all| {
+                    let before = all.list.len();
+                    all.remove(id);
+                    all.list.len() != before
+                });
+                if removed {
+                    self.close_extension();
+                    self.sync_extensions();
+                    self.plan_extension_check();
+                }
+            }
+            ExtensionAct::Options => {
+                let page = self.extension(id, |e| (!e.now.options.is_empty()).then(|| e.address(&e.now.options)));
+                if let Some(page) = page.flatten().filter(|page| self.extension_page(page).is_some()) {
+                    self.open_tab(&page, Placement::AfterActive);
+                }
+            }
+            ExtensionAct::Update => self.check_extensions(true),
+            ExtensionAct::Measure => self.measure_extensions(),
+            ExtensionAct::Restart => self.restart_again(),
+        }
+    }
+
+    /// The page that shows them opened: the list at once, and what they take when it is known.
+    fn measure_extensions(&mut self) {
+        self.tell_extensions_page();
+        if !self.engine_switches.extensions {
+            return;
+        }
+        let tell = self.send_later();
+        if let Ok((needed, view)) = self.views.lasting_site_view() {
+            platform::extensions_memory(view, move |scripts, total| {
+                tell(ExtensionNews::Memory(scripts, total));
+                drop(needed);
+            });
+        }
+    }
+
+    /// Whether the engine has to be started again before it runs any.
+    fn extensions_wait(&self) -> bool {
+        !self.engine_switches.extensions && self.with_extensions(|shared| shared.all.need_engine())
+    }
+
+    /// The buttons in the toolbar: that of all of them, while there are any, and the pinned ones.
+    pub(super) fn extension_buttons(&self) -> Option<Value> {
+        if !self.may_extend() {
+            return None;
+        }
+        let on_screen = self.extension_on_screen().is_some();
+        let open = self.views.panel();
+        let shared = &self.windows.borrow().extensions;
+        let list = &shared.all.list;
+        (on_screen || !list.is_empty()).then(|| {
+            let pinned = list.iter().filter(|e| e.pinned && e.enabled);
+            json!({
+                "any": !list.is_empty(),
+                "canAdd": on_screen,
+                "asks": list.iter().any(|e| e.asks),
+                "open": open,
+                "pinned": pinned.map(|e| json!({ "id": e.id, "name": e.now.name, "icon": e.now.icon })).collect::<Vec<_>>(),
+            })
+        })
+    }
+
+    /// What Settings shows, and the panel.
+    pub(super) fn extensions_state(&self) -> Value {
+        let waits = self.extensions_wait();
+        let own = &self.extensions;
+        let windows = self.windows.borrow();
+        let shared = &windows.extensions;
+        let items = shared.all.list.iter().map(|e| {
+            json!({
+                "id": e.id,
+                "name": e.now.name,
+                "version": e.now.version,
+                "icon": e.now.icon,
+                "source": e.source,
+                "enabled": e.enabled,
+                "pinned": e.pinned,
+                "options": !e.now.options.is_empty(),
+                "bytes": e.now.bytes,
+                "asks": e.asks,
+                "failed": shared.failed.contains(&e.id),
+                "memory": own.memory.0.get(&e.id),
+                "may": explain(&e.now.rights),
+            })
+        });
+        json!({
+            "items": items.collect::<Vec<_>>(),
+            "runs": self.engine_switches.extensions,
+            "waits": waits,
+            "privateWindows": private_mode::open_windows(),
+            "downloads": windows.downloads(),
+            "checking": own.checking,
+            "result": own.result,
+            "memory": own.memory.1,
+        })
+    }
+
+    fn show_extensions(&mut self) {
+        if self.overlay.panel == Some(PanelKind::Extensions) {
+            self.overlay.data_changed(PanelKind::Extensions);
+        } else if let Some(content) = self.extensions_panel() {
+            let anchor = self.top_right_anchor(PANEL_WIDTH);
+            self.show_panel(PanelKind::Extensions, anchor, content);
+        }
+    }
+
+    /// The panel closed.
+    pub(super) fn extensions_hidden(&mut self) {
+        // It opens again when the package is there.
+        if !matches!(self.extensions.shows, Shows::Getting(_)) {
+            self.drop_review();
+        }
+    }
+
+    pub(super) fn extensions_panel(&self) -> Option<Value> {
+        let mut content = self.extensions_state();
+        content["panel"] = json!("extensions");
+        content["canAdd"] = json!(self.extension_on_screen().is_some());
+        let review = |id: &str, name: &str, new: &crate::extensions::Version, old: Option<&crate::extensions::Version>| {
+            let rights = old.map_or_else(|| new.rights.iter().collect(), |old| added(&old.rights, &new.rights));
+            json!({
+                "id": id, "mark": new.mark, "name": name, "version": new.version, "icon": new.icon,
+                "may": explain(rights), "isUpdate": old.is_some(),
+            })
+        };
+        match &self.extensions.shows {
+            Shows::List => {}
+            Shows::Getting(_) => content["getting"] = json!(true),
+            Shows::Review(ready) => {
+                content["review"] = review(&ready.id, &ready.version.name, &ready.version, None);
+                content["review"]["source"] = json!(ready.source);
+            }
+            Shows::Update(id) => {
+                let update = self.extension(id, |e| {
+                    // The name that the person knows: a version that is not accepted can say any.
+                    let next = e.next.as_ref().filter(|_| e.asks)?;
+                    Some(review(id, &e.now.name, next, Some(&e.now)))
+                });
+                content["review"] = update.flatten()?;
+            }
+            Shows::Failed(failure) => content["failure"] = json!(failure),
+            Shows::Added(id) => content["added"] = json!(self.extension(id, |e| e.now.name.clone())?),
+        }
+        Some(content)
+    }
+}

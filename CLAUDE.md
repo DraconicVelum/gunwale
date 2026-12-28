@@ -42,6 +42,7 @@ src/
     windows.rs     the normal windows of one profile: what they share, and what they tell each other
     webapps.rs     installed sites: their panel, and what is different in their windows
     workspaces.rs  the panel of the workspaces
+    extensions.rs  the extensions in the windows: adding one, its button and panel, newer versions, what Settings says
     updates.rs     the update a person sees: check, card state, automatic updates (when a restart may happen), "Update and restart", restart once every window is closed
     render.rs      state snapshots sent to the top bar (tabs, groups, split, sidebar, NTP/Private NTP, energy/update pills, password key indicator, window controls)
   config.rs        config.json + session.json (serde, 18 themes + custom, settings version 2, one unreadable value costs only itself, ColorMode, WebFonts, ToolbarButtons.stats, clean NTP default hide_customize_trigger=true, energy/preload/autofill/startup/downloads accel prefs)
@@ -65,8 +66,9 @@ src/
   public_suffix.rs registrable-domain lookup over a compact table built from filters/public_suffixes.txt
   protocol.rs      internal scheme: embedded minified assets, CSP, immutable vector SVG & Quick Link assets, favicon/wallpaper routes, error/stats/welcome/https-warning
   ipc.rs           typed messages (camelCase) + capability-based authorisation (incl. ErrorPageAction, Stats, TabGroupContextMenu, NewTabContextMenu, ToolbarContextMenu, ContextMenuAction, ToggleOpenWhenDone, RetryDownload, OpenDownloadsFolder, PauseAllDownloads, LoginEvent, PasswordPrompt, UninstallApp)
-  i18n.rs          partitioned, compressed locale loading (`en`, `pt-BR`, `fr`, `ru`; only the language in use stays in memory), live locale metadata, 100% key-parity tests of every file (1,753 keys), {app} placeholder
+  i18n.rs          partitioned, compressed locale loading (`en`, `pt-BR`, `fr`, `ru`; only the language in use stays in memory), live locale metadata, 100% key-parity tests of every file (1,850 keys), {app} placeholder
   adblock.rs       ContentFilter trait + `adblock` engine (public list tiers compact/balanced/full, `balanced` is written `standard` in the settings: Peter Lowe, EasyList, EasyPrivacy, uBlock Filters, EasyList Cookie, Fanboy Annoyances; same-site guard, MBAB/MBAC snapshots, cosmetic CSS, ad-redirect clean target extractor)
+  extensions/      extensions of Chrome and Edge (Windows): `mod.rs` (the list, and the next step of the engine), `package.rs` (`.crx`, `.zip`, signature), `manifest.rs` (what it may do, what is new in a version), `install.rs` (stores, files, folders), `compat.js` (what the engine doesn't answer)
   fullscreen.rs    full screen: who asked for it (the person or a page), and when it ends
   filter_lists.rs  the public lists: address, tag and copy of each one by itself, what counts as a list, when to ask again
   video_ads.rs     the script that takes the ads out of what YouTube tells its player
@@ -100,7 +102,7 @@ ui/
   shared/          tokens.css (18 themes + custom, high contrast + group colors + CSS mask `.ship-mark` + custom sliders/switches), motion.css (compositor-only GPU motion), common.js, newtab.js (what a New Tab shows, shared with the preview), link_preview.js
   chrome/          frameless top bar, vertical sidebar (`Ctrl+B`), redesigned Tab Groups with drag-and-drop, Split View, window controls (`− □ ×`), clean NTP + hover-reveal drawer
   overlay/         shared child view for popovers (368px Downloads popover w/ search, more menu & double-click open-when-done), native styled context menus (tabs/groups/web/NTP/toolbar), and top-right login save/autofill popups (0 extra WebViews)
-  pages/           pages.css (shared) + settings.css / stats.css / welcome.css / error.css (page-only); settings (14 sections + search in `settings_search.js` + sticky 2-col Live NTP Mini-Preview + in-app uninstaller modal) / stats / error (open canvas + diagnostics) / passwords / welcome / about / notfound / https_warning / history / bookmarks / downloads / timemachine (`timemachine_compare.js`: what two snapshots have different)
+  pages/           pages.css (shared) + settings.css / stats.css / welcome.css / error.css (page-only); settings (14 sections, 15 on Windows + search in `settings_search.js` + sticky 2-col Live NTP Mini-Preview + in-app uninstaller modal) / stats / error (open canvas + diagnostics) / passwords / welcome / about / notfound / https_warning / history / bookmarks / downloads / timemachine (`timemachine_compare.js`: what two snapshots have different)
 ```
 
 ### Window model
@@ -415,6 +417,20 @@ Windows 11). Linux: `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev`.
 - **Everything else opens in a normal window:** `open_tab` and `open_behind` go through `open_outside`.
 - **Sleep.** Minimized, its tab counts as one in the background (`rest_app`), so the Memory Saver has no second set of rules.
 - **Only Windows makes shortcuts yet** (`platform::SITE_SHORTCUTS`); the window itself works on the three systems. Not there yet: the manifest of the site (name, start address, icons), `beforeinstallprompt`, a button of its own in the taskbar. Removing the browser from the settings of Windows leaves the shortcuts behind; the one in Settings takes them with it.
+
+### Extensions (Windows, `extensions/`)
+
+- **WebView2 runs them, we decide which.** `extensions.json` is what the person wants, `data/extensions/<mark>` holds the files of each version, and `Extensions::next_step` brings the engine in line, one step at a time (`Add`, `Enable`, `Remove`), with the first website after the start. The list is on the disk before the engine hears of a version (`placed: "?"`), so a browser that ends in the middle repeats the step. A new version that fails leaves the list as it was, and the old one goes to the engine again.
+- **The engine option is one for all views and is read at the start:** the first extension needs a restart. Without any, the option is off, our own pages stay in the one profile and `--disable-extensions` stays in the switches. With that switch and the option on, `AddBrowserExtension` says yes with the right id and nothing is there: a step that comes twice in a row counts as failed.
+- **Our pages have a profile of their own (`interface`) while there are extensions.** One reaches every page of its profile, with `debugger` too.
+- **Each view is a window of the type "popup" with one tab** for an extension. `compat.js` answers `tabs.query` for the window in front with the page behind the panel, takes `windowType: "normal"` out (Dark Reader saw no page) and says that the panel is no tab (`tabs.getCurrent`, `getViews`: Bitwarden was 25 pixels wide). It runs in the background part and in every page of the extension, and is written into the copy of the files when it is added: a change here reaches an extension only with its next version, or when it is added again.
+- **A new tab is asked for with a mark.** `tabs.create` arrives as `NewWindowRequested` of the page that had the keyboard last, and so does a website that calls `window.open("chrome-extension://…")`. Only the random name of the extension in the address tells them apart (`Extensions::asked`), and it opens only websites and pages of its own.
+- **What it may do.** `manifest::added` compares every right of both versions, without a limit and without joining them: sites of a content script that become sites of the extension are more, also when they are the same. Only the text on the screen is cut. Sorted lists, never each with each: a manifest can name 100,000 sites.
+- **Stores.** Both answer the update protocol of Chrome with an address and a SHA-256. The file has to have that sum, a valid proof (RSA, `is_signed_by`) of the key whose hash is the id, and the version that was named: Edge sends its files over HTTP. A folder or a `.zip` gets an id of its own, whatever its manifest says.
+- **The button of the Chrome Web Store itself** shows a question of the engine and then downloads from `permanently-removed.invalid`: `is_extension_wanted` takes that for our own button (#11). With extensions on, the store turns its button off.
+- **Without any extension nothing is there at rest:** no option of the engine, no folder, no timer, the list is empty. Measured in Wine 12 with WebView2 159 and debug builds, settled profiles, 35 s after the start, both builds in turn, median of 5: our own process 233.8 MB with this and 244.3 MB without (New Tab), 238.5 and 249.1 (one page), the same 7 and 9 processes. All processes together move by 15 % from run to run there (2,386 and 2,429 MB, 2,715 and 2,736 MB), so that sum only excludes a large cost: measure it on a real Windows before quoting one.
+- **Not possible in WebView2 159:** `userScripts`, `commands`, `sidePanel`, badges, a New Tab page. Settings says so.
+- **Trying it without Windows.** WebView2 159 runs in Wine 12: switches go in the policy `AdditionalBrowserArguments`, with `--disable-gpu --disable-gpu-process-crash-limit --remote-debugging-port`. Pages answer over DevTools, pictures of them don't work, and the command line of other processes can't be read there (`extensions_memory` gives no total).
 
 ### Time Machine
 

@@ -577,6 +577,12 @@ impl Browser {
         }
     }
 
+    /// The person wants to begin again with the same version: the engine takes something up only then.
+    pub(super) fn restart_again(&mut self) {
+        self.restarting = true;
+        self.restart_helper = Some(Helper::Again);
+    }
+
     /// The event loop closes every window when this returns something.
     pub fn take_restart(&mut self) -> Option<Helper> {
         self.restart_helper.take()

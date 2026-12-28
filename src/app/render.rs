@@ -153,6 +153,8 @@ struct ChromeState<'a> {
     /// The page in front was saved before.
     has_snapshots: bool,
     active_panel: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    extensions: Option<serde_json::Value>,
     bookmarks_bar: Vec<BarItem<'a>>,
     update: Option<UpdatePill<'a>>,
 }
@@ -232,6 +234,7 @@ impl Browser {
             Some(super::overlay::PanelKind::TimeMachine) => Some("timeMachine"),
             Some(super::overlay::PanelKind::Workspaces) => Some("workspaces"),
             Some(super::overlay::PanelKind::WebApps) => Some("webApps"),
+            Some(super::overlay::PanelKind::Extensions) => Some("extensions"),
             Some(super::overlay::PanelKind::TabSearch) => Some("tabSearch"),
             Some(super::overlay::PanelKind::Bookmark) => Some("bookmark"),
             Some(super::overlay::PanelKind::HoverCard) => Some("hoverCard"),
@@ -356,6 +359,7 @@ impl Browser {
             downloads,
             has_snapshots: web && self.has_snapshots(),
             active_panel,
+            extensions: self.extension_buttons(),
             bookmarks_bar: bar,
             update,
         }

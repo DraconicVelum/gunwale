@@ -18,6 +18,8 @@
     splitBtn: $("split-btn"),
     capture: $("capture"),
     timeMachine: $("time-machine"),
+    extensions: $("extensions"),
+    addExtension: $("add-extension"),
     sidebarToggle: $("sidebar-toggle"),
     sidebar: $("sidebar"),
     sidebarScroll: $("sidebar-scroll"),
@@ -76,6 +78,7 @@
     downloads: els.downloads,
     tabSearch: els.tabSearch,
     timeMachine: els.timeMachine,
+    extensions: els.extensions,
   };
 
   // The system draws tooltips above everything, so while a popover, a menu or the tab card is
@@ -628,6 +631,46 @@
   // Toolbar
   // ------------------------------------------------------------------
 
+  // The extensions that the person pinned, before the button of all of them.
+  var pinnedExtensions = "";
+  function renderExtensions() {
+    var ext = state.extensions || {};
+    var pinned = ext.pinned || [];
+    els.extensions.hidden = !ext.any;
+    els.addExtension.hidden = !ext.canAdd;
+    els.extensions.classList.toggle("asks", !!ext.asks);
+    var label = MB.t(ext.asks ? "chrome.extensionsAsk" : "chrome.extensions");
+    if (setTip(els.extensions, label)) els.extensions.setAttribute("aria-label", label);
+    var key = JSON.stringify(pinned);
+    if (key !== pinnedExtensions) {
+      pinnedExtensions = key;
+      els.toolRow.querySelectorAll(".extension-btn").forEach(function (b) { b.remove(); });
+      pinned.forEach(function (e) { els.extensions.before(extensionButton(e)); });
+    }
+    els.toolRow.querySelectorAll(".extension-btn").forEach(function (b) {
+      b.classList.toggle("panel-open", b.dataset.id === ext.open);
+    });
+  }
+
+  function extensionButton(e) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "icon-btn extension-btn";
+    b.dataset.id = e.id;
+    b.setAttribute("aria-label", e.name);
+    setTip(b, e.name);
+    if (e.icon) {
+      var img = new Image();
+      img.alt = "";
+      img.src = e.icon;
+      b.appendChild(img);
+    } else {
+      b.appendChild(els.extensions.querySelector(".icon").cloneNode(true));
+    }
+    b.addEventListener("click", function () { MB.send({ cmd: "extension", act: "use", id: e.id }); });
+    return b;
+  }
+
   function renderToolbar() {
     var a = state.appearance || {};
     var tb = a.toolbarButtons && typeof a.toolbarButtons === "object" ? a.toolbarButtons : {};
@@ -684,6 +727,8 @@
       setText(els.zoom, zoomText);
       setTip(els.zoom, MB.t("chrome.zoom", { percent: state.zoom }));
     }
+
+    renderExtensions();
 
     // Saved passwords key icon (visible only when site has saved logins).
     els.pwKey.hidden = !state.hasSavedPasswords;
@@ -1740,6 +1785,7 @@
       openPanel(panelName, btn);
     });
   }
+  els.addExtension.addEventListener("click", MB.single(function () { MB.send({ cmd: "extension", act: "get" }); }));
   for (var panelName in PANEL_BUTTONS) bindPopoverButton(PANEL_BUTTONS[panelName], panelName);
 
   // ------------------------------------------------------------------

@@ -596,6 +596,14 @@ pub enum IpcMessage {
         #[serde(default)]
         name: String,
     },
+    /// The extensions. `mark` is the version that the person saw when they answer for it.
+    Extension {
+        act: ExtensionAct,
+        #[serde(default)]
+        id: String,
+        #[serde(default)]
+        mark: String,
+    },
     /// Blocker popover: pause or resume the blocker on the active site.
     SetSitePaused {
         paused: bool,
@@ -896,6 +904,44 @@ pub enum Panel {
     HoverCard,
     PasswordAutofill,
     TimeMachine,
+    Extensions,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ExtensionAct {
+    /// Its button in the toolbar.
+    Use,
+    /// The one of the store on the screen, a file, or a folder.
+    Get,
+    GetFile,
+    GetFolder,
+    /// The person read what it may do, and says yes or no.
+    Accept,
+    Decline,
+    /// Show what a newer version may do.
+    Review,
+    Enable,
+    Disable,
+    Pin,
+    Remove,
+    Options,
+    /// Ask the stores for newer versions.
+    Update,
+    Measure,
+    Restart,
+}
+
+impl ExtensionAct {
+    /// Only the panel can say yes: it shows what an extension may do.
+    fn is_allowed(self, cap: Capability) -> bool {
+        match cap {
+            Capability::Chrome => matches!(self, Self::Use | Self::Get),
+            Capability::Overlay => !matches!(self, Self::Measure | Self::Update),
+            Capability::Settings => !matches!(self, Self::Use | Self::Get | Self::Accept | Self::Decline),
+            _ => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -981,6 +1027,7 @@ impl IpcMessage {
                 | Self::GetNewTabSummary
                 | Self::RestartForUpdate
                 | Self::UpdateLater
+                | Self::Extension { act: ExtensionAct::Measure, .. }
         )
     }
 }
@@ -1043,6 +1090,8 @@ impl IpcMessage {
             | Self::PasswordPromptAction { .. }
             // Neither saves nor shows anything there.
             | Self::TimeMachine { .. } => false,
+            // Its page asks by itself, and gets nothing.
+            Self::Extension { act, .. } => *act == ExtensionAct::Measure,
 
             // The window, its tabs and its panels.
             Self::Ready
@@ -1248,6 +1297,9 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
     use IpcMessage as M;
     if let M::TimeMachine { ask, .. } = msg {
         return ask.is_allowed(cap);
+    }
+    if let M::Extension { act, .. } = msg {
+        return act.is_allowed(cap);
     }
     if matches!(msg, M::PageDrawn { .. } | M::PageUsed { .. } | M::PageTyped { .. } | M::LinkClicked { .. }) {
         return !matches!(cap, Capability::Chrome | Capability::Overlay);
@@ -1632,6 +1684,7 @@ mod tests {
             r#"{"cmd":"saveBookmark","url":"https://a.test/","title":"x","address":"https://b.test/"}"#,
             r#"{"cmd":"workspace","act":"open","name":"x"}"#,
             r#"{"cmd":"webApp","act":"open","site":"x"}"#,
+            r#"{"cmd":"extension","act":"use","id":"x"}"#,
             r#"{"cmd":"getDownloads"}"#,
             r#"{"cmd":"openDownload","id":"s1"}"#,
             r#"{"cmd":"showDownload","id":"d1"}"#,
@@ -1740,6 +1793,28 @@ mod tests {
                 snapshots: false,
             }
         );
+    }
+
+    /// Only the panel shows what an extension may do, so only there the person can say yes.
+    #[test]
+    fn an_extension_is_accepted_in_its_panel_and_nowhere_else() {
+        use Capability::*;
+        for act in [
+            "use", "get", "getFile", "getFolder", "accept", "decline", "review", "enable", "disable", "pin", "remove",
+            "options", "update", "measure", "restart",
+        ] {
+            let body = format!(r#"{{"cmd":"extension","act":"{act}","id":"x","mark":"y"}}"#);
+            let may = |cap| authorize(cap, &body, Some("t"));
+            assert_eq!(may(Chrome).is_ok(), matches!(act, "use" | "get"), "{act}");
+            assert_eq!(may(Overlay).is_ok(), !matches!(act, "update" | "measure"), "{act}");
+            assert_eq!(may(Settings).is_ok(), !matches!(act, "use" | "get" | "accept" | "decline"), "{act}");
+            for cap in [History, Bookmarks, Downloads, About, HttpsWarning, Welcome, Passwords, ErrorPage, Stats, TimeMachine, Web] {
+                assert!(may(cap).is_err(), "{act} from {cap:?}");
+            }
+            let msg = may(Settings).or(may(Overlay)).unwrap();
+            assert_eq!(msg.allowed_in_private(), act == "measure", "{act}");
+            assert_eq!(msg.is_action(), act != "measure", "{act}");
+        }
     }
 
     #[test]

@@ -18,6 +18,7 @@
 //! * `timemachine.rs` — snapshots of pages and sessions;
 //! * `windows.rs` — what several normal windows have in common.
 
+mod extensions;
 mod lists;
 mod overlay;
 mod pages;
@@ -53,6 +54,7 @@ use crate::downloader::DownloadControl;
 use crate::downloads::{self, Downloads};
 use crate::drawer::Drawer;
 use crate::energy::{self, PowerStatus};
+use crate::extensions::{Extensions, id_of_address};
 use crate::favicons::{self, SharedFavicons};
 use crate::fullscreen::FullScreen;
 use crate::i18n;
@@ -91,9 +93,11 @@ use crate::userscripts::UserScriptStore;
 use crate::vault::{PasswordEntry, Vault};
 use crate::video_ads;
 use crate::webapps::WebApp;
-use crate::webview::{Layout, Owner, SidebarSide, TabPrivacyOptions, ViewError, ViewId, ViewKind, Views};
+use crate::webview::{Layout, Owner, PanelNews, SidebarSide, TabPrivacyOptions, ViewError, ViewId, ViewKind, Views};
 use crate::zoom;
 
+use extensions::ExtensionPanels;
+pub use extensions::ExtensionNews;
 use overlay::{FindState, OverlayState};
 use timemachine::Machine;
 pub use timemachine::MachineEvent;
@@ -459,6 +463,15 @@ pub enum UserEvent {
         window: WindowId,
         event: MachineEvent,
     },
+    /// Of the panel under the button of an extension.
+    ExtensionPanel {
+        window: WindowId,
+        news: PanelNews,
+    },
+    Extensions {
+        window: WindowId,
+        news: ExtensionNews,
+    },
     /// Open these tabs in a window of their own.
     OpenWindow {
         session: Box<Session>,
@@ -657,6 +670,7 @@ pub struct Browser {
     /// A file with settings, until the person answers.
     import: import_preview::Waiting,
     machine: Machine,
+    extensions: ExtensionPanels,
     /// This and the other normal windows.
     windows: SharedWindows,
     number: u32,
@@ -1036,7 +1050,15 @@ impl Browser {
         };
 
         // The engine runs already, with what it was started with.
-        let switches = beside.map_or_else(|| config.engine_switches(), |b| b.engine_switches);
+        let (switches, windows) = match beside {
+            Some(b) => (b.engine_switches, Rc::clone(&b.windows)),
+            None => {
+                let runs = platform::EXTENSIONS && !is_private;
+                let all = if runs { Extensions::load(&paths) } else { Extensions::default() };
+                let switches = EngineSwitches { extensions: all.need_engine(), ..config.engine_switches() };
+                (switches, windows::Open::with(extensions::Shared::new(all)))
+            }
+        };
         // A restart for an update shows the window as it was.
         let maximized = session.restart && session.maximized;
         let mut views = Views::new(
@@ -1061,7 +1083,6 @@ impl Browser {
             },
             beside.map(|b| &b.views),
         )?;
-        let windows = beside.map(|b| Rc::clone(&b.windows)).unwrap_or_default();
         let number = windows.borrow_mut().add();
         win_cell.set(Some(views.window_id()));
         {
@@ -1167,6 +1188,7 @@ impl Browser {
             titles: titles::TitleSaver::default(),
             import: import_preview::Waiting::default(),
             machine: Machine::new(time_machine),
+            extensions: ExtensionPanels::default(),
             windows,
             number,
             leads,
@@ -1201,6 +1223,7 @@ impl Browser {
         browser.open_first_tabs(session, launch_urls);
         browser.start_updates();
         browser.start_lists();
+        browser.plan_extension_check();
         if !is_private {
             browser.query(QueryTarget::Startup, Query::ZoomLevels);
             browser.query(QueryTarget::BookmarkCache, Query::Bookmarks { text: String::new() });
@@ -1526,6 +1549,8 @@ impl Browser {
                 .is_some_and(|p| !matches!(p, overlay::PanelKind::Suggestions | overlay::PanelKind::HoverCard))
         {
             self.views.focus_overlay();
+        } else if self.views.panel().is_some() {
+            self.views.focus_panel();
         } else if !platform::refocus(&self.views.window) {
             self.focus_active();
         }
@@ -1550,6 +1575,7 @@ impl Browser {
     }
 
     pub fn relayout(&mut self) {
+        self.close_extension();
         let layout = self.layout();
         self.views.relayout(layout, &self.leaving.tabs);
         self.sync_titlebar_metrics();
@@ -1748,7 +1774,9 @@ impl Browser {
         if is_new_tab(url) {
             return false;
         }
-        if !navigation::can_open(url) {
+        let kind = ViewKind::for_url(url);
+        let extension_page = self.extension_page(url);
+        if !navigation::can_open(url) && extension_page.is_none() {
             self.show_navigation_error(id, url.to_string(), "ERR_UNKNOWN_URL_SCHEME".to_string());
             return true;
         }
@@ -1756,7 +1784,7 @@ impl Browser {
         if protocol::page_of(url) != Some(InternalPage::Error) {
             self.tab_errors.remove(&id);
         }
-        if ViewKind::for_url(url) == ViewKind::Web && !self.adblock.is_inactive_on(url) {
+        if kind == ViewKind::Web && !self.adblock.is_inactive_on(url) {
             // Ready by the time the page asks for its first files.
             self.adblock.load();
         }
@@ -1770,13 +1798,13 @@ impl Browser {
             webrtc_ip_protection: self.config.privacy.webrtc_ip_protection,
             site_databases: self.config.site_databases,
         };
-        let (privacy_script, video_script) = if ViewKind::for_url(url) == ViewKind::Web {
+        let (page_script, video_script) = if kind == ViewKind::Web {
             (
                 privacy::build_protection_script(&self.config.privacy, host.as_deref(), self.session_seed),
                 video_ads::script(self.video_mark, &self.config.adblock, &self.config.privacy.paused_sites),
             )
         } else {
-            Default::default()
+            (extension_page.unwrap_or_default(), String::new())
         };
         let inject_login_detector =
             !self.is_private() && (self.config.autofill.passwords_enabled || self.config.autofill.offer_save_passwords);
@@ -1787,7 +1815,7 @@ impl Browser {
             layout,
             hooks,
             privacy_opts,
-            &privacy_script,
+            &page_script,
             &video_script,
             inject_login_detector,
         ) {
@@ -1795,8 +1823,9 @@ impl Browser {
             return false;
         }
         self.old_protections.remove(&id);
-        if self.views.kind(id) == Some(ViewKind::Web) {
+        if kind == ViewKind::Web {
             self.blank_views.insert(id);
+            self.website_opens();
         }
         self.tabs.set_loading(id, true);
         if let Some(t) = self.tabs.get_mut(id) {
@@ -2270,7 +2299,7 @@ impl Browser {
         {
             return;
         }
-        if self.views.kind(id) == Some(ViewKind::Web)
+        if self.views.kind(id).is_some_and(|kind| kind != ViewKind::Internal)
             && self.views.eval_tab_with_result(id, &page_scripts::sleep_probe(tab.typed), ScriptKind::SleepProbe)
         {
             let deadline = Instant::now() + SLEEP_PROBE_TIMEOUT;
@@ -2931,12 +2960,15 @@ impl Browser {
             UserEvent::NewWindowRequested { opener, url, click, .. } => self.on_new_window(opener, &url, click),
             UserEvent::CrossNavigate { tab, url, .. } => {
                 let display = protocol::to_display_url(&url);
-                let ok = is_new_tab(&display) || !protocol::is_internal(&display);
+                let of_extension = self.views.kind(tab) == Some(ViewKind::Extension);
+                let ok = if of_extension { is_web(&display) } else { is_new_tab(&display) || !protocol::is_internal(&display) };
                 if ok && self.tabs.get(tab).is_some() {
                     self.load_in_tab(Some(tab), &display);
                 }
             }
             UserEvent::Tab { tab, signal, .. } => self.on_tab_signal(tab, signal),
+            UserEvent::ExtensionPanel { news, .. } => self.on_extension_panel(news),
+            UserEvent::Extensions { news, .. } => self.on_extensions(news),
             UserEvent::Script { tab, kind, result, .. } => self.on_script(tab, kind, &result),
             UserEvent::Storage(event) => self.on_storage(event),
             UserEvent::Download { notice, .. } => self.on_download(notice),
@@ -3221,6 +3253,9 @@ impl Browser {
     /// The page of a tab asks for another tab. `click`: what the engine knows about how the person
     /// clicked; where it can't tell, the page did just before.
     fn on_new_window(&mut self, opener: TabId, url: &str, click: Option<LinkClick>) {
+        if id_of_address(url).is_some() {
+            return self.extension_opens(Some(opener), url);
+        }
         let told = self.link_click.take_if(|(tab, _, at)| *tab == opener && at.elapsed() < CLICK_OPENS_WITHIN);
         let click = told.map(|(_, click, _)| click).or(click);
         let display = protocol::to_display_url(url);
@@ -4270,6 +4305,7 @@ impl Browser {
             }
             IpcMessage::Workspace { act, name } => self.on_workspace(act, &name),
             IpcMessage::WebApp { act, site, name } => self.on_web_app(act, &site, &name),
+            IpcMessage::Extension { act, id, mark } => self.on_extension_act(act, &id, &mark),
             IpcMessage::SetSitePaused { paused } => self.set_site_paused(paused),
             IpcMessage::SetSiteException { pause_adblock, allow_fingerprinting, allow_webgl, allow_http } => {
                 self.set_site_exception(pause_adblock, allow_fingerprinting, allow_webgl, allow_http);
@@ -5954,6 +5990,10 @@ impl Browser {
         }
 
         if let Some(at) = self.tick_lists(now) {
+            push_deadline(at);
+        }
+
+        if let Some(at) = self.tick_extensions(now) {
             push_deadline(at);
         }
 

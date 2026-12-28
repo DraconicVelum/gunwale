@@ -1113,3 +1113,28 @@ body::after {
 .workspace .btn:hover {
   color: var(--danger);
 }
+
+/* ---------- Extensions ---------- */
+
+.rights {
+  max-height: 260px;
+  overflow-y: auto;
+  margin: -4px 0 0;
+  padding: 0 0 0 16px;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.rights li + li {
+  margin-top: 6px;
+}
+
+.rights .names {
+  display: block;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.workspace .icon-btn.on {
+  color: var(--accent-text);
+}

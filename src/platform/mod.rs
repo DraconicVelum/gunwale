@@ -118,6 +118,10 @@ pub use windows_downloads::{
 #[cfg(target_os = "windows")]
 pub use windows_edge::DrawerEdge;
 #[cfg(target_os = "windows")]
+mod windows_extensions;
+#[cfg(target_os = "windows")]
+pub use windows_extensions::*;
+#[cfg(target_os = "windows")]
 mod windows_shortcuts;
 #[cfg(target_os = "windows")]
 pub use windows_shortcuts::{SITE_SHORTCUTS, create_site_shortcuts};
@@ -136,6 +140,41 @@ mod no_shortcuts {
 }
 #[cfg(not(target_os = "windows"))]
 pub use no_shortcuts::{SITE_SHORTCUTS, create_site_shortcuts};
+
+/// No extension of Chrome runs in WebKit.
+#[cfg(not(target_os = "windows"))]
+mod no_extensions {
+    use std::collections::HashMap;
+    use std::path::Path;
+    use std::rc::Rc;
+
+    use tao::window::Window;
+    use wry::WebView;
+
+    use crate::extensions::Step;
+
+    pub const EXTENSIONS: bool = false;
+
+    pub fn pick_package(_window: &Window) -> Option<std::path::PathBuf> {
+        None
+    }
+
+    pub fn is_signed_by(_key: &[u8], _sha256: &[u8; 32], _signature: &[u8]) -> bool {
+        false
+    }
+    pub fn extensions_there(_view: &WebView, done: impl FnOnce(Option<HashMap<String, bool>>) + 'static) {
+        done(None);
+    }
+    pub fn change_extensions(_view: &WebView, _step: &Step, _dir: &Path, done: impl FnOnce(Option<bool>) + 'static) {
+        done(None);
+    }
+    pub fn watch_panel(_view: &WebView, _over: Rc<dyn Fn(bool)>) {}
+    pub fn extensions_memory(_view: &WebView, done: impl FnOnce(HashMap<String, f32>, Option<f32>) + 'static) {
+        done(HashMap::new(), None);
+    }
+}
+#[cfg(not(target_os = "windows"))]
+pub use no_extensions::*;
 
 /// Elsewhere the engine asks where a file goes before it writes, and tells the end of each download.
 #[cfg(not(target_os = "windows"))]
@@ -382,6 +421,8 @@ pub struct EngineSwitches {
     pub capture_videos: bool,
     /// Windows: the tabs of a site share one process.
     pub share_sites: bool,
+    /// Windows: the engine runs the extensions of the person.
+    pub extensions: bool,
 }
 
 /// Options that affect how a web view is created.
@@ -390,6 +431,8 @@ pub struct EngineOptions {
     pub switches: EngineSwitches,
     /// True for the top bar and overlay web views (our own UI).
     pub is_chrome: bool,
+    /// Shows pages of ours, in a tab too.
+    pub is_ours: bool,
     /// True for isolated Private Browsing windows.
     pub is_private: bool,
     /// What pages are told about light and dark.

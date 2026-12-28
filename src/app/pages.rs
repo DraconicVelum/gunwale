@@ -19,7 +19,7 @@ use crate::downloads::{self, DownloadItem};
 use crate::energy;
 use crate::i18n;
 use crate::import_preview;
-use crate::ipc::{self, Capability, ClearRange, IpcMessage, Source};
+use crate::ipc::{self, Capability, ClearRange, ExtensionAct, IpcMessage, Source};
 use crate::migration::{self, BrowserPreview, DuplicatePolicy, HistoryRange, ImportOptions};
 use crate::platform::{self, ClearKinds};
 use crate::protocol::{self, InternalPage};
@@ -626,6 +626,10 @@ impl Browser {
     }
 
     pub(super) fn on_download_requested(&mut self, req: PendingDownload) {
+        if self.is_extension_wanted(&req.url) {
+            req.offer.into_iter().for_each(platform::drop_offer);
+            return self.on_extension_act(ExtensionAct::Get, "", "");
+        }
         if self.config.downloads.ask_before_download {
             return self.start_save_as_download(req);
         }
@@ -1340,14 +1344,14 @@ impl Browser {
     }
 
     /// The end is told as [`UserEvent::DataCleared`].
-    fn clear_engine(&self, kinds: ClearKinds) {
+    fn clear_engine(&mut self, kinds: ClearKinds) {
         let (proxy, window) = (self.proxy.clone(), self.views.window_id());
         let done = move |ok| drop(proxy.send_event(UserEvent::DataCleared { window, ok }));
         self.views.clear_data(kinds, Box::new(done));
     }
 
     /// The engine forgets what was typed in the forms of every website.
-    pub fn forget_forms(&self) {
+    pub fn forget_forms(&mut self) {
         self.views.clear_data(ClearKinds { forms: true, ..Default::default() }, Box::new(|_| {}));
     }
 
@@ -1444,6 +1448,7 @@ impl Browser {
         let _ = std::fs::remove_file(self.paths.userscripts_file());
         let _ = std::fs::remove_file(self.paths.workspaces_file());
         super::webapps::forget_all(&self.paths);
+        self.forget_extensions();
         self.workspace = None;
         self.paths.wallpaper().remove();
         self.notes_text.clear();

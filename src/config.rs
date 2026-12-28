@@ -1366,6 +1366,8 @@ impl Config {
             smart_screen: self.privacy.smart_screen,
             capture_videos: self.performance.capture_videos,
             share_sites: self.performance.share_sites,
+            // Not a setting: the list of them says it.
+            extensions: false,
         }
     }
 
@@ -1649,6 +1651,16 @@ impl Paths {
     /// The pictures of their shortcuts.
     pub fn app_icons_dir(&self) -> PathBuf {
         self.data_dir.join("app-icons")
+    }
+
+    /// The extensions of the person.
+    pub fn extensions_file(&self) -> PathBuf {
+        self.config_dir.join("extensions.json")
+    }
+
+    /// Their files, a folder for each version.
+    pub fn extensions_dir(&self) -> PathBuf {
+        self.data_dir.join("extensions")
     }
 
     pub fn notes_file(&self) -> PathBuf {

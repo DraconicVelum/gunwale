@@ -736,7 +736,8 @@ impl Prepared {
     pub fn start_helper(&self) -> Result<Helper, Failure> {
         let started = self.spawn_helper();
         match &started {
-            Ok(helper) => log(&self.dir, format_args!("the updater waits, process {}", helper.0.id())),
+            Ok(Helper::Update(child)) => log(&self.dir, format_args!("the updater waits, process {}", child.id())),
+            Ok(Helper::Again) => {}
             Err(failure) => log(&self.dir, format_args!("the updater did not start: {failure}")),
         }
         started
@@ -763,7 +764,7 @@ impl Prepared {
         if let Some(dir) = self.dir.parent() {
             command.current_dir(dir);
         }
-        system::detach(system::as_launched(&mut command)).spawn().map(Helper).map_err(|e| {
+        system::detach(system::as_launched(&mut command)).spawn().map(Helper::Update).map_err(|e| {
             let failure = Failure { version: stopped.version, ..Failure::io("helper", &e) };
             // Whoever asked may not have a window yet to tell it.
             let _ = write_json(&self.dir.join(FAILURE_FILE), &failure);
@@ -802,14 +803,27 @@ pub fn take_staged(data_dir: &Path, prefs: &updater::UpdatePrefs, urls: &[String
     Some(Prepared { dir })
 }
 
-/// The waiting helper. Dropping it without [`Helper::go`] calls the update off.
+/// What opens the browser again.
 #[derive(Debug)]
-pub struct Helper(Child);
+pub enum Helper {
+    /// It waits. Dropping it without [`Helper::go`] calls the update off.
+    Update(Child),
+    /// The same version again: nobody has to wait.
+    Again,
+}
 
 impl Helper {
     /// Everything is saved: the helper replaces the program as soon as this process ends.
-    pub fn go(mut self) {
-        let Some(mut pipe) = self.0.stdin.take() else { return };
+    pub fn go(self) {
+        let Self::Update(mut child) = self else {
+            // The new copy waits for the profile until this process has ended.
+            let program = std::env::current_exe();
+            if let Err(e) = program.and_then(|program| system::detach(&mut Command::new(program)).spawn()) {
+                tracing::error!("the browser did not open again: {e}");
+            }
+            return;
+        };
+        let Some(mut pipe) = child.stdin.take() else { return };
         if writeln!(pipe, "{GO}").and_then(|()| pipe.flush()).is_ok() {
             // The pipe closes when this process ends: that is the signal the helper waits for.
             std::mem::forget(pipe);

@@ -80,9 +80,11 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_LBUTTON, VK_LCONTROL, VK_LEFT, VK_MENU, VK_NEXT, VK_OEM_COMMA, VK_OEM_MINUS, VK_OEM_PERIOD, VK_OEM_PLUS,
     VK_PRIOR, VK_RIGHT, VK_RMENU, VK_SHIFT, VK_SUBTRACT, VK_TAB, VK_UP,
 };
+use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
-    ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAR, APPBARDATA, FOS_FORCEFILESYSTEM,
-    FOS_OVERWRITEPROMPT, FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog, IFileOpenDialog, IFileSaveDialog, IShellItem,
+    ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAR, APPBARDATA, FILEOPENDIALOGOPTIONS, FOS_FILEMUSTEXIST,
+    FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog, IFileOpenDialog,
+    IFileSaveDialog, IShellItem,
     IVirtualDesktopManager, SHAppBarMessage, SHCreateItemFromParsingName, SHCreateMemStream, SIGDN_FILESYSPATH, ShellExecuteW,
     VirtualDesktopManager,
 };
@@ -191,7 +193,7 @@ msEdgeCollections,msEdgeSidebarV2,msEdgeDiscover,OptimizationHints,MediaRouter,D
 InterestFeedContentSuggestions,AutofillServerCommunication,HeavyAdIntervention{smart_screen} \
 --disable-background-networking --component-updater=initial-delay=31536000,disable-pings --disable-sync --no-pings \
 --disable-breakpad --disable-crash-reporter --disable-domain-reliability \
---no-first-run --disable-default-apps --disable-extensions \
+--no-first-run --disable-default-apps{extensions} \
 --disable-speech-api --disable-auto-reload";
 
 /// The switches for a profile. The first of them, `--process-per-site`, puts the tabs of a site in one
@@ -203,7 +205,8 @@ InterestFeedContentSuggestions,AutofillServerCommunication,HeavyAdIntervention{s
 /// the video in both cases.
 fn browser_args(switches: EngineSwitches) -> String {
     let smart_screen = if switches.smart_screen { "" } else { ",msSmartScreenProtection" };
-    let mut args = DEFAULT_BROWSER_ARGS.replace("{smart_screen}", smart_screen);
+    let extensions = if switches.extensions { "" } else { " --disable-extensions" };
+    let mut args = DEFAULT_BROWSER_ARGS.replace("{smart_screen}", smart_screen).replace("{extensions}", extensions);
     if !switches.smart_screen {
         args.push_str(" --disable-client-side-phishing-detection");
     }
@@ -1065,6 +1068,13 @@ pub fn configure_builder(builder: WebViewBuilder<'_>, options: EngineOptions) ->
     if !options.is_chrome {
         LAST_BLOCK_3P_COOKIES.with(|c| c.set(Some(options.block_third_party_cookies)));
     }
+    // An extension reaches every page of its profile, so ours have another one while there are any.
+    // Without any there is one profile, and nothing more to keep in memory.
+    let runs_extensions = options.switches.extensions && !options.is_private;
+    let builder = match (runs_extensions, options.is_ours) {
+        (true, true) => builder.with_browser_extensions_enabled(true).with_profile_name("interface"),
+        (runs, _) => builder.with_browser_extensions_enabled(runs),
+    };
     // WebView2 requires every view in the same profile to pass identical
     // additional browser arguments, so only vary by what is read once at
     // startup (never by runtime-toggleable prefs or `is_chrome`).
@@ -1386,7 +1396,7 @@ pub fn take_picture(view: &WebView, sharp: bool, done: PictureDone) {
 
 /// Ask the engine through the protocol of the developer tools. No tools open for that, and the page
 /// can't tell. `done` gets the answer as JSON.
-fn devtools(engine: &ICoreWebView2, method: &str, parameters: &serde_json::Value, done: impl FnOnce(Option<String>) + 'static) {
+pub(super) fn devtools(engine: &ICoreWebView2, method: &str, parameters: &serde_json::Value, done: impl FnOnce(Option<String>) + 'static) {
     let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, answer| {
         done(result.is_ok().then_some(answer));
         Ok(())
@@ -1398,7 +1408,7 @@ fn devtools(engine: &ICoreWebView2, method: &str, parameters: &serde_json::Value
     }
 }
 
-fn json_of(answer: Option<String>) -> serde_json::Value {
+pub(super) fn json_of(answer: Option<String>) -> serde_json::Value {
     answer.and_then(|a| serde_json::from_str(&a).ok()).unwrap_or_default()
 }
 
@@ -1887,13 +1897,26 @@ pub fn system_prefers_dark() -> bool {
 
 /// Open a native Windows folder picker dialog parented to `window`.
 pub fn pick_folder(window: &Window, initial: Option<&Path>) -> Option<PathBuf> {
+    pick(window, initial, FOS_PICKFOLDERS, None)
+}
+
+/// The same for a file with an extension.
+pub fn pick_package(window: &Window) -> Option<PathBuf> {
+    let kinds = w!("*.crx; *.zip");
+    pick(window, None, FOS_FILEMUSTEXIST, Some(COMDLG_FILTERSPEC { pszName: kinds, pszSpec: w!("*.crx;*.zip") }))
+}
+
+fn pick(window: &Window, initial: Option<&Path>, what: FILEOPENDIALOGOPTIONS, kinds: Option<COMDLG_FILTERSPEC>) -> Option<PathBuf> {
     let hwnd = HWND(window.hwnd() as _);
     // SAFETY: COM is initialized on the main UI thread by tao/wry; every COM
     // interface pointer is RAII-managed and `CoTaskMemFree` frees `GetDisplayName`.
     unsafe {
         let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
         let opts = dialog.GetOptions().unwrap_or_default();
-        let _ = dialog.SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+        let _ = dialog.SetOptions(opts | what | FOS_FORCEFILESYSTEM);
+        if let Some(kinds) = kinds {
+            let _ = dialog.SetFileTypes(&[kinds]);
+        }
         if let Some(dir) = initial.filter(|p| p.exists()) {
             let wide = HSTRING::from(dir.as_os_str());
             if let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&wide, None) {
@@ -2084,7 +2107,7 @@ fn page_of_frame(frame: &ICoreWebView2FrameInfo) -> Option<(u32, bool)> {
     }
 }
 
-fn private_mb(process: u32) -> Option<f32> {
+pub(super) fn private_mb(process: u32) -> Option<f32> {
     let mut counters = PROCESS_MEMORY_COUNTERS_EX::default();
     let size = size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
     // SAFETY: the handle lives until `CloseHandle`, and the call gets the size of the structure it fills.
@@ -2098,7 +2121,6 @@ fn private_mb(process: u32) -> Option<f32> {
 }
 
 pub struct Engine {
-    chrome: ICoreWebView2,
     window_signal: Rc<RefCell<Option<WindowSignalCb>>>,
     downloads: DownloadHooks,
 }
@@ -2172,7 +2194,6 @@ impl Engine {
     pub fn new(chrome: &WebView, _paths: &Paths, downloads: DownloadHooks, _rules: NativeFilterFn) -> Self {
         track_focus(chrome);
         Self {
-            chrome: chrome.webview(),
             window_signal: Rc::default(),
             downloads,
         }
@@ -2233,14 +2254,14 @@ impl Engine {
         }
     }
 
-    pub fn clear_data(&self, _chrome: &WebView, kinds: ClearKinds, done: Box<dyn FnOnce(bool) + Send>) {
+    pub fn clear_data(&self, view: &WebView, kinds: ClearKinds, done: Box<dyn FnOnce(bool) + Send>) {
+        let view = view.webview();
         if kinds.permissions || kinds.everything {
-            let view = self.chrome.clone();
-            forget_answers(&self.chrome, move |ok| {
+            forget_answers(&view.clone(), move |ok| {
                 clear_kinds(&view, kinds, Box::new(move |cleared| done(ok && cleared)));
             });
         } else {
-            clear_kinds(&self.chrome, kinds, done);
+            clear_kinds(&view, kinds, done);
         }
     }
 }
@@ -3367,6 +3388,7 @@ mod tests {
         smart_screen: false,
         capture_videos: true,
         share_sites: false,
+        extensions: false,
     };
 
     #[test]
@@ -3397,6 +3419,14 @@ mod tests {
         assert!(!browser_args(EngineSwitches { capture_videos: false, ..USUAL }).contains(FLAG));
         let without_card = browser_args(EngineSwitches { hardware_acceleration: false, ..USUAL });
         assert!(without_card.ends_with(" --disable-gpu"), "{without_card}");
+    }
+
+    /// With this switch the engine takes an extension, says that all went well, and doesn't have it.
+    #[test]
+    fn the_engine_may_run_extensions_only_while_there_are_any() {
+        const FLAG: &str = " --disable-extensions ";
+        assert!(browser_args(USUAL).contains(FLAG));
+        assert!(!browser_args(EngineSwitches { extensions: true, ..USUAL }).contains(FLAG));
     }
 
     #[test]

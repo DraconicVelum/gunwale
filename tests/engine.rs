@@ -247,6 +247,7 @@ fn main() {
     let mut context = WebContext::new(Some(profile.path().to_path_buf()));
     let options = EngineOptions {
         switches: gunwale::config::Config::default().engine_switches(),
+        is_ours: false,
         is_chrome: false,
         is_private: false,
         dark_pages: true,
@@ -369,6 +370,8 @@ fn main() {
                     another_desktop(target, &mut check);
                     #[cfg(windows)]
                     clearing(&engine, &view, &mut check);
+                    #[cfg(windows)]
+                    extensions(&host, &window, options, &mut check);
                     #[cfg(not(windows))]
                     let _ = target;
                     let loaded = proxy.clone();
@@ -794,6 +797,91 @@ fn clearing(engine: &Engine, view: &WebView, check: &mut dyn FnMut(&str, &str, &
     clear(ClearKinds { everything: true, ..Default::default() });
     check("and with the profile", &answers(), "Some(0)");
     check("clearing the whole profile changes no choice of the browser", &choices(), &before);
+}
+
+/// An extension runs in pages of websites and in none of ours, stops, and goes again. For a while the engine
+/// took it, said that all went well, and had none: a switch of ours turned them all off.
+#[cfg(windows)]
+fn extensions(host: &WebViewHost, window: &Window, options: EngineOptions, check: &mut dyn FnMut(&str, &str, &str) -> i32) {
+    use gunwale::platform::EngineSwitches;
+    use gunwale::extensions::{Step, install};
+
+    let (source, dir) = (tempfile::tempdir().expect("a folder"), tempfile::tempdir().expect("a folder"));
+    for (name, text) in [
+        (
+            "manifest.json",
+            r#"{ "manifest_version": 3, "name": "Test", "version": "1", "background": { "service_worker": "work.js" },
+                "content_scripts": [{ "matches": ["http://127.0.0.1/*"], "js": ["page.js"] }] }"#,
+        ),
+        ("page.js", "document.title = 'changed'"),
+        ("work.js", "chrome.runtime.onInstalled.addListener(function () {})"),
+    ] {
+        std::fs::write(source.path().join(name), text).expect("a file");
+    }
+    let engine = wry::webview_version().unwrap_or_default();
+    let place = install::Place { dir: dir.path(), language: "en", engine: &engine };
+    let ready = install::get(&install::Origin::Folder(source.path().into()), &place).expect("an extension");
+    let (id, mark) = (ready.id, ready.version.mark);
+
+    let profile = tempfile::tempdir().expect("a folder for the profile");
+    let mut context = WebContext::new(Some(profile.path().to_path_buf()));
+    let switches = EngineSwitches { extensions: true, ..options.switches };
+    let mut view = |is_ours| {
+        let builder = WebViewBuilder::new_with_web_context(&mut context).with_url(app_page());
+        let options = EngineOptions { switches, is_ours, ..options };
+        host.build(window, platform::configure_builder(builder, options)).expect("a view")
+    };
+    let (site, ours) = (view(false), view(true));
+    let change = |step: Step| {
+        let (tell, told) = std::sync::mpsc::channel();
+        platform::change_extensions(&site, &step, dir.path(), move |ok| tell.send(ok).unwrap_or_default());
+        soon(&told).flatten()
+    };
+    let runs = |view| {
+        let (tell, told) = std::sync::mpsc::channel();
+        platform::extensions_there(view, move |all| tell.send(all).unwrap_or_default());
+        soon(&told).flatten().map(|all| all.get(&id).copied())
+    };
+    let title = || {
+        let (tell, told) = std::sync::mpsc::channel();
+        let page = app_page();
+        let ask = format!("location.href === '{page}' && document.readyState === 'complete' ? document.title : ''");
+        site.load_url(&page).expect("the page loads");
+        let mut title = String::new();
+        wait_for(Duration::from_secs(10), || {
+            let tell = tell.clone();
+            let _ = site.evaluate_script_with_callback(&ask, move |answer| tell.send(answer).unwrap_or_default());
+            title = told.try_iter().last().unwrap_or(std::mem::take(&mut title));
+            title.len() > 2
+        });
+        title
+    };
+    let after = |step: Step| format!("{:?} {:?} {}", change(step), runs(&site), title());
+    let add = || Step::Add { id: id.clone(), mark: mark.clone() };
+    let turn = |on| Step::Enable { id: id.clone(), on };
+    check("an extension works in a page of a website", &after(add()), "Some(true) Some(Some(true)) \"changed\"");
+    check("not while it is off", &after(turn(false)), "Some(true) Some(Some(false)) \"app\"");
+    check("the same folder again changes nothing in that", &after(add()), "Some(true) Some(Some(false)) \"app\"");
+    check("and it comes back", &after(turn(true)), "Some(true) Some(Some(true)) \"changed\"");
+    check("our own pages have none", &format!("{:?}", runs(&ours)), "Some(None)");
+    let (tell, told) = std::sync::mpsc::channel();
+    platform::extensions_memory(&site, move |scripts, all| tell.send((scripts, all)).unwrap_or_default());
+    let (scripts, all) = soon(&told).unwrap_or_default();
+    let known = |mb: Option<f32>| if mb.is_some_and(|mb| mb > 0.1) { "known".to_string() } else { format!("{mb:?}") };
+    let said = format!("{} {}", known(scripts.get(&id).copied()), known(all));
+    check("what it takes can be told", &said, "known known");
+    check("one that was removed is gone", &after(Step::Remove { id: id.clone() }), "Some(true) Some(None) \"app\"");
+}
+
+/// The answer of the engine, when it comes.
+#[cfg(windows)]
+fn soon<T>(told: &std::sync::mpsc::Receiver<T>) -> Option<T> {
+    let mut answer = None;
+    wait_for(Duration::from_secs(20), || {
+        answer = told.try_recv().ok();
+        answer.is_some()
+    });
+    answer
 }
 
 thread_local! {

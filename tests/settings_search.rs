@@ -158,6 +158,7 @@ fn real_rows() -> String {
 fn the_words_that_people_know_find_the_row() {
     let rows = real_rows();
     let (safety, ads) = ("settings.privacy.smartScreen", "settings.privacy.adBlockerToggle");
+    let extensions = "settings.nav.extensions";
     let (scripts, memory) = ("settings.nav.scripts", "settings.performance.memorySaverToggle");
     for (lang, query, first) in [
         ("en", "smartscreen", safety),
@@ -176,7 +177,9 @@ fn the_words_that_people_know_find_the_row() {
         ("fr", "pub youtube", "settings.adblock.blockAds"),
         ("ru", "адблок", ads),
         ("en", "tampermonkey", scripts),
-        ("pt-BR", "extensão", scripts),
+        ("pt-BR", "extensão", extensions),
+        ("en", "addon", extensions),
+        ("ru", "плагин", extensions),
         ("en", "ram", memory),
         // Not "enquadramento".
         ("pt-BR", "ram", memory),

@@ -1110,12 +1110,25 @@ button.pill:hover {
   fill: currentColor;
 }
 
-/* A dot: this page has snapshots. */
-#time-machine {
+/* The store page of an extension is open. */
+#add-extension {
+  color: var(--accent-text);
+}
+
+.extension-btn img {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+}
+
+/* A dot: this page has snapshots, or an extension asks for more. */
+#time-machine,
+#extensions {
   position: relative;
 }
 
-#time-machine.has-snapshots::after {
+#time-machine.has-snapshots::after,
+#extensions.asks::after {
   content: "";
   position: absolute;
   right: 5px;
@@ -1286,7 +1299,7 @@ button.pill:hover {
 :root[data-layout="compact"] #energy-indicator { order: 8; }
 :root[data-layout="compact"] #update-pill { order: 9; }
 :root[data-layout="compact"] #sleep-indicator { order: 10; }
-:root[data-layout="compact"] :is(#tab-count, #tab-search, #bookmarks-btn, #split-btn, #capture, #time-machine) { order: 11; }
+:root[data-layout="compact"] :is(#tab-count, #tab-search, #bookmarks-btn, #split-btn, #capture, #time-machine, #extensions, .extension-btn) { order: 11; }
 :root[data-layout="compact"] #downloads { order: 12; }
 :root[data-layout="compact"] #new-private { order: 13; }
 :root[data-layout="compact"] #stats-btn { order: 15; }
@@ -1888,7 +1901,7 @@ button.pill:hover {
    gives way is reachable elsewhere: shortcuts, Settings and the New Tab menu. */
 
 @media (max-width: 1160px) {
-  :root[data-layout="compact"] :is(#stats-btn, #new-private, #energy-indicator, #sleep-indicator, #tab-count, #bookmarks-btn, #split-btn, #capture, #time-machine) {
+  :root[data-layout="compact"] :is(#stats-btn, #new-private, #energy-indicator, #sleep-indicator, #tab-count, #bookmarks-btn, #split-btn, #capture, #time-machine, .extension-btn) {
     display: none;
   }
 }
@@ -1904,7 +1917,9 @@ button.pill:hover {
 }
 
 @media (max-width: 800px) {
-  :root[data-layout="compact"] :is(#forward, #tab-search, #shield, #split-swap, #downloads:not(.active)),
+  :root[data-layout="compact"] :is(#forward, #tab-search, #shield, #split-swap, #downloads:not(.active), #extensions),
+  .extension-btn,
+  #add-extension span,
   #tab-count,
   #bookmarks-btn,
   #split-btn,

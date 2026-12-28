@@ -80,7 +80,7 @@ impl Profile {
         }
         // The engine runs already when the window of a site is open.
         let only_websites_left = beside.is_some() || self.forget_own_pages(&config);
-        let browser = self.window(target, config, session, urls, beside, None)?;
+        let mut browser = self.window(target, config, session, urls, beside, None)?;
         if !only_websites_left {
             browser.forget_forms();
         }
@@ -614,6 +614,8 @@ fn event_window_id(event: &UserEvent) -> Option<WindowId> {
         | UserEvent::DiagnosticsReady { window, .. }
         | UserEvent::DeferredNavigationAbort { window, .. }
         | UserEvent::UninstallStarted { window, .. }
+        | UserEvent::ExtensionPanel { window, .. }
+        | UserEvent::Extensions { window, .. }
         | UserEvent::WindowSignal { window, .. } => Some(*window),
         UserEvent::Storage(_)
         | UserEvent::OpenWindow { .. }

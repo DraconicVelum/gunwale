@@ -85,6 +85,7 @@
     palette: "M8 2.5a5.5 5.5 0 1 0 0 11h.8a1.5 1.5 0 0 0 1.2-2.4 1.3 1.3 0 0 1 1-2.1h1.2a1.8 1.8 0 0 0 1.3-1.8A5.5 5.5 0 0 0 8 2.5ZM5.5 6.8h.01M8 5.2h.01M10.5 6.4h.01",
     edit: "M10.6 3.2l2.2 2.2-7 7H3.6v-2.2Z",
     trash: "M3 4.5h10M6 4.5V3.2a.7.7 0 0 1 .7-.7h2.6a.7.7 0 0 1 .7.7v1.3M4.4 4.5l.6 8a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1l.6-8",
+    puzzle: "M3 5.4h2.9a1.7 1.7 0 1 1 3.2 0H12v2.9a1.7 1.7 0 1 1 0 3.2v2H3v-2.3a1.5 1.5 0 1 0 0-3Z",
     private: "M2 7.5h12M4.3 7.5 5.4 3.5h5.2l1.1 4M7.2 11.2h1.6" + circle(5.2, 11.2, 2) + circle(10.8, 11.2, 2),
   };
 
@@ -1416,6 +1417,7 @@
     timeMachine: { render: renderTimeMachine, fade: true },
     workspaces: { render: renderWorkspaces, fade: true },
     webApps: { render: renderWebApps, fade: true },
+    extensions: { render: renderExtensions, fade: true },
   };
 
   // ------------------------------------------------------------------
@@ -1635,6 +1637,119 @@
     };
   }
 
+  // ------------------------------------------------------------------
+  // Extensions: the list, and what is asked before one is added or does more
+  // ------------------------------------------------------------------
+
+  function renderExtensions(content) {
+    function act(what, id, mark) { MB.send({ cmd: "extension", act: what, id: id || "", mark: mark || "" }); }
+    var t = function (key, vars) { return MB.t("extensions." + key, vars); };
+    var body = el("div", "body");
+    refs = {};
+
+    // The engine reads this once, when it starts.
+    function askRestart() {
+      body.appendChild(el("p", "note", t("waits")));
+      if (content.privateWindows) body.appendChild(el("p", "note warn", t("waitsPrivate")));
+      if (content.downloads) body.appendChild(el("p", "note warn", t("waitsDownloads")));
+      var actions = el("div", "actions");
+      actions.append(
+        button("btn ghost", t("later"), close),
+        button("btn primary", t("restart"), MB.single(function () { act("restart"); }))
+      );
+      body.appendChild(actions);
+    }
+
+    if (content.getting) {
+      body.appendChild(el("p", "note", t("getting")));
+      body.setAttribute("role", "status");
+    } else if (content.review) {
+      var r = content.review;
+      panel.append(head(extensionIcon(r.icon), t(r.isUpdate ? "reviewUpdate" : "reviewAdd", { name: r.name })), body);
+      if (r.source === "own") body.appendChild(el("p", "note warn", t("own")));
+      if (r.may.length) {
+        body.append(el("p", "note", t(r.isUpdate ? "canMore" : "can", { version: r.version })), rightsList(r.may));
+      } else {
+        body.appendChild(el("p", "note", t("canNothing")));
+      }
+      var answer = el("div", "actions");
+      answer.append(
+        button("btn ghost", t(r.isUpdate ? "keep" : "cancel"), MB.single(function () { act("decline", r.id, r.mark); })),
+        button("btn primary", t(r.isUpdate ? "allow" : "accept"), MB.single(function () { act("accept", r.id, r.mark); }))
+      );
+      body.appendChild(answer);
+      return;
+    } else if (content.failure) {
+      var failed = el("p", "note warn", t("failed." + content.failure));
+      failed.setAttribute("role", "alert");
+      body.appendChild(failed);
+    } else if (content.added) {
+      body.appendChild(el("p", "headline", t("added", { name: content.added })));
+      if (content.waits) askRestart();
+      else body.appendChild(el("p", "note", t("where")));
+    } else {
+      if (content.canAdd) body.appendChild(button("btn primary", MB.t("chrome.addExtension"), MB.single(function () { act("get"); })));
+      if (content.waits) askRestart();
+    }
+    panel.appendChild(head(icon("puzzle"), t("title")));
+    if (body.childNodes.length) panel.appendChild(body);
+    if (content.getting) return;
+
+    if (content.items.length && !content.added) {
+      var list = el("div", "workspaces");
+      content.items.forEach(function (e) { list.appendChild(extensionRow(e, content.runs, act)); });
+      panel.appendChild(list);
+    }
+    panel.appendChild(foot(t("manage"), function () { openPage("settings", "extensions"); }));
+  }
+
+  function extensionIcon(data) {
+    var wrap = el("span", "site-icon", null);
+    if (!data) {
+      wrap.appendChild(icon("puzzle"));
+      return wrap;
+    }
+    var img = new Image();
+    img.alt = "";
+    img.src = data;
+    wrap.appendChild(img);
+    return wrap;
+  }
+
+  // What it may do, a sentence each, with the names that belong to it.
+  function rightsList(lines) {
+    var list = el("ul", "rights");
+    lines.forEach(function (line) {
+      var item = el("li", "", MB.t("extensions.may." + line.text));
+      if (line.names.length) {
+        var names = line.names.join(", ") + (line.more ? " " + MB.plural("extensions.namesMore", line.more) : "");
+        item.appendChild(el("span", "names", names));
+      }
+      list.appendChild(item);
+    });
+    return list;
+  }
+
+  function extensionRow(e, runs, act) {
+    var row = el("div", "workspace");
+    var state = e.asks ? "asks" : !e.enabled ? "off" : e.failed ? "refused" : "";
+    var use = button("row", null, MB.single(function () {
+      act(e.asks ? "review" : "use", e.id);
+    }));
+    use.disabled = !e.asks && (!e.enabled || !runs);
+    use.title = e.name;
+    use.append(extensionIcon(e.icon), el("span", "row-title", e.name));
+    if (state) use.appendChild(el("span", e.asks ? "row-detail is-active" : "row-detail", MB.t("extensions." + state)));
+    row.appendChild(use);
+    if (e.enabled) {
+      var pin = iconButton("pin", e.pinned ? "extensions.unpin" : "extensions.pin", function () { act("pin", e.id); });
+      pin.classList.toggle("on", e.pinned);
+      pin.setAttribute("aria-pressed", String(e.pinned));
+      row.appendChild(pin);
+    }
+    return row;
+  }
+
   // Drop the panel's DOM, timer, state and inline styles.
   function reset() {
     clearTimeout(timer);
@@ -1691,7 +1806,7 @@
   document.addEventListener("visibilitychange", refocus);
 
   // Popovers close when they lose focus (a click anywhere else).
-  var CLOSE_ON_BLUR = ["bookmark", "shield", "downloads", "tabSearch", "contextMenu", "passwordAutofill", "timeMachine", "workspaces", "webApps"];
+  var CLOSE_ON_BLUR = ["bookmark", "shield", "downloads", "tabSearch", "contextMenu", "passwordAutofill", "timeMachine", "workspaces", "webApps", "extensions"];
 
   window.addEventListener("blur", function () {
     if (!current || CLOSE_ON_BLUR.indexOf(current.panel) < 0) return;

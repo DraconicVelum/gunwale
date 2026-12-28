@@ -950,3 +950,35 @@ fn numbers_follow_the_forms_of_each_language() {
         same(texts("ru"), ["0 things", "1 thing", "2 things", "33\u00a0%"], "Russian");
     "#);
 }
+
+/// The pinned ones come before the button of all of them, in their order, and stay the same elements
+/// while the rest of the bar changes: a click needs its button until the pointer is up.
+#[test]
+fn pinned_extensions_have_their_own_buttons() {
+    run(r#"
+        function names() {
+            return row.children.filter(function (b) { return b.dataset.id; }).map(function (b) { return b.dataset.id; });
+        }
+        function withExtensions(ext, more) { show(1, "https://a.example/", Object.assign({ extensions: ext }, more)); }
+        var row = document.getElementById("tool-row"), all = document.getElementById("extensions");
+        var add = document.getElementById("add-extension");
+        row.appendChild(all);
+        withExtensions(null);
+        same([all.hidden, add.hidden, names().length], [true, true, 0], "nothing without extensions");
+        withExtensions({ any: false, canAdd: true, pinned: [] });
+        same([all.hidden, add.hidden], [true, false], "the store page of one");
+        fire(add, "click");
+        same(messages("extension")[0].act, "get", "it is asked for");
+
+        var two = [{ id: "a", name: "A", icon: "data:," }, { id: "b", name: "B", icon: "data:," }];
+        withExtensions({ any: true, pinned: two, open: null });
+        same([all.hidden, names(), row.children.indexOf(all)], [false, ["a", "b"], 2], "in their order");
+        var first = row.children[0];
+        withExtensions({ any: true, pinned: two, open: "a", asks: true }, { loading: true });
+        same([row.children[0] === first, first.classList.contains("panel-open"), all.classList.contains("asks")], [true, true, true], "marked");
+        fire(first, "click");
+        same([messages("extension")[1].act, messages("extension")[1].id], ["use", "a"], "its own button");
+        withExtensions({ any: true, pinned: [], open: null });
+        same(names(), [], "unpinned");
+    "#);
+}

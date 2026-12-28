@@ -41,6 +41,7 @@ use crate::app::{ScriptKind, UserEvent};
 use crate::branding::PROTOCOL_SCHEME;
 use crate::config::Paths;
 use crate::drawer;
+use crate::extensions::id_of_address;
 use crate::favicons::SharedFavicons;
 use crate::i18n;
 use crate::ipc::Source;
@@ -54,6 +55,9 @@ use crate::storage::{Job, StorageHandle, unix_now};
 use crate::tabs::{SplitOrientation, SplitView, TabId};
 use crate::timemachine::library::Handle;
 use crate::timemachine::store::from_hex;
+
+mod extensions;
+pub use extensions::PanelNews;
 
 const WINDOW_ICON_PNG: &[u8] = include_bytes!("../assets/icons/gunwale-48.png");
 
@@ -147,11 +151,17 @@ pub enum ViewKind {
     Internal,
     /// Any website.
     Web,
+    /// A page of an extension of the person, and only of that one.
+    Extension,
 }
 
 impl ViewKind {
     pub fn for_url(display_url: &str) -> ViewKind {
-        if protocol::loads_in_internal_view(display_url) { ViewKind::Internal } else { ViewKind::Web }
+        match display_url {
+            url if protocol::loads_in_internal_view(url) => ViewKind::Internal,
+            url if id_of_address(url).is_some() => ViewKind::Extension,
+            _ => ViewKind::Web,
+        }
     }
 }
 
@@ -224,6 +234,13 @@ enum Resting {
 /// A window that is minimized for a shorter time comes back with everything at hand.
 const REST_DEEPLY_AFTER: Duration = Duration::from_secs(30);
 
+fn physical(rect: LogicalRect, scale: f64) -> Rect {
+    Rect {
+        position: PhysicalPosition::new((rect.x * scale).round() as i32, (rect.y * scale).round() as i32).into(),
+        size: PhysicalSize::new((rect.width * scale).round() as u32, (rect.height * scale).round() as u32).into(),
+    }
+}
+
 /// Move a view that is not already there.
 fn place(view: &WebView, last: &Cell<Rect>, bounds: Rect) {
     if last.get() == bounds {
@@ -277,6 +294,8 @@ pub struct Views {
     parked: Vec<WebView>,
     split: Option<SplitView>,
     overlay: Option<Overlay>,
+    panel: Option<extensions::Panel>,
+    helper: Option<extensions::Helper>,
     chrome: WebView,
     engine: Engine,
     /// Of every normal window.
@@ -344,7 +363,7 @@ impl From<wry::Error> for ViewError {
 }
 
 /// 128-bit unguessable token from the OS-seeded std hasher keys.
-fn new_token() -> String {
+pub(crate) fn new_token() -> String {
     let mut out = String::with_capacity(32);
     for salt in 0..2u64 {
         let mut h = RandomState::new().build_hasher();
@@ -580,6 +599,7 @@ impl Views {
             let options = EngineOptions {
                 switches,
                 is_chrome: true,
+                is_ours: true,
                 is_private,
                 dark_pages: theme_colors.dark_pages,
                 remember_forms: true,
@@ -649,6 +669,8 @@ impl Views {
             parked: Vec::new(),
             split: None,
             overlay: None,
+            panel: None,
+            helper: None,
             chrome,
             engine,
             context,
@@ -699,7 +721,7 @@ impl Views {
         self.bg_rgba = (colors.bg.0, colors.bg.1, colors.bg.2, 255);
         self.window.set_theme(Some(if colors.dark { Theme::Dark } else { Theme::Light }));
         platform::apply_window_theme(&self.window, colors);
-        platform::set_page_theme(&self.chrome, colors.dark_pages);
+        self.one_of_each_profile().for_each(|view| platform::set_page_theme(view, colors.dark_pages));
         if platform::PAGE_THEME_PER_VIEW {
             for t in self.tabs.values().filter(|t| t.kind == ViewKind::Web) {
                 platform::set_page_theme(&t.view, colors.dark_pages);
@@ -868,12 +890,14 @@ impl Views {
         inject_login_detector: bool,
     ) -> Result<(), ViewError> {
         let kind = ViewKind::for_url(display_url);
+        let extension = id_of_address(display_url).map(str::to_string);
         let view_id = ViewId::next();
         let token = new_token();
         let shortcuts = shortcut_script(&token, self.used_until);
         let options = EngineOptions {
             switches: self.switches,
             is_chrome: false,
+            is_ours: kind == ViewKind::Internal,
             is_private: self.is_private,
             dark_pages: self.dark_pages,
             remember_forms: self.remember_forms,
@@ -902,7 +926,7 @@ impl Views {
         let builder = WebViewBuilder::new_with_web_context(&mut context);
         // External websites use the standard white canvas (#FFFFFF) so pages
         // without an explicit body background-color never become unreadable on dark chrome.
-        let view_bg = if kind == ViewKind::Web { (255, 255, 255, 255) } else { self.bg_rgba };
+        let view_bg = if kind == ViewKind::Internal { self.bg_rgba } else { (255, 255, 255, 255) };
         let mut builder = with_protocol(
             builder,
             Arc::clone(&self.language),
@@ -953,6 +977,11 @@ impl Views {
                     .with_new_window_req_handler(new_tab_handler(self.proxy.clone(), window_id, Rc::clone(&owner)));
                 platform::relate_to_chrome(builder, &self.chrome)
             }
+            ViewKind::Extension => builder
+                .with_devtools(true)
+                .with_initialization_script_for_main_only(shortcuts, true)
+                .with_initialization_script(privacy_script)
+                .with_new_window_req_handler(new_tab_handler(self.proxy.clone(), window_id, Rc::clone(&owner))),
             ViewKind::Web => {
                 let mut builder =
                     builder.with_devtools(true).with_initialization_script_for_main_only(shortcuts, true);
@@ -971,6 +1000,11 @@ impl Views {
                     let new_tab = new_tab_handler(self.proxy.clone(), window_id, Rc::clone(&owner));
                     let gestures = Rc::clone(&gestures);
                     builder = builder.with_new_window_req_handler(move |url, features| {
+                        if id_of_address(&url).is_some() {
+                            // Of an extension at work behind the page, which nobody clicks on. The window
+                            // finds out whether it is one.
+                            return new_tab(url, features);
+                        }
                         let refused = match platform::gesture_for(&url) {
                             Gesture::Seen => false,
                             Gesture::InPage => gestures.are_ours(),
@@ -1003,10 +1037,14 @@ impl Views {
             }
         };
         let may_load: Rc<dyn Fn(&str) -> bool> = match kind {
-            // Internal views only ever show internal pages; anything else (a link to a website, the
-            // New Tab page) moves the tab to a fresh view of the right kind.
-            ViewKind::Internal => Rc::new(move |url| {
-                if protocol::loads_in_internal_view(url) || url == "about:blank" {
+            // Internal views only ever show internal pages, and those of an extension its own; anything
+            // else (a link to a website, the New Tab page) moves the tab to a fresh view of the right kind.
+            ViewKind::Internal | ViewKind::Extension => Rc::new(move |url| {
+                let stays = match &extension {
+                    Some(id) => id_of_address(url) == Some(id),
+                    None => protocol::loads_in_internal_view(url),
+                };
+                if stays || url == "about:blank" {
                     return true;
                 }
                 let url = url.to_string();
@@ -1029,7 +1067,7 @@ impl Views {
         let address = platform::watch_address(&view, Rc::clone(&hooks.signal));
         self.engine.watch_keys(&view);
         match kind {
-            ViewKind::Web => self.engine.attach_tab(&view, hooks),
+            ViewKind::Web | ViewKind::Extension => self.engine.attach_tab(&view, hooks),
             ViewKind::Internal => self.engine.attach_menu(&view, hooks.signal),
         }
         self.tabs.insert(
@@ -1354,6 +1392,11 @@ impl Views {
         platform::pick_folder(&self.window, initial)
     }
 
+    /// A file with an extension.
+    pub fn pick_package(&self) -> Option<PathBuf> {
+        platform::pick_package(&self.window)
+    }
+
     pub fn pick_save_file(&self, default_dir: Option<&std::path::Path>, suggested_name: &str) -> Option<PathBuf> {
         platform::pick_save_file(&self.window, default_dir, suggested_name)
     }
@@ -1505,13 +1548,25 @@ impl Views {
     /// Whether the engine keeps what is typed in the forms of websites.
     pub fn set_remember_forms(&mut self, on: bool) {
         if std::mem::replace(&mut self.remember_forms, on) != on {
-            platform::remember_forms(&self.chrome, on);
+            self.one_of_each_profile().for_each(|view| platform::remember_forms(view, on));
         }
     }
 
     /// Clear what the engine keeps. `done` may run on any thread.
-    pub fn clear_data(&self, kinds: ClearKinds, done: Box<dyn FnOnce(bool) + Send>) {
-        self.engine.clear_data(&self.chrome, kinds, done);
+    pub fn clear_data(&mut self, kinds: ClearKinds, done: Box<dyn FnOnce(bool) + Send>) {
+        let needed = match self.lasting_site_view() {
+            Ok((needed, _)) => needed,
+            Err(e) => {
+                tracing::error!("the data of the websites was not cleared: {e}");
+                return done(false);
+            }
+        };
+        let view = self.helper.as_ref().map_or(&self.chrome, |(_, view)| view);
+        let done = move |ok| {
+            done(ok);
+            drop(needed);
+        };
+        self.engine.clear_data(view, kinds, Box::new(done));
     }
 
     // ------------------------------------------------------------------
@@ -1542,6 +1597,7 @@ impl Views {
         let options = EngineOptions {
             switches: self.switches,
             is_chrome: true,
+            is_ours: true,
             is_private: self.is_private,
             dark_pages: self.dark_pages,
             remember_forms: self.remember_forms,
@@ -1612,10 +1668,7 @@ impl Views {
         let y = rect.y.clamp(0.0, (h - 1.0).max(0.0));
         let width = rect.width.min(w - x).max(1.0);
         let height = rect.height.min(h - y).max(1.0);
-        let bounds = Rect {
-            position: PhysicalPosition::new((x * scale).round() as i32, (y * scale).round() as i32).into(),
-            size: PhysicalSize::new((width * scale).round() as u32, (height * scale).round() as u32).into(),
-        };
+        let bounds = physical(LogicalRect { x, y, width, height }, scale);
         o.wake();
         place(&o.view, &o.bounds, bounds);
         if !o.visible {
@@ -2045,6 +2098,10 @@ mod tests {
         assert_eq!(ViewKind::for_url(&page(InternalPage::Chrome)), ViewKind::Web);
         assert_eq!(ViewKind::for_url(&page(InternalPage::NewTab)), ViewKind::Web);
         assert_eq!(ViewKind::for_url("https://example.com/"), ViewKind::Web);
+        // Neither one of our pages, with their rights, nor a website, with what goes into those.
+        let extension = "chrome-extension://lideodimondhipgomnpaiiffgmhkhnaf/options.html";
+        assert_eq!(ViewKind::for_url(extension), ViewKind::Extension);
+        assert_eq!(ViewKind::for_url("chrome-extension://settings/"), ViewKind::Web);
         assert_eq!(ViewKind::for_url(&format!("https://{PROTOCOL_SCHEME}.netlify.app/")), ViewKind::Web);
         // Unknown internal pages show the "not found" page in an internal view.
         assert_eq!(ViewKind::for_url(&format!("{PROTOCOL_SCHEME}://nope")), ViewKind::Internal);

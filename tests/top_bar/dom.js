@@ -70,11 +70,13 @@ Object.assign(Element.prototype, {
   setAttribute: function (k, v) { this.attrs[k] = String(v); },
   getAttribute: function (k) { return k in this.attrs ? this.attrs[k] : null; },
   removeAttribute: function (k) { delete this.attrs[k]; },
-  // Only what the tooltips need: everything with a `title` or a `data-tip`.
+  // Only what the scripts ask for: everything with a `title`, a `data-tip` or a class.
   querySelectorAll: function (q) {
     var out = [];
     this.children.forEach(function (c) {
-      if (q === "[title]" ? c.title : q === "[data-tip]" && "tip" in (c.dataset || {})) out.push(c);
+      var has = q === "[title]" ? c.title : q === "[data-tip]" ? "tip" in (c.dataset || {})
+        : q[0] === "." && (" " + c.className + " ").indexOf(" " + q.slice(1) + " ") >= 0;
+      if (has) out.push(c);
       if (c.querySelectorAll) out = out.concat(c.querySelectorAll(q));
     });
     return out;
@@ -93,6 +95,7 @@ Object.assign(Element.prototype, {
     c.parentNode = this;
     return c;
   },
+  before: function (c) { this.parentNode.insertBefore(c, this); },
   replaceChildren: function () { this.children = []; this.append.apply(this, arguments); },
   insertAdjacentElement: function (where, el) { ids[el.id] = el; return el; },
   remove: function () {
@@ -210,6 +213,7 @@ window.cancelAnimationFrame = clearTimeout;
 window.matchMedia = function () { return { matches: false, addEventListener: function () {} }; };
 window.getComputedStyle = function () { return { colorScheme: "dark", getPropertyValue: function () { return ""; } }; };
 window.navigator = { platform: "Linux" };
+window.Image = function () { return new Element("img"); };
 window.innerWidth = 1280;
 window.innerHeight = 800;
 window.ipc = { postMessage: function (body) { sent.push(JSON.parse(body)); } };
