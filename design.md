@@ -2,7 +2,7 @@
 
 How to keep the browser's look and feel consistent as it changes. Everything here describes the current code. When you change the design, change the code and this file together.
 
-Sources of truth: `VERSIONING.md` (channels **Harbor** / **Open Sea**, codenames — current **1.0-b8 — Keel**), `ui/shared/tokens.css` (tokens & 18 themes + custom), `ui/chrome/styles.css` (top bar), `ui/chrome/ntp.js` (New Tab page), `ui/pages/pages.css` (shared by every internal page) plus one page-only sheet each for `settings.css`, `stats.css`, `welcome.css` and `error.css`, `ui/pages/lists.js` (list pages & modals), `ui/overlay/overlay.css` (popovers, Downloads popover, native context menus, login popups, find bar, suggestions), `ui/locales/en.json`, `pt-BR.json`, `fr.json` and `ru.json` (all text, 1,753 keys, 100% key parity), `src/config.rs` (`Appearance`, `Theme`).
+Sources of truth: `VERSIONING.md` (channels **Harbor** / **Open Sea**, codenames — current **1.0-b8 — Keel**), `ui/shared/tokens.css` (tokens & 18 themes + custom), `ui/chrome/styles.css` (top bar), `ui/chrome/ntp.js` (New Tab page), `ui/pages/pages.css` (shared by every internal page) plus one page-only sheet each for `settings.css`, `stats.css`, `welcome.css` and `error.css`, `ui/pages/lists.js` (list pages & modals), `ui/overlay/overlay.css` (popovers, Downloads popover, native context menus, login popups, find bar, suggestions), `ui/locales/en.json`, `pt-BR.json`, `fr.json` and `ru.json` (all text, 1,757 keys, 100% key parity), `src/config.rs` (`Appearance`, `Theme`).
 
 ## 1. Principles
 
@@ -137,7 +137,7 @@ The bar is its own web view at the top of the window. **Its height is decided in
 | Compact / Sidebar | Comfortable | 44px | one row (plus optional left/right vertical tab rail) |
 | Compact / Sidebar | Compact | 38px | one row (plus optional left/right vertical tab rail) |
 
-When the **bookmarks bar** is on, the bar grows by 34px (Spacious), 30px (Comfortable) or 26px (Compact), from `Appearance::bookmarks_bar_height()`; the CSS variable `--bm-row-h` must match. If you change any number, change both `src/config.rs` and `ui/chrome/styles.css` (`--tab-row-h`, `--tool-row-h`, `--single-row-h`), and run the `chrome_heights_are_ordered` test. A mismatch causes a gap or clipped bar.
+The **bookmarks bar** shows folders first, then the bookmarks without one. A folder opens in the shared context menu, under its button. What does not fit is in the menu of the `»` button at the end: nothing is ever cut off. When the bar is on, the bar grows by 34px (Spacious), 30px (Comfortable) or 26px (Compact), from `Appearance::bookmarks_bar_height()`; the CSS variable `--bm-row-h` must match. If you change any number, change both `src/config.rs` and `ui/chrome/styles.css` (`--tab-row-h`, `--tool-row-h`, `--single-row-h`), and run the `chrome_heights_are_ordered` test. A mismatch causes a gap or clipped bar.
 
 Controls: icon buttons are 30px (26px in compact density), with `--radius`, transparent until hover. Tabs are 200px wide and shrink to 96px (compact width: 140 to 72, wide: 260 to 120); the active tab never goes below 144px so its title stays readable. Pinned tabs are an icon only. In windows too narrow for everything, secondary toolbar buttons hide first and the address bar keeps its space.
 
@@ -212,7 +212,7 @@ Which control to use:
 - A destructive action (clear browsing data, delete bookmarks, reset settings, factory reset): a `.btn.danger` that opens a **2-step double-confirmation modal** (`.modal-backdrop` + `.modal` requiring explicit acknowledgement checkbox or typed confirmation word). Never use `alert`, `confirm` or `prompt`.
 - A mode that depends on another setting: keep it visible but dim it with `data-requires` (`.disabled`), instead of hiding it.
 
-Icons: inline SVG, 16x16 viewBox, `stroke: currentColor`, `1.5` stroke, round caps and joins, no fill (class `.icon`). Do not mix filled and outlined icons. Tab icons for ordinary sites are a colored monogram (first letter) with a stable hue from the host name; internal pages use the vector Gunwale ship mark (`/assets/ship-mark.svg` via `.ship-mark`).
+Icons: inline SVG, 16x16 viewBox, `stroke: currentColor`, `1.5` stroke, round caps and joins, no fill (class `.icon`). Do not mix filled and outlined icons. The one exception is a folder of bookmarks (`MB.folderIcon`): filled, in two tones of a `--group-*` colour that comes from its id, so that folders are told apart at a glance. Tab icons for ordinary sites are a colored monogram (first letter) with a stable hue from the host name; internal pages use the vector Gunwale ship mark (`/assets/ship-mark.svg` via `.ship-mark`).
 
 Custom range sliders (`input[type="range"]` in `tokens.css`, synced via `MB.syncRange`) and refined switches (`34x19px`) replace all raw browser form controls across Chrome, Settings, Overlay, and Welcome.
 

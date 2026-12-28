@@ -322,6 +322,11 @@ body::after {
   border-color: var(--danger);
 }
 
+select.field option {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
 .field-error {
   margin: 0;
   color: var(--danger);
@@ -957,6 +962,13 @@ body::after {
   overflow-wrap: anywhere;
 }
 
+/* A page can have a very long name; the tooltip has all of it. */
+.is-site .menu-label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .menu-shortcut {
   flex: none;
   margin-left: 6px;
@@ -987,6 +999,10 @@ body::after {
   display: flex;
   flex-direction: column;
   padding-left: 26px;
+}
+
+.submenu .submenu {
+  padding-left: 14px;
 }
 
 /* ---------- Login popups ---------- */

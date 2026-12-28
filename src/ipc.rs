@@ -262,6 +262,17 @@ pub enum IpcMessage {
         x: f64,
         y: f64,
     },
+    /// A folder of the bookmarks bar, or the bar itself from its entry `from` on (what didn't fit).
+    BookmarksMenu {
+        #[serde(default)]
+        folder: Option<i64>,
+        #[serde(default)]
+        from: usize,
+        #[serde(default)]
+        act: FolderAct,
+        x: f64,
+        y: f64,
+    },
     ContextMenuAction {
         action: String,
         #[serde(default)]
@@ -885,6 +896,18 @@ pub enum HttpsWarningAction {
     AllowSite,
 }
 
+/// What the person did to a folder of the bookmarks bar.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FolderAct {
+    /// Show what is in it.
+    #[default]
+    List,
+    /// Show what can be done with it.
+    Menu,
+    OpenAll,
+}
+
 /// Popovers shown in the overlay view.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1077,6 +1100,7 @@ impl IpcMessage {
             | Self::TabGroupContextMenu { .. }
             | Self::NewTabContextMenu { .. }
             | Self::ToolbarContextMenu { .. }
+            | Self::BookmarksMenu { .. }
             | Self::ContextMenuAction { .. }
             | Self::NewPrivateWindow
             | Self::WindowMinimize
@@ -1274,6 +1298,7 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
                 | M::TabGroupContextMenu { .. }
                 | M::NewTabContextMenu { .. }
                 | M::ToolbarContextMenu { .. }
+                | M::BookmarksMenu { .. }
                 | M::TabAction { .. }
                 | M::Back
                 | M::Forward
@@ -1337,6 +1362,7 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
                 | M::FindClose
                 | M::SaveBookmark { .. }
                 | M::RemoveBookmark { .. }
+                | M::MoveBookmarkToFolder { .. }
                 | M::Workspace { .. }
                 | M::WebApp { .. }
                 | M::SetSitePaused { .. }
@@ -1843,6 +1869,7 @@ mod tests {
             r#"{"cmd":"renameBookmarkFolder","id":1,"name":"Home"}"#,
             r#"{"cmd":"deleteBookmarkFolder","id":1}"#,
             r#"{"cmd":"moveBookmarkToFolder","url":"https://a.com/","folderId":1}"#,
+            r#"{"cmd":"bookmarksMenu","x":1,"y":2}"#,
         ] {
             assert_eq!(authorize(Capability::Web, body, Some("t")), Err(Denied::NotAllowed), "{body}");
             let with_token = body.replacen('}', r#","token":"t"}"#, 1);
@@ -1856,6 +1883,13 @@ mod tests {
         assert!(authorize(Capability::Welcome, r#"{"cmd":"factoryReset","confirm":"RESET"}"#, None).is_err());
         assert!(authorize(Capability::Bookmarks, r#"{"cmd":"createBookmarkFolder","name":"Work"}"#, None).is_ok());
         assert!(authorize(Capability::History, r#"{"cmd":"createBookmarkFolder","name":"Work"}"#, None).is_err());
+        // The popover of the star puts a bookmark in a folder; the folders stay with their page.
+        let into = r#"{"cmd":"moveBookmarkToFolder","url":"https://a.com/","folderId":1}"#;
+        assert!(authorize(Capability::Overlay, into, None).is_ok_and(|msg| !msg.allowed_in_private()));
+        assert!(authorize(Capability::Overlay, r#"{"cmd":"deleteBookmarkFolder","id":1}"#, None).is_err());
+        let menu = r#"{"cmd":"bookmarksMenu","folder":1,"act":"openAll","x":1,"y":2}"#;
+        assert!(authorize(Capability::Chrome, menu, None).is_ok());
+        assert!(authorize(Capability::Overlay, menu, None).is_err());
         assert!(authorize(Capability::Overlay, r#"{"cmd":"reloadWithoutProtections"}"#, None).is_ok());
         assert!(authorize(Capability::Settings, r#"{"cmd":"updateAdblockLists"}"#, None).is_ok());
     }

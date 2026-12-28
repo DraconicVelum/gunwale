@@ -67,6 +67,56 @@ fn a_huge_paste_is_cut_before_the_engine_sees_it_and_is_never_sent() {
     "#);
 }
 
+/// #35: what didn't fit slid off the bar, and folders were not on it.
+#[test]
+fn bookmarks_that_do_not_fit_stay_in_reach() {
+    run(r#"
+        var bar = document.getElementById("bookmarks-bar");
+        // Each button is 100 wide, and the one for the rest sits at the end of the bar.
+        function lay(barWidth) {
+            Object.defineProperties(Element.prototype, {
+                offsetWidth: { configurable: true, get: function () { return this.className === "bm bm-more" ? 20 : 100; } },
+                offsetLeft: { configurable: true, get: function () {
+                    return this.className === "bm bm-more" ? barWidth - 20 : 100 * bar.children.indexOf(this);
+                } },
+            });
+        }
+        function open(total) {
+            bar.replaceChildren(); // the stand-in page keeps them when the text is emptied
+            show(1, "https://a.example/", {
+                appearance: { layout: "standard", bookmarksBarMode: "always" },
+                bookmarksBar: [
+                    { title: "Work", url: "", folder: 7 },
+                    { title: "A", url: "https://a.test/" },
+                    { title: "B", url: "https://b.test/" },
+                ],
+                bookmarksTotal: total,
+            });
+            return bar.children.map(function (b) { return !b.hidden; });
+        }
+        function click(i, type, more) {
+            var b = bar.children[i];
+            b.closest = function (q) { return q === ".bm" ? b : null; };
+            sent.length = 0;
+            fire(bar, type, Object.assign({ target: b, button: 0 }, more));
+            return sent[0];
+        }
+        lay(300);
+        same(open(3), [true, true, true, false], "all fit, up to the edge");
+        lay(290);
+        same(open(4), [true, true, false, true], "the last one goes to the menu");
+        var rest = click(3, "click");
+        same([rest.cmd, rest.folder, rest.from, rest.act], ["bookmarksMenu", null, 2, "list"], "from the first hidden one");
+        var folder = click(0, "click");
+        same([folder.cmd, folder.folder, folder.act], ["bookmarksMenu", 7, "list"], "a folder opens its list");
+        same(click(0, "auxclick", { button: 1 }).act, "openAll", "the middle button opens all of it");
+        same(click(0, "contextmenu").act, "menu", "the right button has its menu");
+        same(click(1, "click").input, "https://a.test/", "a bookmark still opens its page");
+        lay(1000);
+        same(open(50), [true, true, true, true], "bookmarks that Rust left out are in the menu too");
+    "#);
+}
+
 #[test]
 fn a_normal_paste_stays_with_the_engine_and_brings_suggestions() {
     run(r#"

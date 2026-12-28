@@ -371,6 +371,7 @@ impl Browser {
             },
             Answer::BookmarkFolders(folders) => {
                 self.bookmark_folders = folders.clone();
+                self.chrome_dirty = true;
                 if let Some(QueryTarget::Page(tab, cap)) = target {
                     self.send_to_page(tab, cap, &json!({ "type": "bookmarkFolders", "folders": folders }));
                 }

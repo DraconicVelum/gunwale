@@ -5,6 +5,7 @@ var sent = [];
 var timers = [];
 var now = 0;
 var clipboard = "";
+function ResizeObserver() { this.observe = function () {}; }
 
 function Target() { this.listeners = {}; }
 Target.prototype.addEventListener = function (type, fn, options) {

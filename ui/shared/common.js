@@ -510,6 +510,19 @@
     reader.readAsText(file);
   }
 
+  // A folder of bookmarks. Its colour comes from its id: always the same, and neighbours differ.
+  var FOLDER_COLORS = ["blue", "orange", "green", "purple", "yellow", "pink", "teal", "red"];
+  function folderIcon(id) {
+    var span = document.createElement("span");
+    span.className = "folder-icon";
+    span.style.setProperty("color", "var(--group-" + FOLDER_COLORS[id % FOLDER_COLORS.length] + ")");
+    span.innerHTML =
+      '<svg viewBox="0 0 16 16" aria-hidden="true">' +
+      '<path opacity=".55" d="M1.5 4.1c0-.9.7-1.6 1.6-1.6h2.8c.5 0 .9.2 1.2.5l1 1h4.8c.9 0 1.6.7 1.6 1.6V9h-13Z"/>' +
+      '<path d="M1.5 7.5c0-.7.5-1.2 1.2-1.2h10.6c.7 0 1.2.5 1.2 1.2v4.4c0 .9-.7 1.6-1.6 1.6H3.1c-.9 0-1.6-.7-1.6-1.6Z"/></svg>';
+    return span;
+  }
+
   window.MB = {
     readFile: readFile,
     t: t,
@@ -533,6 +546,7 @@
     hueFor: hueFor,
     isInternal: isInternal,
     openLink: openLink,
+    folderIcon: folderIcon,
     meta: META,
     isMac: IS_MAC,
     withKeys: withKeys,

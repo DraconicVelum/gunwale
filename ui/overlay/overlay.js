@@ -414,7 +414,18 @@
     );
 
     var body = el("div", "body");
-    body.append(labelled("overlay.bookmarkName", input), labelled("overlay.bookmarkAddress", address), error, actions);
+    body.append(labelled("overlay.bookmarkName", input), labelled("overlay.bookmarkAddress", address), error);
+    if (content.folders.length > 1) {
+      var folder = el("select", "field");
+      content.folders.forEach(function (f) {
+        folder.add(new Option(f[1], f[0] === null ? "" : f[0], false, f[0] === content.folder));
+      });
+      folder.addEventListener("change", function () {
+        MB.send({ cmd: "moveBookmarkToFolder", url: content.url, folderId: folder.value ? Number(folder.value) : null });
+      });
+      body.append(labelled("overlay.bookmarkFolder", folder));
+    }
+    body.append(actions);
     panel.append(head(icon("star"), MB.t(content.isNew ? "overlay.bookmarkAdded" : "overlay.bookmarkEdit")), body);
     refs = {
       input: input,
@@ -1055,6 +1066,8 @@
     duplicateTab: "copy",
     bookmarkTab: "star",
     editBookmark: "edit",
+    openFolder: "plus",
+    manageBookmarks: "star",
     removeBookmark: "trash",
     copyUrl: "link",
     copyLink: "link",
@@ -1090,6 +1103,8 @@
   };
 
   function menuIcon(item) {
+    if (item.folder) return MB.folderIcon(item.folder);
+    if (item.action === "openBookmark") return siteIcon(item.favicon, monogram(item.label, item.url));
     var slot = el("span", "menu-icon");
     var name = ICONS[item.icon] ? item.icon : ACTION_ICONS[item.action];
     if (item.color) slot.appendChild(colorDot(item.color));
@@ -1123,6 +1138,10 @@
       row.setAttribute("role", typeof item.checked === "boolean" ? "menuitemcheckbox" : "menuitem");
       if (typeof item.checked === "boolean") row.setAttribute("aria-checked", String(item.checked));
       if (item.disabled) row.setAttribute("aria-disabled", "true");
+      if (item.action === "openBookmark") {
+        row.classList.add("is-site");
+        row.title = item.label + "\n" + item.url;
+      }
       row.append(menuIcon(item), el("span", "menu-label", menuLabel(item)));
       if (item.submenu) {
         row.setAttribute("aria-haspopup", "menu");
@@ -1130,6 +1149,8 @@
         row.appendChild(icon("chevron"));
       } else if (item.shortcut) {
         row.appendChild(el("span", "menu-shortcut", item.shortcut));
+      } else if (item.checked) {
+        row.appendChild(icon("check"));
       }
       container.appendChild(row);
       row.entry = { item: item, row: row, parent: parent };
@@ -1140,16 +1161,16 @@
 
   function renderContextMenu(content) {
     panel.setAttribute("role", "menu");
-    refs = { entries: [], focus: null, sub: null, acted: false };
+    refs = { entries: [], focus: null, subs: [], acted: false };
     refs.entries = buildMenu(panel, Array.isArray(content.items) ? content.items : [], null);
   }
 
-  // Every row on screen, top to bottom, open submenu included.
+  // Every row on screen, top to bottom, open submenus included.
   function menuEntries() {
     var list = refs.entries.slice();
-    if (refs.sub) {
-      list.splice.apply(list, [list.indexOf(refs.sub.parent) + 1, 0].concat(refs.sub.entries));
-    }
+    refs.subs.forEach(function (sub) {
+      list.splice.apply(list, [list.indexOf(sub.parent) + 1, 0].concat(sub.entries));
+    });
     return list;
   }
 
@@ -1180,42 +1201,64 @@
     focusEntry(list[next], true);
   }
 
-  function closeSubmenu() {
-    var sub = refs.sub;
-    if (!sub) return;
-    if (refs.focus && refs.focus.parent) focusEntry(sub.parent);
-    refs.sub = null;
-    sub.node.remove();
-    sub.parent.row.setAttribute("aria-expanded", "false");
+  // How many submenus the row is in, which is also the place in `refs.subs` of the one it opens.
+  function depthOf(entry) {
+    return entry.parent ? depthOf(entry.parent) + 1 : 0;
+  }
+
+  function isOpen(entry) {
+    var sub = refs.subs[depthOf(entry)];
+    return !!sub && sub.parent === entry;
+  }
+
+  // Close the open submenus from `depth` on, the innermost first.
+  function closeSubmenus(depth) {
+    while (refs.subs.length > depth) {
+      var sub = refs.subs.pop();
+      if (refs.focus && refs.focus.parent === sub.parent) focusEntry(sub.parent);
+      sub.node.remove();
+      sub.parent.row.setAttribute("aria-expanded", "false");
+    }
+  }
+
+  // One step back: the submenu of the focused row, or the one that the row is in.
+  function foldMenu() {
+    var depth = refs.focus ? depthOf(refs.focus) : refs.subs.length;
+    closeSubmenus(refs.focus && isOpen(refs.focus) ? depth : Math.max(depth - 1, 0));
   }
 
   // Submenus unfold in place, under their row.
   function openSubmenu(entry, byHover) {
-    if (!refs.sub || refs.sub.parent !== entry) {
-      closeSubmenu();
+    var depth = depthOf(entry);
+    if (!isOpen(entry)) {
+      closeSubmenus(depth);
       var node = el("div", "submenu");
       node.setAttribute("role", "menu");
       node.setAttribute("aria-label", entry.item.label || "");
-      refs.sub = { node: node, parent: entry, entries: buildMenu(node, entry.item.submenu, entry) };
+      refs.subs.push({ node: node, parent: entry, entries: buildMenu(node, entry.item.submenu, entry) });
       entry.row.after(node);
       entry.row.setAttribute("aria-expanded", "true");
     }
-    refs.sub.byHover = byHover;
+    refs.subs[depth].byHover = byHover;
   }
 
   function enterSubmenu(entry) {
     openSubmenu(entry, false);
-    var first = refs.sub.entries.find(function (e) { return !e.item.disabled; });
+    var first = refs.subs[depthOf(entry)].entries.find(function (e) { return !e.item.disabled; });
     if (first) focusEntry(first, true);
   }
 
-  function runEntry(entry) {
+  function runEntry(entry, behind) {
     var item = entry.item;
     if (item.disabled || !item.action) return;
     refs.acted = true;
+    if (item.action === "openBookmark" && !behind) {
+      MB.send({ cmd: "navigate", input: item.url });
+      return;
+    }
     MB.send({
       cmd: "contextMenuAction",
-      action: item.action,
+      action: behind ? "openLinkNewTab" : item.action,
       tabId: item.tabId != null ? item.tabId : null,
       groupId: item.groupId != null ? item.groupId : null,
       value: item.value != null ? item.value : null,
@@ -1252,9 +1295,14 @@
     var entry = entryAt(e.target);
     if (!entry || entry.item.disabled) return;
     clearTimeout(timer);
-    if (!entry.item.submenu) runEntry(entry);
-    else if (refs.sub && refs.sub.parent === entry && !refs.sub.byHover) closeSubmenu();
+    if (!entry.item.submenu) runEntry(entry, entry.item.action === "openBookmark" && (MB.isMac ? e.metaKey : e.ctrlKey));
+    else if (isOpen(entry) && !refs.subs[depthOf(entry)].byHover) closeSubmenus(depthOf(entry));
     else openSubmenu(entry, false);
+  });
+
+  panel.addEventListener("auxclick", function (e) {
+    var entry = isMenuOpen() && e.button === 1 && entryAt(e.target);
+    if (entry && entry.item.action === "openBookmark") runEntry(entry, true);
   });
 
   // Returns true when the key belonged to the menu.
@@ -1271,7 +1319,7 @@
         if (entry && entry.item.submenu) enterSubmenu(entry);
         break;
       case "ArrowLeft":
-        closeSubmenu();
+        foldMenu();
         break;
       case "Enter":
       case " ":
@@ -1279,7 +1327,7 @@
         else if (entry) runEntry(entry);
         break;
       case "Escape":
-        if (refs.sub) closeSubmenu();
+        if (refs.subs.length) foldMenu();
         else close();
         break;
       default: return false;

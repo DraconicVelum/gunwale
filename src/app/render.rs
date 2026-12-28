@@ -5,6 +5,7 @@
 use serde::Serialize;
 
 use super::{Browser, is_new_tab, is_web};
+use crate::bookmarks_bar::{self, Entry};
 use crate::branding;
 use crate::config::{NewTabPrefs, QuickLink, TabDoubleClick, Theme};
 use crate::energy::PowerStatus;
@@ -92,6 +93,8 @@ struct DownloadsInfo {
 struct BarItem<'a> {
     title: &'a str,
     url: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    folder: Option<i64>,
     favicon: Option<String>,
 }
 
@@ -154,6 +157,8 @@ struct ChromeState<'a> {
     has_snapshots: bool,
     active_panel: Option<&'static str>,
     bookmarks_bar: Vec<BarItem<'a>>,
+    /// With the ones that `bookmarks_bar` leaves out: the menu at the end of the bar has them.
+    bookmarks_total: usize,
     update: Option<UpdatePill<'a>>,
 }
 
@@ -244,21 +249,22 @@ impl Browser {
             None => None,
         };
         let on_new_tab = is_new_tab(url);
-        let bar = if self.config.appearance.bookmarks_bar_visible(on_new_tab) && self.is_normal() {
-            self.bookmarks
-                .iter()
+        let (bar, bookmarks_total) = if self.config.appearance.bookmarks_bar_visible(on_new_tab) && self.is_normal() {
+            let mut entries = bookmarks_bar::on_bar(&self.bookmark_folders, &self.bookmarks);
+            let bar: Vec<_> = entries
+                .by_ref()
                 .take(BAR_ITEMS)
-                .map(|b| BarItem {
-                    title: &b.title,
-                    url: &b.url,
-                    favicon: crate::favicons::origin_of(&b.url)
-                        .and_then(|o| self.favicon_keys.get(&o))
-                        .or(b.favicon.as_ref())
-                        .map(|k| protocol::favicon_url(k)),
+                .map(|entry| match entry {
+                    Entry::Folder(f) => BarItem { title: &f.name, url: "", folder: Some(f.id), favicon: None },
+                    Entry::Bookmark(b) => {
+                        BarItem { title: &b.title, url: &b.url, folder: None, favicon: self.bookmark_icon(b) }
+                    }
                 })
-                .collect()
+                .collect();
+            let total = bar.len() + entries.count();
+            (bar, total)
         } else {
-            Vec::new()
+            (Vec::new(), 0)
         };
         let wallpaper_url = (on_new_tab && !is_private && self.config.new_tab.has_wallpaper)
             .then(|| protocol::wallpaper_url(self.wallpaper_version));
@@ -357,6 +363,7 @@ impl Browser {
             has_snapshots: web && self.has_snapshots(),
             active_panel,
             bookmarks_bar: bar,
+            bookmarks_total,
             update,
         }
     }

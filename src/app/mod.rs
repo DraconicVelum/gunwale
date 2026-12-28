@@ -4129,6 +4129,7 @@ impl Browser {
             IpcMessage::NewTabContextMenu { x, y } => self.show_new_tab_menu(x, y),
             IpcMessage::ToolbarContextMenu { bookmark: Some(url), x, y, .. } => self.show_bookmark_menu(url, x, y),
             IpcMessage::ToolbarContextMenu { button, x, y, .. } => self.show_toolbar_menu(button.as_deref(), x, y),
+            IpcMessage::BookmarksMenu { folder, from, act, x, y } => self.on_bookmarks_menu(folder, from, act, x, y),
             IpcMessage::ContextMenuAction { action, tab_id, group_id, value, url } => {
                 self.handle_context_menu_action(&action, tab_id, group_id, value, url);
             }
@@ -5180,6 +5181,17 @@ impl Browser {
                 }
             }
             "editBookmark" => self.edit_bookmark(),
+            "moveBookmark" => {
+                if let Some(u) = url {
+                    self.move_bookmark_to_folder(&u, value.and_then(|id| id.parse().ok()));
+                }
+            }
+            "openFolder" => {
+                if let Some(id) = value.and_then(|id| id.parse().ok()) {
+                    self.open_folder(id);
+                }
+            }
+            "manageBookmarks" => self.open_internal(InternalPage::Bookmarks),
             "removeBookmark" => {
                 if let Some(u) = url {
                     self.remove_bookmark(&u);

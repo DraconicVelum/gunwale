@@ -1126,6 +1126,7 @@ button.pill:hover {
 /* ---------- Bookmarks bar ---------- */
 
 #bookmarks-bar {
+  position: relative;
   flex: none;
   height: calc(var(--bm-row-h) - 1px);
   display: flex;
@@ -1169,6 +1170,13 @@ button.pill:hover {
   width: 14px;
   height: 14px;
   font-size: 9px;
+}
+
+/* Out of the row, so that its place doesn't depend on how many bookmarks fit. */
+.bm-more {
+  position: absolute;
+  right: var(--pad-x);
+  padding: 0 5px;
 }
 
 .bm-empty {

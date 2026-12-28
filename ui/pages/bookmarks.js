@@ -165,7 +165,7 @@
       render();
     });
     if (active) btn.setAttribute("aria-current", "true");
-    btn.appendChild(L.icon(icon));
+    btn.appendChild(typeof id === "number" ? MB.folderIcon(id) : L.icon(icon));
     btn.appendChild(el("span", "folder-label", label));
     btn.appendChild(el("span", "folder-count", String(count || 0)));
     rowEl.appendChild(btn);

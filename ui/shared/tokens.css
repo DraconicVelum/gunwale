@@ -751,6 +751,17 @@ button {
   background: rgba(var(--accent-rgb), 0.35);
 }
 
+.folder-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.folder-icon svg {
+  display: block;
+  fill: currentColor;
+}
+
 svg.icon {
   width: 16px;
   height: 16px;

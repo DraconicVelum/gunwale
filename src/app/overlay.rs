@@ -13,14 +13,15 @@ use serde_json::json;
 
 use super::{Browser, QueryTarget, UserEvent, is_new_tab, is_web};
 use crate::adblock::AdBlocker;
+use crate::bookmarks_bar::{self, Entry};
 use crate::config::{StartupBehavior, sanitize_hosts};
-use crate::ipc::{Capability, Panel};
+use crate::ipc::{Capability, FolderAct, Panel};
 use crate::navigation::{self, OmniboxTarget};
 use crate::page_scripts;
 use crate::platform;
 use crate::protocol::{self, InternalPage};
 use crate::storage::{Bookmark, InlineSuggestion, Job, Query, Suggestion, unix_now};
-use crate::tabs::{TabId, TabState};
+use crate::tabs::{Placement, TabId, TabState};
 use crate::webview::LogicalRect;
 
 /// Suggestions from history and bookmarks (plus the typed text itself).
@@ -38,6 +39,8 @@ const PASSWORD_POPUP_WIDTH: f64 = 330.0;
 const TIME_MACHINE_WIDTH: f64 = 320.0;
 const MARGIN: f64 = 8.0;
 /// A popover closed this recently by losing focus counts as "toggled off".
+/// A middle click on a folder with more bookmarks than this asks first, with its menu.
+const OPEN_AT_ONCE: usize = 20;
 const REOPEN_GUARD: Duration = Duration::from_millis(300);
 /// Ignore unsolicited blur closes right after a popover opens (WebView2 focus handoff race).
 const OPEN_GRACE: Duration = Duration::from_millis(320);
@@ -90,6 +93,9 @@ pub(super) struct OverlayState {
     /// The bookmark of the bar whose menu opened last, and where: its popover opens there too. None
     /// for the star, which is about the page on screen.
     bar_bookmark: Option<(String, f64, f64)>,
+    /// The menu open last, when it was one of the bookmarks bar: which folder, or `None` for the rest
+    /// of the bar.
+    bar_menu: Option<Option<i64>>,
     /// Where the suggestion list goes (under the address bar).
     anchor_hint: Option<LogicalRect>,
     /// The tab that the hover card is about.
@@ -240,7 +246,9 @@ impl Browser {
         }
         if kind == PanelKind::ContextMenu {
             let (w, h) = self.views.window_size();
-            let max_h = (h - 2.0 * MARGIN).max(40.0);
+            // Under its button, however long it gets: the bar stays in sight and the menu scrolls.
+            let top = if self.overlay.bar_menu.is_some() { rect.y } else { MARGIN };
+            let max_h = (h - MARGIN - top).max(40.0);
             rect.height = rect.height.min(max_h);
             if rect.x + rect.width > w - MARGIN {
                 rect.x = (w - rect.width - MARGIN).max(MARGIN);
@@ -267,6 +275,7 @@ impl Browser {
         if !(x.is_finite() && y.is_finite()) {
             return;
         }
+        self.overlay.bar_menu = None;
         let (w, h) = self.views.window_size();
         let width = CONTEXT_MENU_WIDTH.min((w - 2.0 * MARGIN).max(160.0));
         let anchor = LogicalRect {
@@ -664,6 +673,8 @@ impl Browser {
                 json!({
                     "panel": "bookmark",
                     "appearance": appearance,
+                    "folders": self.folder_choices(),
+                    "folder": bookmark.and_then(|b| b.folder_id),
                     "url": url,
                     "title": bookmark.map_or(active.title.as_str(), |b| b.title.as_str()),
                     "bookmarked": bookmark.is_some(),
@@ -920,9 +931,130 @@ impl Browser {
         items.push(json!({ "label": text("contextMenu.copyLink"), "action": "copyLink", "url": url }));
         items.push(json!({ "type": "separator" }));
         items.push(json!({ "label": text("overlay.bookmarkEdit"), "action": "editBookmark" }));
+        if !self.bookmark_folders.is_empty() {
+            let now = self.bookmarks.iter().find(|b| b.url == url).and_then(|b| b.folder_id);
+            let choices: Vec<_> = self
+                .folder_choices()
+                .into_iter()
+                .map(|(id, name)| {
+                    json!({
+                        "label": name,
+                        "action": "moveBookmark",
+                        "folder": id,
+                        "url": url,
+                        "value": id.map(|id| id.to_string()),
+                        "checked": id == now,
+                    })
+                })
+                .collect();
+            items.push(json!({ "label": text("bookmarks.moveToFolder"), "icon": "folder", "submenu": choices }));
+        }
         items.push(json!({ "label": text("overlay.remove"), "action": "removeBookmark", "url": url }));
         self.overlay.bar_bookmark = Some((url, x, y));
         self.show_context_menu(x, y, json!(items));
+    }
+
+    /// Where a bookmark can be: in no folder, or in one of them.
+    fn folder_choices(&self) -> Vec<(Option<i64>, String)> {
+        let none = (None, crate::i18n::t(&self.config.language, "bookmarks.noFolder"));
+        let folders = bookmarks_bar::paths(&self.bookmark_folders).into_iter().map(|(id, path)| (Some(id), path));
+        std::iter::once(none).chain(folders).collect()
+    }
+
+    pub(super) fn bookmark_icon(&self, b: &Bookmark) -> Option<String> {
+        crate::favicons::origin_of(&b.url)
+            .and_then(|o| self.favicon_keys.get(&o))
+            .or(b.favicon.as_ref())
+            .map(|k| protocol::favicon_url(k))
+    }
+
+    /// A click on a folder of the bookmarks bar, or on the button for what didn't fit there.
+    pub(super) fn on_bookmarks_menu(&mut self, folder: Option<i64>, from: usize, act: FolderAct, x: f64, y: f64) {
+        if !self.is_normal() || folder.is_some_and(|id| self.bookmark_folders.iter().all(|f| f.id != id)) {
+            return;
+        }
+        match (act, folder) {
+            (FolderAct::OpenAll, Some(id)) if self.sites_in_folder(id).len() <= OPEN_AT_ONCE => self.open_folder(id),
+            (FolderAct::OpenAll | FolderAct::Menu, Some(id)) => {
+                let text = |key| crate::i18n::t(&self.config.language, key);
+                let count = self.sites_in_folder(id).len();
+                let items = json!([
+                    {
+                        "label": text("contextMenu.openAll").replace("{count}", &count.to_string()),
+                        "action": "openFolder",
+                        "value": id.to_string(),
+                        "disabled": count == 0,
+                    },
+                    { "type": "separator" },
+                    { "label": text("contextMenu.manageBookmarks"), "action": "manageBookmarks" },
+                ]);
+                self.show_context_menu(x, y, items);
+            }
+            _ => {
+                // The click that closed this menu was on its own button.
+                let just_closed = |(kind, at): (PanelKind, Instant)| {
+                    kind == PanelKind::ContextMenu && at.elapsed() < REOPEN_GUARD
+                };
+                if self.overlay.bar_menu.take() == Some(folder) && self.overlay.closed.is_some_and(just_closed) {
+                    return;
+                }
+                let items = match folder {
+                    Some(id) => self.folder_items(id),
+                    None => {
+                        let bar = bookmarks_bar::on_bar(&self.bookmark_folders, &self.bookmarks);
+                        bar.skip(from).map(|entry| self.bookmark_item(&entry)).collect()
+                    }
+                };
+                self.show_context_menu(x, y, json!(items));
+                self.overlay.bar_menu = Some(folder);
+            }
+        }
+    }
+
+    fn folder_items(&self, id: i64) -> Vec<serde_json::Value> {
+        let items: Vec<_> = bookmarks_bar::inside(&self.bookmark_folders, &self.bookmarks, id)
+            .map(|entry| self.bookmark_item(&entry))
+            .collect();
+        if items.is_empty() {
+            let text = crate::i18n::t(&self.config.language, "bookmarks.emptyFolder");
+            return vec![json!({ "label": text, "disabled": true })];
+        }
+        items
+    }
+
+    fn bookmark_item(&self, entry: &Entry) -> serde_json::Value {
+        match entry {
+            Entry::Folder(f) => json!({ "label": f.name, "folder": f.id, "submenu": self.folder_items(f.id) }),
+            Entry::Bookmark(b) => json!({
+                "label": if b.title.is_empty() { &b.url } else { &b.title },
+                "action": "openBookmark",
+                "url": b.url,
+                "favicon": self.bookmark_icon(b),
+            }),
+        }
+    }
+
+    /// The addresses and names right inside a folder, without the ones of its folders.
+    fn sites_in_folder(&self, id: i64) -> Vec<(String, String)> {
+        let own = self.bookmarks.iter().filter(|b| b.folder_id == Some(id) && is_web(&b.url));
+        own.map(|b| (b.url.clone(), b.title.clone())).collect()
+    }
+
+    /// Every bookmark of a folder in a tab. Only the first one loads: the others sleep until they
+    /// are clicked, so a long folder costs no memory.
+    pub(super) fn open_folder(&mut self, id: i64) {
+        let mut first = None;
+        for (url, title) in self.sites_in_folder(id) {
+            let tab = self.add_tab(&url, Placement::End);
+            if let Some(tab) = self.tabs.get_mut(tab) {
+                tab.title = title;
+            }
+            first.get_or_insert(tab);
+        }
+        if let Some(first) = first {
+            self.activate_tab(first);
+            self.mark_changed();
+        }
     }
 
     /// The popover of the star, for the bookmark whose menu was open.

@@ -3250,8 +3250,8 @@ mod tests {
     #[test]
     fn netscape_html_nested_folder_round_trip() {
         let folders = vec![
-            BookmarkFolder { id: 1, name: "Bar & Tools".into(), parent_id: None, position: 1, is_toolbar: true },
-            BookmarkFolder { id: 2, name: "Sub".into(), parent_id: Some(1), position: 1, is_toolbar: false },
+            BookmarkFolder { id: 1, name: "Bar & Tools".into(), parent_id: None, position: 1, is_toolbar: true, imported: false },
+            BookmarkFolder { id: 2, name: "Sub".into(), parent_id: Some(1), position: 1, is_toolbar: false, imported: false },
         ];
         let bms = vec![
             Bookmark {

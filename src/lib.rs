@@ -8,6 +8,7 @@ pub mod app;
 pub mod assets;
 pub mod autocomplete;
 pub mod autofill;
+pub mod bookmarks_bar;
 pub mod branding;
 pub mod config;
 pub mod customization;

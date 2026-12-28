@@ -86,6 +86,9 @@ pub struct BookmarkFolder {
     pub parent_id: Option<i64>,
     pub position: i64,
     pub is_toolbar: bool,
+    /// It came from another browser or a file.
+    #[serde(default)]
+    pub imported: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -772,7 +775,7 @@ impl Store {
 
     pub fn list_bookmark_folders(&self) -> Vec<BookmarkFolder> {
         let mut stmt = match self.conn.prepare_cached(
-            "SELECT id, name, parent_id, position, is_toolbar
+            "SELECT id, name, parent_id, position, is_toolbar, import_batch_id IS NOT NULL
              FROM bookmark_folders
              ORDER BY parent_id IS NOT NULL ASC, parent_id ASC, position ASC, id ASC",
         ) {
@@ -789,6 +792,7 @@ impl Store {
                 parent_id: r.get(2)?,
                 position: r.get(3)?,
                 is_toolbar: r.get::<_, i64>(4)? != 0,
+                imported: r.get(5)?,
             })
         }) {
             Ok(r) => r,
@@ -880,6 +884,7 @@ impl Store {
                 parent_id,
                 position,
                 is_toolbar,
+                imported: false,
             }),
             Err(e) => {
                 tracing::warn!("create_bookmark_folder failed for '{trimmed}': {e}");
