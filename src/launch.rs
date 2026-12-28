@@ -152,7 +152,7 @@ pub fn start(profile: &Path, request: &LaunchRequest) -> Launch {
         match lock_profile(profile) {
             Ok(Some(lock)) => {
                 let listener = platform::InstanceListener::bind(profile)
-                    .inspect_err(|e| eprintln!("{}: {e}", branding::APP_NAME))
+                    .inspect_err(|e| eprintln!("{}: other launches can't reach this one: {e}", branding::APP_NAME))
                     .ok();
                 return Launch::First(Instance { _lock: Some(lock), listener });
             }

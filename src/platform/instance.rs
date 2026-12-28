@@ -25,12 +25,30 @@ mod unix {
 
     fn socket_path(profile: &Path) -> PathBuf {
         let path = profile.join(SOCKET_FILE);
-        match std::env::var_os("XDG_RUNTIME_DIR") {
-            Some(dir) if path.as_os_str().len() > MAX_SOCKET_PATH => {
-                Path::new(&dir).join(super::channel_name(profile)).with_extension("sock")
-            }
-            _ => path,
+        if path.as_os_str().len() <= MAX_SOCKET_PATH {
+            return path;
         }
+        short_dir().map_or(path, |dir| dir.join(format!("{}.sock", super::channel_name(profile))))
+    }
+
+    /// A folder with a short path in which nobody else can put anything.
+    #[cfg(not(target_os = "macos"))]
+    fn short_dir() -> Option<PathBuf> {
+        std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from)
+    }
+
+    /// The system makes one for each person, `/var/folders/…/0/`, and doesn't clean it as it does the
+    /// one for temporary files.
+    #[cfg(target_os = "macos")]
+    fn short_dir() -> Option<PathBuf> {
+        use std::ffi::OsStr;
+        use std::os::unix::ffi::OsStrExt;
+        let mut path = [0u8; libc::PATH_MAX as usize];
+        // SAFETY: it writes at most as many bytes as the buffer has, and says how many it wanted.
+        let len = unsafe { libc::confstr(libc::_CS_DARWIN_USER_DIR, path.as_mut_ptr().cast(), path.len()) };
+        // The zero at the end is counted.
+        let path = path.get(..len.checked_sub(1)?).filter(|path| !path.is_empty())?;
+        Some(PathBuf::from(OsStr::from_bytes(path)))
     }
 
     impl InstanceListener {
@@ -80,6 +98,32 @@ mod unix {
 
     pub fn connect_instance(profile: &Path) -> io::Result<InstanceStream> {
         UnixStream::connect(socket_path(profile)).map(InstanceStream)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use std::os::unix::fs::MetadataExt;
+
+        use super::*;
+
+        #[test]
+        fn a_profile_with_a_long_path_is_reached_too() {
+            let short = short_dir();
+            #[cfg(target_os = "macos")]
+            assert!(short.is_some(), "the system has one for each person");
+            let Some(short) = short else { return };
+            let (dir, folder) = (tempfile::tempdir().unwrap(), fs::metadata(&short).unwrap());
+            let profile = dir.path().join("a".repeat(MAX_SOCKET_PATH));
+            fs::create_dir(&profile).unwrap();
+            assert_eq!(folder.uid(), fs::metadata(&profile).unwrap().uid());
+            assert_eq!(folder.mode() & 0o022, 0, "others can't write in {}", short.display());
+            let _first = InstanceListener::bind(&profile).unwrap();
+            assert!(connect_instance(&profile).is_ok());
+            let socket = socket_path(&profile);
+            assert_ne!(socket, socket_path(&profile.join("another")), "each profile has its own");
+            assert!(socket.starts_with(&short) && socket.as_os_str().len() <= MAX_SOCKET_PATH, "{}", socket.display());
+            fs::remove_file(socket).unwrap();
+        }
     }
 }
 
