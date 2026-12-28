@@ -41,7 +41,9 @@ struct NewTabInfo<'a> {
     is_private: bool,
     prefs: &'a NewTabPrefs,
     wallpaper_url: Option<String>,
-    notes: &'a str,
+    notes: String,
+    /// The last note that this window saved is in `notes`: one that says less is from before it.
+    notes_edit: u32,
     /// What the search box can search with.
     engines: Vec<EngineInfo<'a>>,
 }
@@ -341,7 +343,8 @@ impl Browser {
                 is_private,
                 prefs: &self.config.new_tab,
                 wallpaper_url,
-                notes: if is_private { "" } else { &self.notes_text },
+                notes: self.windows.borrow().notes().to_string(),
+                notes_edit: self.notes_edit,
                 engines: self.engines(),
             }),
             zoom: active.filter(|t| has_view && !zoom::is_default(t.zoom)).map(|t| zoom::percent(t.zoom)),

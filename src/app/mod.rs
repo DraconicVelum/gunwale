@@ -610,8 +610,8 @@ pub struct Browser {
     latest_import_batch: Option<ImportBatchSummary>,
     /// Lazy per-site userscripts & custom CSS (empty = zero overhead).
     userscripts: UserScriptStore,
-    /// Local New Tab scratchpad notes (loaded lazily only if enabled).
-    notes_text: String,
+    /// Number of the last note that this window saved.
+    notes_edit: u32,
     /// Changes with the picture that the views get: part of its address.
     wallpaper_version: u64,
     /// The last time a picture was asked for. An older softened copy comes too late.
@@ -1101,11 +1101,9 @@ impl Browser {
         } else {
             UserScriptStore::load_lazy(&paths.userscripts_file())
         };
-        let notes_text = if !is_private && config.new_tab.show_notes {
-            std::fs::read_to_string(paths.notes_file()).unwrap_or_default()
-        } else {
-            String::new()
-        };
+        if !is_private && config.new_tab.show_notes {
+            windows.borrow_mut().read_notes(&paths.notes_file());
+        }
         let maximized = maximized || views.is_maximized();
 
         let mut browser = Self {
@@ -1152,7 +1150,7 @@ impl Browser {
             bookmark_urls: HashSet::new(),
             latest_import_batch: None,
             userscripts,
-            notes_text,
+            notes_edit: 0,
             wallpaper_version: 1,
             wallpaper_task: 0,
             detected_browsers: Vec::new(),
@@ -3984,7 +3982,7 @@ impl Browser {
                 }
                 self.apply_config(next);
             }
-            IpcMessage::SaveNotes { text } => self.save_notes(&text),
+            IpcMessage::SaveNotes { text, known, edit } => self.save_notes(&text, &known, edit),
             IpcMessage::SetNewTabWallpaper { data_url } => {
                 self.save_wallpaper_data_url(source_tab.map(|t| (t, cap)), &data_url);
             }
@@ -5737,8 +5735,8 @@ impl Browser {
             self.refresh_power_status();
             self.sync_power_watch();
         }
-        if notes_turned_on && self.notes_text.is_empty() && !self.is_private() {
-            self.notes_text = std::fs::read_to_string(self.paths.notes_file()).unwrap_or_default();
+        if notes_turned_on && !self.is_private() {
+            self.windows.borrow_mut().read_notes(&self.paths.notes_file());
         }
         if own {
             self.save_config();

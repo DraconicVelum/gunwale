@@ -117,8 +117,6 @@ fn extract_warning_target(tab_url: &str) -> String {
     String::new()
 }
 
-/// Letters kept of the notes on the New Tab page.
-const NOTES_LIMIT: usize = 16_384;
 
 /// How long our own downloader may take to get the file that the web engine holds already.
 const ANSWER_LIMIT: Duration = Duration::from_secs(5);
@@ -1451,9 +1449,7 @@ impl Browser {
         self.forget_extensions();
         self.workspace = None;
         self.paths.wallpaper().remove();
-        self.notes_text.clear();
-        // After the last words that may still wait to be saved.
-        self.storage.send(Job::RemoveFile { path: self.paths.notes_file() });
+        self.forget_notes();
         let vault = self.erase_vault();
         if let Err(e) = &vault {
             tracing::error!("the vault was not erased: {e}");
@@ -1726,15 +1722,6 @@ impl Browser {
         if let Some((tab, cap)) = tab {
             self.send_page_state(tab, cap);
         }
-    }
-
-    pub(super) fn save_notes(&mut self, text: &str) {
-        if self.is_private() {
-            return;
-        }
-        self.notes_text = text.chars().take(NOTES_LIMIT).collect();
-        let bytes = self.notes_text.clone().into_bytes();
-        self.storage.send(Job::SaveFile { path: self.paths.notes_file(), bytes });
     }
 
     pub(super) fn on_migration_loaded(&mut self, tab: TabId, cap: Capability, payload: MigrationPayload) {

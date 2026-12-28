@@ -845,6 +845,38 @@ fn the_new_tab_page_gives_back_every_preference_when_one_changes() {
 }
 
 #[test]
+fn a_note_follows_what_another_window_writes_and_never_goes_back() {
+    let prefs = new_tab_prefs(|p| p.show_notes = true);
+    run(&format!(
+        r##"
+        function given(notes, edit) {{
+            show(1, "", {{ newTab: {{ quickLinks: [], prefs: {prefs}, notes: notes, notesEdit: edit, engines: [] }} }});
+        }}
+        function saved() {{ var all = messages("saveNotes"), last = all[all.length - 1]; return [all.length, last.text, last.known, last.edit]; }}
+        given("milk", 0);
+        var field = document.getElementById("ntp-inner").children.slice(-1)[0].querySelector("#ntp-notes");
+        field.focus();
+        // Written in another window: this one shows it, also while it has the keyboard.
+        given("milk\neggs", 0);
+        same([field.value, field.selectionStart], ["milk\neggs", 9], "the new text, and the cursor at its end");
+        type("\nbread"); wait(400);
+        same(saved(), [1, "milk\neggs\nbread", "milk\neggs", 1], "nothing of it is written over");
+        // What Rust sent before it had that.
+        given("milk\neggs", 0);
+        same(field.value, "milk\neggs\nbread", "an older text doesn't come back");
+        // The other window writes while this one does: what is typed here stays until Rust has joined them.
+        type("\ntea");
+        given("milk\neggs\nbread\nsalt", 1);
+        same(field.value, "milk\neggs\nbread\ntea", "nobody takes away what is being typed");
+        wait(400);
+        same(saved(), [2, "milk\neggs\nbread\ntea", "milk\neggs\nbread", 2], "Rust hears which text it was written over");
+        given("milk\neggs\nbread\ntea\nsalt", 2);
+        same(field.value, "milk\neggs\nbread\ntea\nsalt", "both are there");
+        "##
+    ));
+}
+
+#[test]
 fn the_clock_ticks_only_while_the_page_is_on_screen() {
     let prefs = new_tab_prefs(|p| {
         p.show_clock = true;

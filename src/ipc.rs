@@ -412,9 +412,12 @@ pub enum IpcMessage {
     SaveNewTabPrefs {
         prefs: NewTabPrefs,
     },
-    /// Save local New Tab quick notes (plain text, capped).
+    /// Save the note of the New Tab page, written over the text `known`: another
+    /// window may have saved since. `edit` numbers what this window saved.
     SaveNotes {
         text: String,
+        known: String,
+        edit: u32,
     },
     /// Set or clear custom New Tab wallpaper (base64 data URL from local file).
     SetNewTabWallpaper {
@@ -1255,6 +1258,8 @@ pub fn authorize(cap: Capability, body: &str, tab_token: Option<&str>) -> Result
         Capability::TimeMachine => 1024 * 1024,
         // The New Tab page takes pictures of up to 8 MB, a third more as text.
         Capability::Chrome if body.contains("\"setNewTabWallpaper\"") => 12 * 1024 * 1024,
+        // The note twice. Two windows that wrote at once can make it longer than its field allows.
+        Capability::Chrome if body.contains("\"saveNotes\"") => 1024 * 1024,
         _ => 64 * 1024,
     };
     if body.len() > limit {
@@ -1901,7 +1906,7 @@ mod tests {
             r#"{"cmd":"setSidebarWidth","width":240}"#,
             r#"{"cmd":"setTitlebarMetrics","dragHeight":40,"leftReserved":200,"rightReserved":140}"#,
             r#"{"cmd":"saveNewTabPrefs","prefs":{}}"#,
-            r#"{"cmd":"saveNotes","text":"secret"}"#,
+            r#"{"cmd":"saveNotes","text":"secret","known":"","edit":1}"#,
             r#"{"cmd":"saveDraft","id":1,"field":"omnibox","text":"x"}"#,
             r#"{"cmd":"newTabShown","id":1}"#,
             r#"{"cmd":"setNewTabWallpaper","dataUrl":"data:image/png;base64,AA=="}"#,
