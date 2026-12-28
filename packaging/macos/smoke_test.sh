@@ -71,16 +71,26 @@ guard let before = place() else { print("no window"); exit(2) }
 let start = CGPoint(x: before.minX + before.width * 0.7, y: before.minY + 14)
 mouse(.mouseMoved, start)
 mouse(.leftMouseDown, start)
-for i in 1...20 { mouse(.leftMouseDragged, CGPoint(x: start.x - CGFloat(4 * i), y: start.y + CGFloat(3 * i))) }
+func moved() -> (Int, Int) {
+    guard let now = place() else { print("no window after it"); exit(2) }
+    return (Int(now.minX - before.minX), Int(now.minY - before.minY))
+}
+var way = ""
+for i in 1...20 {
+    mouse(.leftMouseDragged, CGPoint(x: start.x - CGFloat(4 * i), y: start.y + CGFloat(3 * i)))
+    if i % 4 == 0 { way += " \(moved().0),\(moved().1)" }
+}
 mouse(.leftMouseUp, CGPoint(x: start.x - 80, y: start.y + 60))
 sleep(1)
-guard let after = place() else { print("no window after it"); exit(2) }
-let (x, y) = (Int(after.minX - before.minX), Int(after.minY - before.minY))
-print("asked for -80,60 and the window moved \(x),\(y)")
+let (x, y) = moved()
+print("asked for -80,60 and the window moved \(x),\(y) (on the way:\(way); window \(before))")
 exit(x <= -60 && y >= 40 ? 0 : 1)
 SWIFT
 swiftc -O -o "$WORK/drag" "$WORK/drag.swift" 2>>"$OUT/smoke.log" \
   || fail "could not build the helper that drags the window"
+
+# Hundredths of a second that a process has used of the processor.
+used() { ps -o time= -p "$1" | awk -F: '{ t = 0; for (i = 1; i <= NF; i++) t = t * 60 + $i; printf "%d", t * 100 }'; }
 
 # Clean quit: the same path as Cmd+Q, no Automation (TCC) prompt.
 cat > "$WORK/quit.swift" <<'SWIFT'
@@ -164,6 +174,19 @@ JSON
 
   /usr/sbin/screencapture -x "$OUT/screenshot-attempt-$n.png" 2>>"$OUT/smoke.log" \
     || note "attempt $n: screencapture failed (evidence only, window check already passed)"
+
+  # Nobody uses it, so it has to come to rest: the lists of the blocker take some seconds in a debug build.
+  local before after
+  waited=0
+  while before="$(used "$pid")"; sleep 5; after="$(used "$pid")"; [ $((after - before)) -gt 25 ]; do
+    waited=$((waited + 5))
+    [ "$waited" -lt 40 ] || break
+  done
+  note "rest: 0.$(printf %02d $((after - before))) s of processor time in 5 s, ${waited} s later"
+  if [ $((after - before)) -gt 25 ]; then
+    sample "$pid" 2 -file "$OUT/busy.txt" >/dev/null 2>&1
+    grep -m1 -A60 "^Call graph" "$OUT/busy.txt" | cut -c1-200
+  fi
 
   local moved
   moved="$("$WORK/drag" "$pid" 2>>"$OUT/smoke.log")"
