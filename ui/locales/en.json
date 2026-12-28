@@ -1928,6 +1928,7 @@
     "waiting": "A new version is ready. It asks for more access.",
     "review": "Review",
     "refused": "This extension doesn't work in {app}.",
+    "stuck": "This could not be changed. Restart {app} and try again.",
     "autoUpdate": "Update extensions automatically",
     "autoUpdateHint": "Once a day, {app} asks the stores for newer versions. To do that it tells them which extensions you have.",
     "checkNow": "Check for updates",
@@ -1947,6 +1948,7 @@
     "askTitle": "Add {name}?",
     "askUpdateTitle": "Update {name}?",
     "can": "It can:",
+    "canNew": "New in this version:",
     "canNothing": "It asks for no special access.",
     "unchecked": "This comes from your computer, not from a store. Add it only if you trust where you got it.",
     "addIt": "Add extension",
@@ -1963,6 +1965,7 @@
       "hosts": "Read and change your data on {hosts}",
       "debugger": "Control the pages you open, as developer tools do",
       "programs": "Talk to other programs on this computer",
+      "past": "See which pages you opened before",
       "history": "See which pages you open",
       "requests": "Block or change what pages load",
       "capture": "Record the picture or the sound of your tabs",
@@ -1974,6 +1977,7 @@
       "bookmarks": "Read and change bookmarks",
       "downloads": "Start and manage downloads",
       "location": "See where you are",
+      "other": "Use “{name}”",
       "notifications": "Show notifications"
     },
     "error": {
@@ -1983,6 +1987,8 @@
       "damaged": "The file is damaged, or it is not the one its developer signed.",
       "tooLarge": "The extension is too large.",
       "disk": "The files can't be saved. Check the free space on your disk.",
+      "full": "There is no room for another extension. Remove one first.",
+      "busy": "{app} couldn't start this just now. Try again in a moment.",
       "link": "This is not the address of an extension. Copy it from the page of the extension in the store.",
       "refused": "{app} can't run this extension.",
       "private": "Extensions can't be added in a private window. Open a normal one and try again."

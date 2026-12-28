@@ -56,12 +56,14 @@ fn size_at(bytes: &[u8], at: usize) -> Option<usize> {
 /// Names that Windows gives to devices, whatever their ending.
 fn is_device(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or_default().trim_end();
-    let numbered = |prefix: &str| {
-        stem.get(..3).is_some_and(|p| p.eq_ignore_ascii_case(prefix))
-            && stem.len() == 4
-            && stem.as_bytes()[3].is_ascii_digit()
-    };
-    ["con", "prn", "aux", "nul"].iter().any(|d| stem.eq_ignore_ascii_case(d)) || numbered("com") || numbered("lpt")
+    let numbered = ["com", "lpt"].iter().any(|device| {
+        let Some((name, number)) = stem.split_at_checked(3) else { return false };
+        // Windows takes the small raised numbers for numbers too.
+        let mut rest = number.chars();
+        let is_number = matches!((rest.next(), rest.next()), (Some('0'..='9' | '¹' | '²' | '³'), None));
+        name.eq_ignore_ascii_case(device) && is_number
+    });
+    numbered || ["con", "prn", "aux", "nul", "conin$", "conout$"].iter().any(|d| stem.eq_ignore_ascii_case(d))
 }
 
 /// The name as a relative path, or `None` when it could lead somewhere else.
@@ -86,6 +88,12 @@ impl<'a> Archive<'a> {
     /// Read the list of files. A name that is not safe makes the whole archive a damaged one.
     pub fn open(bytes: &'a [u8]) -> Result<Self, ZipError> {
         let entries = Self::read_list(bytes).ok_or(ZipError::Damaged)?;
+        // Each file has its own place in the archive. Many that share one would make a small archive
+        // cost hours of work.
+        let packed: u64 = entries.iter().map(|e| e.packed as u64).sum();
+        if packed > bytes.len() as u64 {
+            return Err(ZipError::Damaged);
+        }
         let total: u64 = entries.iter().map(|e| e.size as u64).sum();
         if total > MAX_UNPACKED || entries.len() > MAX_FILES {
             return Err(ZipError::TooLarge);
@@ -114,8 +122,9 @@ impl<'a> Archive<'a> {
             if name.ends_with('/') {
                 continue; // a folder: they are made for the files in them
             }
-            // Bit 0: encrypted.
-            if flags & 1 != 0 || !matches!(method, 0 | 8) {
+            // Bit 0: encrypted. A stored file is as large as it says, or the sum of the sizes means
+            // nothing.
+            if flags & 1 != 0 || !matches!(method, 0 | 8) || (method == 0 && packed != size) {
                 return None;
             }
             entries.push(Entry { path: safe_path(name)?, deflated: method == 8, packed, size, local });
@@ -127,12 +136,18 @@ impl<'a> Archive<'a> {
         self.entries.iter().map(|e| &e.path)
     }
 
-    /// Each file with its place, one after the other, so that only one is in memory unpacked.
-    pub fn files(&self) -> impl Iterator<Item = (&PathBuf, Result<Vec<u8>, ZipError>)> {
-        self.entries.iter().map(|e| (&e.path, self.read(e).ok_or(ZipError::Damaged)))
+    /// The file at this place in [`paths`](Self::paths). One after the other, so that only one is in
+    /// memory unpacked.
+    pub fn read(&self, at: usize) -> Result<Vec<u8>, ZipError> {
+        self.entries.get(at).and_then(|entry| self.unpack(entry)).ok_or(ZipError::Damaged)
     }
 
-    fn read(&self, entry: &Entry) -> Option<Vec<u8>> {
+    /// Each file with its place.
+    pub fn files(&self) -> impl Iterator<Item = (&PathBuf, Result<Vec<u8>, ZipError>)> {
+        self.paths().enumerate().map(|(at, path)| (path, self.read(at)))
+    }
+
+    fn unpack(&self, entry: &Entry) -> Option<Vec<u8>> {
         if u32_at(self.bytes, entry.local)? != LOCAL_SIGNATURE {
             return None;
         }
@@ -190,6 +205,35 @@ pub(crate) mod tests {
         out
     }
 
+    /// Where the first entry of the list begins.
+    fn list_of(zip: &[u8]) -> usize {
+        u32_at(zip, zip.len() - END_SIZE + 16).unwrap() as usize
+    }
+
+    #[test]
+    fn a_stored_file_can_not_lie_about_its_size() {
+        let mut zip = pack(&[("a", b"0123456789")]);
+        assert!(Archive::open(&zip).is_ok());
+        let size = list_of(&zip) + 24;
+        zip[size..size + 4].copy_from_slice(&0u32.to_le_bytes());
+        assert_eq!(Archive::open(&zip).err(), Some(ZipError::Damaged));
+    }
+
+    #[test]
+    fn files_can_not_share_their_place_in_the_archive() {
+        // The list names the same large file again and again.
+        let data = vec![7u8; 60_000];
+        let zip = pack(&[("a", &data)]);
+        let (list, end) = (list_of(&zip), zip.len() - END_SIZE);
+        let mut many = zip[..list].to_vec();
+        (0..200).for_each(|_| many.extend_from_slice(&zip[list..end]));
+        many.extend_from_slice(&zip[end..]);
+        let at = many.len() - END_SIZE;
+        many[at + 8..at + 10].copy_from_slice(&200u16.to_le_bytes());
+        many[at + 10..at + 12].copy_from_slice(&200u16.to_le_bytes());
+        assert_eq!(Archive::open(&many).err(), Some(ZipError::Damaged));
+    }
+
     #[test]
     fn stored_and_deflated_files_come_out_whole() {
         let long = b"abc ".repeat(5_000);
@@ -212,6 +256,8 @@ pub(crate) mod tests {
             "a//b",
             "./a",
             "nul",
+            "CONIN$",
+            "a/com¹.js",
             "COM1.txt",
             "a/con.js",
             "file:stream",
@@ -223,7 +269,9 @@ pub(crate) mod tests {
             assert_eq!(safe_path(name), None, "{name:?}");
             assert!(name.is_empty() || Archive::open(&pack(&[(name, b"x")])).is_err(), "{name:?}");
         }
-        for name in ["_locales/pt_BR/messages.json", "a.b/c-d.js", "console.js", "company/com.js", "comx1"] {
+        for name in
+            ["_locales/pt_BR/messages.json", "a.b/c-d.js", "console.js", "company/com.js", "comx1", "com¼.js", "com¹2"]
+        {
             assert!(safe_path(name).is_some(), "{name}");
         }
     }

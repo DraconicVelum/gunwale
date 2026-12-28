@@ -19,6 +19,8 @@ const MAX_HOSTS: usize = 50;
 
 /// Prefix of the entries of [`Details::grants`] that name one site.
 pub const HOST_GRANT: &str = "host:";
+/// Prefix of the entries that are a permission without a text of its own.
+pub const OTHER_GRANT: &str = "other:";
 /// The extension reads and changes every website.
 pub const ALL_SITES: &str = "allSites";
 
@@ -39,8 +41,11 @@ pub struct Details {
     pub options: Option<String>,
     /// A small picture, as a `data:` address.
     pub icon: Option<String>,
-    /// What it may do, as keys of `extensions.grant` or a site after [`HOST_GRANT`].
+    /// What it may do, as keys of `extensions.grant`, a site after [`HOST_GRANT`] or a permission after
+    /// [`OTHER_GRANT`]. Made for reading: what follows from something else is left out.
     pub grants: Vec<String>,
+    /// All that it may do, as the manifest says it. An update is compared with this ([`new_rights`]).
+    pub rights: Vec<String>,
     /// It has a button: a popup, or something that happens with a click.
     pub button: bool,
     /// It may work with a page only once the person used its button there (`activeTab`).
@@ -188,14 +193,46 @@ fn host_of_pattern(pattern: &str) -> Option<&str> {
     matches!(scheme, "*" | "http" | "https" | "ws" | "wss").then(|| host.strip_prefix("*.").unwrap_or(host))
 }
 
-/// The keys of `extensions.grant` for a permission. What is missing here needs no word: storage,
-/// alarms, and the ones that only do something on a site that is named anyway.
+/// Permissions that need no word: they do nothing to the person, or only something on a site that is
+/// named anyway. One that is neither here nor in [`grant_of`] is shown with its own name.
+const HARMLESS: &[&str] = &[
+    "activeTab",
+    "alarms",
+    "background",
+    "contextMenus",
+    "cookies",
+    "declarativeContent",
+    "fontSettings",
+    "gcm",
+    "identity",
+    "idle",
+    "offscreen",
+    "power",
+    "scripting",
+    "search",
+    "sidePanel",
+    "storage",
+    "system.cpu",
+    "system.display",
+    "system.memory",
+    "tts",
+    "unlimitedStorage",
+    "userScripts",
+    "wakeLock",
+];
+
+/// The keys of `extensions.grant` for a permission.
 fn grant_of(permission: &str) -> Option<&'static str> {
     Some(match permission {
-        "tabs" | "history" | "topSites" | "webNavigation" | "sessions" => "history",
-        "declarativeNetRequest" | "declarativeNetRequestWithHostAccess" | "webRequest" | "webRequestBlocking" => {
-            "requests"
-        }
+        "tabs" | "webNavigation" => "history",
+        // Also what was opened before the extension came.
+        "history" | "topSites" | "sessions" | "favicon" => "past",
+        "declarativeNetRequest"
+        | "declarativeNetRequestWithHostAccess"
+        | "declarativeNetRequestFeedback"
+        | "webRequest"
+        | "webRequestBlocking"
+        | "webRequestAuthProvider" => "requests",
         "bookmarks" => "bookmarks",
         _ if permission.split('.').next() == Some("downloads") => "downloads",
         "clipboardRead" => "clipboardRead",
@@ -213,10 +250,11 @@ fn grant_of(permission: &str) -> Option<&'static str> {
 }
 
 /// The order in which they are shown: what matters most comes first.
-const GRANT_ORDER: [&str; 15] = [
+const GRANT_ORDER: [&str; 16] = [
     ALL_SITES,
     "debugger",
     "programs",
+    "past",
     "history",
     "requests",
     "capture",
@@ -245,21 +283,32 @@ pub fn is_per_site(manifest: &Value) -> bool {
     asks && !wanted.iter().any(|w| host_of_pattern(w) == Some("*"))
 }
 
-/// Everything the extension may do from the start.
-pub fn grants(manifest: &Value) -> Vec<String> {
+/// Everything the extension may do from the start, in the words of its manifest. What it can only ask
+/// for later is not in it: the engine shows a question of its own for that.
+pub fn rights(manifest: &Value) -> Vec<String> {
     let mut wanted = strings(&manifest["permissions"]);
     wanted.extend(strings(&manifest["host_permissions"]));
     for script in manifest["content_scripts"].as_array().into_iter().flatten() {
         wanted.extend(strings(&script["matches"]));
     }
-    let hosts: BTreeSet<&str> = wanted.iter().filter_map(|w| host_of_pattern(w)).filter(|h| !h.is_empty()).collect();
-    let mut keys: BTreeSet<&str> = wanted.iter().filter_map(|w| grant_of(w)).collect();
+    wanted.retain(|right| !HARMLESS.contains(&right.as_str()));
+    wanted.sort();
+    wanted.dedup();
+    wanted
+}
+
+/// `rights` as the person reads them, the widest first. `short`: without what follows from another one.
+pub fn grants(rights: &[String], short: bool) -> Vec<String> {
+    let hosts: BTreeSet<&str> = rights.iter().filter_map(|w| host_of_pattern(w)).filter(|h| !h.is_empty()).collect();
+    let mut keys: BTreeSet<&str> = rights.iter().filter_map(|w| grant_of(w)).collect();
     let everywhere = hosts.contains("*");
     if everywhere {
-        // Whoever reads every page also sees which ones are open.
-        keys.remove("history");
-        keys.remove("requests");
         keys.insert(ALL_SITES);
+        if short {
+            // Whoever reads every page also sees which ones are open.
+            keys.remove("history");
+            keys.remove("requests");
+        }
     }
     let mut out: Vec<String> = GRANT_ORDER.iter().filter(|k| keys.contains(*k)).map(|k| k.to_string()).collect();
     if !everywhere {
@@ -267,16 +316,39 @@ pub fn grants(manifest: &Value) -> Vec<String> {
         let named = hosts.iter().take(MAX_HOSTS).map(|h| format!("{HOST_GRANT}{}", plain(h, 100)));
         out.splice(0..0, named);
     }
+    let others = rights.iter().filter(|w| !w.contains("://") && *w != "<all_urls>" && grant_of(w).is_none());
+    out.extend(others.take(MAX_HOSTS).map(|w| format!("{OTHER_GRANT}{}", plain(w, 100))));
     out
 }
 
-/// Whether `new` lets the extension do something that `old` did not.
-pub fn asks_for_more(old: &[String], new: &[String]) -> bool {
-    let had_all = old.iter().any(|g| g == ALL_SITES);
-    new.iter().any(|g| {
-        let covered = had_all && (g.starts_with(HOST_GRANT) || g == "history" || g == "requests");
-        !covered && !old.contains(g)
+/// The websites of a match pattern: its scheme, its host, and whether that stands for the names under it
+/// too. The path says nothing: a script in one page of a site reaches all of it.
+fn sites_of(pattern: &str) -> Option<(&str, &str, bool)> {
+    if pattern == "<all_urls>" {
+        return Some(("*", "*", true));
+    }
+    host_of_pattern(pattern)?;
+    let (scheme, rest) = pattern.split_once("://")?;
+    let host = rest.split('/').next()?;
+    Some(match host.strip_prefix("*.") {
+        Some(under) => (scheme, under, true),
+        None => (scheme, host, host == "*"),
     })
+}
+
+/// Whether who has `old` can do all that `new` allows.
+fn covers(old: &str, new: &str) -> bool {
+    let (Some((scheme, host, under)), Some((new_scheme, new_host, new_under))) = (sites_of(old), sites_of(new)) else {
+        return old == new;
+    };
+    let is_below = || new_host.strip_suffix(host).is_some_and(|name| name.ends_with('.'));
+    let has_host = host == "*" || (host == new_host && (under || !new_under)) || (under && is_below());
+    has_host && (scheme == "*" || scheme == new_scheme)
+}
+
+/// What `new` lets an extension do that `old` did not.
+pub fn new_rights(old: &[String], new: &[String]) -> Vec<String> {
+    new.iter().filter(|new| !old.iter().any(|old| covers(old, new))).cloned().collect()
 }
 
 fn icon_path(manifest: &Value) -> Option<String> {
@@ -316,7 +388,8 @@ pub fn details(dir: &Path, manifest: &Value, language: &str) -> Details {
         version: text(&manifest["version"], 40),
         options,
         icon: icon(dir, manifest),
-        grants: grants(manifest),
+        grants: grants(&rights(manifest), true),
+        rights: rights(manifest),
         button: ["action", "browser_action", "page_action"].iter().any(|key| manifest.get(key).is_some()),
         per_site: is_per_site(manifest),
         // Chrome lets the person turn this on for an extension, and the engine has no such switch.
@@ -407,6 +480,7 @@ mod tests {
             "permissions": ["storage", "tabs", "nativeMessaging", "clipboardWrite"],
             "host_permissions": ["https://*/*", "https://a.test/*"],
         });
+        let grants = |manifest: &Value| grants(&rights(manifest), true);
         assert_eq!(grants(&all), [ALL_SITES, "programs", "clipboardWrite"]);
         let some = json!({
             "permissions": ["tabs", "http://old.test/*", "chrome://favicon/"],
@@ -415,6 +489,10 @@ mod tests {
         assert_eq!(grants(&some), ["host:a.test", "host:b.test", "host:old.test", "history"]);
         assert_eq!(grants(&json!({ "permissions": ["storage", "alarms"] })), [""; 0]);
         assert_eq!(grants(&json!({ "permissions": "tabs", "content_scripts": 3 })), [""; 0]);
+        // Reading every page doesn't show what was opened before.
+        let past = json!({ "permissions": ["history", "tabs", "<all_urls>", "somethingNew", "file:///*"] });
+        assert_eq!(grants(&past), [ALL_SITES, "past", "other:somethingNew"]);
+        assert_eq!(super::grants(&rights(&past), false), [ALL_SITES, "past", "history", "other:somethingNew"]);
     }
 
     #[test]
@@ -432,14 +510,34 @@ mod tests {
 
     #[test]
     fn an_update_that_may_do_more_has_to_ask() {
-        let list = |items: &[&str]| items.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let sites = list(&["host:a.test", "history"]);
-        assert!(!asks_for_more(&sites, &sites));
-        assert!(!asks_for_more(&sites, &list(&["host:a.test"])));
-        assert!(asks_for_more(&sites, &list(&["host:a.test", "host:b.test"])));
-        assert!(asks_for_more(&sites, &list(&[ALL_SITES])));
-        assert!(!asks_for_more(&list(&[ALL_SITES]), &list(&["host:a.test", "history", "requests"])));
-        assert!(asks_for_more(&list(&[ALL_SITES]), &list(&[ALL_SITES, "programs"])));
+        let more = |old: &[&str], new: &[&str]| {
+            let rights = |all: &[&str]| rights(&json!({ "permissions": all }));
+            new_rights(&rights(old), &rights(new))
+        };
+        let none: [&str; 0] = [];
+        assert_eq!(more(&["https://a.test/*", "tabs"], &["https://a.test/x/*"]), none, "less, or only another path");
+        assert_eq!(more(&["https://a.test/*"], &["https://a.test/*", "storage", "alarms"]), none, "nothing to fear");
+        assert_eq!(more(&["https://a.test/*"], &["https://b.test/*"]), ["https://b.test/*"]);
+        // The same name on the screen, and more behind it.
+        for wider in ["https://*.a.test/*", "*://a.test/*", "http://a.test/*", "*://*/*", "<all_urls>"] {
+            assert_eq!(more(&["https://a.test/*"], &[wider]), [wider]);
+        }
+        assert_eq!(more(&["*://*.a.test/*"], &["https://b.a.test/*", "http://a.test/*", "https://*.c.a.test/*"]), none);
+        assert_eq!(more(&["*://*.a.test/*"], &["https://ba.test/*"]), ["https://ba.test/*"]);
+        // Who may do everything on every site still has to ask for the rest.
+        assert_eq!(more(&["<all_urls>"], &["*://*/*", "https://a.test/*", "wss://b.test/*"]), none);
+        assert_eq!(
+            more(&["<all_urls>"], &["<all_urls>", "history", "nativeMessaging"]),
+            ["history", "nativeMessaging"]
+        );
+        assert_eq!(more(&["<all_urls>"], &["<all_urls>", "somethingNew"]), ["somethingNew"]);
+        // More sites than the panel names.
+        let many: Vec<String> = (0..60).map(|n| format!("https://a{n:02}.test/*")).collect();
+        let mut new = many.clone();
+        new.push("https://zzz.test/*".into());
+        let rights = |sites: &[String]| rights(&json!({ "host_permissions": sites }));
+        assert_eq!(grants(&rights(&many), true), grants(&rights(&new), true), "the panel can't show it");
+        assert_eq!(new_rights(&rights(&many), &rights(&new)), ["https://zzz.test/*"]);
     }
 
     #[test]

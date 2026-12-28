@@ -197,7 +197,8 @@ Connection: close
             move |made| {
                 let _ = tx.send(made);
             },
-        );
+        )
+        .expect("a thread");
         let made = wait_for(Duration::from_secs(10), || rx.try_recv().ok()).expect("an answer").expect("an extension");
 
         let added = Rc::new(RefCell::new(None));

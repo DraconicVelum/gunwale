@@ -26,7 +26,7 @@ use std::hash::{BuildHasher, Hasher};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock, RwLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use tao::event_loop::{EventLoopProxy, EventLoopWindowTarget};
@@ -536,6 +536,26 @@ const STORE_SCRIPT: &str = r#"
       manage.uninstall = function () { ask(true); return answer(arguments); };
     }
   }"#;
+
+type Told = Box<dyn FnOnce(bool) + Send>;
+
+/// Two answers that together make the one for `done`: good when both are. They may come on any thread.
+fn after_both(done: Told) -> (Told, Told) {
+    let last = Arc::new(Mutex::new((None::<bool>, Some(done))));
+    let half = || -> Told {
+        let last = Arc::clone(&last);
+        Box::new(move |ok| {
+            let mut state = last.lock().unwrap_or_else(PoisonError::into_inner);
+            let Some(first) = state.0.replace(ok) else { return };
+            let done = state.1.take();
+            drop(state);
+            if let Some(done) = done {
+                done(first && ok);
+            }
+        })
+    };
+    (half(), half())
+}
 
 fn unix_millis() -> u64 {
     std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_millis() as u64)
@@ -1620,10 +1640,14 @@ impl Views {
 
     /// Clear what the engine keeps. `done` may run on any thread.
     pub fn clear_data(&mut self, kinds: ClearKinds, done: Box<dyn FnOnce(bool) + Send>) {
-        if self.switches.extensions && kinds.everything {
-            // Our own pages have a profile of their own then.
-            self.engine.clear_data(&self.chrome, kinds, Box::new(|_| {}));
-        }
+        // Our own pages have a profile of their own while there are extensions: both have to be empty.
+        let done = if self.switches.extensions && kinds.everything {
+            let (first, second) = after_both(done);
+            self.engine.clear_data(&self.chrome, kinds, first);
+            second
+        } else {
+            done
+        };
         if let Err(e) = self.site_profile() {
             tracing::warn!("the data of the sites can't be reached: {e}");
             done(false);
@@ -1865,6 +1889,11 @@ impl Views {
         self.extension_popup = None;
         self.tidy_at = Some(now + TIDY_AFTER_CLOSE);
         None
+    }
+
+    /// End the popup at once, also one that closed a moment ago.
+    pub fn end_extension_popup(&mut self) {
+        self.extension_popup = None;
     }
 
     /// The extension whose popup is open.
@@ -2299,6 +2328,20 @@ mod tests {
     }
 
     #[test]
+    fn both_profiles_have_to_answer() {
+        for (first, second) in [(true, true), (true, false), (false, true), (false, false)] {
+            let (tell, told) = std::sync::mpsc::channel();
+            let (a, b) = after_both(Box::new(move |ok| {
+                let _ = tell.send(ok);
+            }));
+            b(second);
+            assert!(told.try_recv().is_err(), "the other one is still at work");
+            a(first);
+            assert_eq!(told.try_recv(), Ok(first && second));
+        }
+    }
+
+    #[test]
     fn shortcut_script_embeds_the_token() {
         let s = shortcut_script("abc123", 0);
         assert!(s.contains("\"abc123\""));
@@ -2316,6 +2359,7 @@ mod tests {
         use javascriptcore::{Context, ContextExt, ExceptionExt};
         const PAGE: &str = r#"
             var listeners = {}, waiting = [], sent = [], frame = { tagName: "IFRAME" }, body = { tagName: "BODY" };
+            var location = { origin: "https://a.example" };
             var document = { activeElement: body, visibilityState: "visible", addEventListener: function () {} };
             var window = {
               addEventListener: function (kind, run) { (listeners[kind] = listeners[kind] || []).push(run); },

@@ -427,6 +427,7 @@ fn main() {
         let mut quit = false;
         let last_event = matches!(event, Event::LoopDestroyed);
         match event {
+            Event::UserEvent(UserEvent::Extension { event, .. }) if ending.is_some() => event.discard(),
             // Every window is closed. A launch that comes now gets no answer: that copy opens a
             // window of its own as soon as this one has left the profile.
             _ if ending.is_some() => {}
@@ -516,6 +517,7 @@ fn main() {
                         b.handle_user_event(UserEvent::Menu(choice));
                     }
                 }
+                UserEvent::Extension { window, event } if !windows.contains_key(&window) => event.discard(),
                 other => {
                     if let Some(win_id) = event_window_id(&other)
                         && let Some(b) = windows.get_mut(&win_id)

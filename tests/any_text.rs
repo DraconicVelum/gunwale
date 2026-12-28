@@ -257,9 +257,9 @@ fn packages_of_extensions() {
     let manifest = br#"{"manifest_version":3,"name":"__MSG_a__","version":"1.0","permissions":["tabs"],"key":"AAAA"}"#;
     let number = |n: usize| (n as u32).to_le_bytes();
     let sizes = [[0; 4], number(manifest.len()), number(manifest.len()), [13, 0, 0, 0]].concat();
-    let local = [b"PK         ", &sizes[..], b"manifest.json", manifest].concat();
-    let entry = [b"PK          ", &sizes[..], &[0; 14], b"manifest.json"].concat();
-    let end = [&b"PK      "[..], &number(entry.len()), &number(local.len()), &[0; 2]].concat();
+    let local = [b"PK\0\0\0\0\0\0\0\0\0", &sizes[..], b"manifest.json", manifest].concat();
+    let entry = [b"PK\0\0\0\0\0\0\0\0\0\0", &sizes[..], &[0; 14], b"manifest.json"].concat();
+    let end = [&b"PK\0\0\0\0\0\0"[..], &number(entry.len()), &number(local.len()), &[0; 2]].concat();
     let zip = [local, entry, end].concat();
     assert!(Archive::open(&zip).unwrap().files().all(|(_, data)| data.unwrap() == manifest));
 
@@ -267,7 +267,7 @@ fn packages_of_extensions() {
     let proof = [field(&[10], b"key"), field(&[18], b"signature")].concat();
     let id: Vec<u8> = crx::id_of_key(b"key").as_bytes().chunks(2).map(|p| (p[0] - b'a') << 4 | (p[1] - b'a')).collect();
     let header = [field(&[18], &proof), field(&[130, 241, 4], &field(&[10], &id))].concat();
-    let package = [b"Cr24   ", &number(header.len())[..], &header, &zip].concat();
+    let package = [b"Cr24\0\0\0", &number(header.len())[..], &header, &zip].concat();
     assert_eq!(crx::Package::open(&package).unwrap().archive, zip);
 
     let folder = tempfile::tempdir().unwrap();

@@ -1928,6 +1928,7 @@
     "waiting": "Une nouvelle version est prête. Elle demande plus d'accès.",
     "review": "Examiner",
     "refused": "Cette extension ne fonctionne pas dans {app}.",
+    "stuck": "Ce réglage n'a pas pu être modifié. Redémarrez {app} et réessayez.",
     "autoUpdate": "Mettre à jour les extensions automatiquement",
     "autoUpdateHint": "Une fois par jour, {app} demande aux boutiques les nouvelles versions. Pour cela, il leur indique quelles extensions vous avez.",
     "checkNow": "Rechercher des mises à jour",
@@ -1947,6 +1948,7 @@
     "askTitle": "Ajouter {name} ?",
     "askUpdateTitle": "Mettre à jour {name} ?",
     "can": "Elle peut :",
+    "canNew": "Nouveau dans cette version :",
     "canNothing": "Elle ne demande aucun accès particulier.",
     "unchecked": "Elle vient de votre ordinateur, pas d'une boutique. Ajoutez-la seulement si vous faites confiance à sa provenance.",
     "addIt": "Ajouter l'extension",
@@ -1963,6 +1965,7 @@
       "hosts": "Lire et modifier vos données sur {hosts}",
       "debugger": "Contrôler les pages que vous ouvrez, comme les outils de développement",
       "programs": "Communiquer avec d'autres programmes de cet ordinateur",
+      "past": "Voir quelles pages vous avez ouvertes auparavant",
       "history": "Voir quelles pages vous ouvrez",
       "requests": "Bloquer ou modifier ce que les pages chargent",
       "capture": "Enregistrer l'image ou le son de vos onglets",
@@ -1974,6 +1977,7 @@
       "bookmarks": "Lire et modifier les favoris",
       "downloads": "Lancer et gérer des téléchargements",
       "location": "Voir où vous êtes",
+      "other": "Utiliser « {name} »",
       "notifications": "Afficher des notifications"
     },
     "error": {
@@ -1983,6 +1987,8 @@
       "damaged": "Le fichier est endommagé, ou ce n'est pas celui que son développeur a signé.",
       "tooLarge": "L'extension est trop volumineuse.",
       "disk": "Impossible d'enregistrer les fichiers. Vérifiez l'espace libre sur votre disque.",
+      "full": "Il n'y a plus de place pour une autre extension. Supprimez-en une d'abord.",
+      "busy": "{app} n'a pas pu lancer cela pour l'instant. Réessayez dans un moment.",
       "link": "Ce n'est pas l'adresse d'une extension. Copiez-la depuis la page de l'extension dans la boutique.",
       "refused": "{app} ne peut pas exécuter cette extension.",
       "private": "Impossible d'ajouter des extensions dans une fenêtre privée. Ouvrez une fenêtre normale et réessayez."

@@ -1495,6 +1495,7 @@
     var out = [];
     (Array.isArray(grants) ? grants : []).forEach(function (g) {
       if (g.indexOf("host:") === 0) hosts.push(g.slice(5));
+      else if (g.indexOf("other:") === 0) out.push(MB.t("extensions.grant.other", { name: g.slice(6) }));
       else out.push(MB.t("extensions.grant." + g));
     });
     if (hosts.length) {
@@ -1530,15 +1531,17 @@
       var origin = { chromeStore: "fromChrome", edgeStore: "fromEdge", file: "fromFileOrigin", folder: "fromFolderOrigin" };
       body.appendChild(el("p", "note", MB.t("extensions." + (origin[content.origin] || "fromFileOrigin")) + " · " +
         MB.t("extensions.version", { version: content.version || "" })));
-      var texts = grantTexts(content.grants);
-      if (texts.length) {
-        body.appendChild(el("h3", "section-title", MB.t("extensions.can")));
+      var said = function (heading, texts) {
+        if (!texts.length) return;
+        body.appendChild(el("h3", "section-title", MB.t(heading)));
         var list = el("ul", "grants");
         texts.forEach(function (text) { list.appendChild(el("li", "", text)); });
         body.appendChild(list);
-      } else {
-        body.appendChild(el("p", "note", MB.t("extensions.canNothing")));
-      }
+      };
+      var texts = grantTexts(content.grants);
+      if (content.update) said("extensions.canNew", grantTexts(content.added));
+      said("extensions.can", texts);
+      if (!texts.length) body.appendChild(el("p", "note", MB.t("extensions.canNothing")));
       (content.notes || []).forEach(function (note) {
         body.appendChild(el("p", "note", MB.t("extensions.note." + note)));
       });
@@ -1573,8 +1576,7 @@
       if (content.state !== "adding") actions.appendChild(button("btn", MB.t("extensions.cancel"), answer(false)));
     }
 
-    var closeButton = content.state === "adding" ? [] : [iconButton("close", "overlay.close", close)];
-    panel.appendChild(head(glyph, title, closeButton));
+    panel.appendChild(head(glyph, title, [iconButton("close", "overlay.close", close)]));
     if (content.state === "added" && content.restart) {
       panel.append(restartNote(content), pinLine(content));
       return;
@@ -1914,10 +1916,12 @@
         return true;
       }
     }
-    if ((current.panel === "passwordAutofill" || current.panel === "extensions") && step && rows.length) {
-      var at = rows.indexOf(document.activeElement);
-      rows[at < 0 ? (step > 0 ? 0 : rows.length - 1) : (at + step + rows.length) % rows.length].focus();
-      return true;
+    if ((current.panel === "passwordAutofill" || current.panel === "extensions") && step) {
+      // One that does nothing takes no focus: the keys would stay there.
+      var open = rows.filter(function (row) { return !row.disabled; });
+      var at = open.indexOf(document.activeElement);
+      if (open.length) open[at < 0 ? (step > 0 ? 0 : open.length - 1) : (at + step + open.length) % open.length].focus();
+      return open.length > 0;
     }
     if (current.panel === "downloads" && e.key === "Escape" && refs.strips.some(function (s) { return !s.node.hidden; })) {
       toggleStrip(null);

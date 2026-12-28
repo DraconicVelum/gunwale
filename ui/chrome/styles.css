@@ -1895,7 +1895,7 @@ button.pill:hover {
 }
 
 @media (max-width: 800px) {
-  :root[data-layout="compact"] :is(#forward, #tab-search, #shield, #split-swap, #extensions, #downloads:not(.active)),
+  :root[data-layout="compact"] :is(#forward, #tab-search, #shield, #split-swap, #downloads:not(.active)),
   #pinned-extensions,
   #tab-count,
   #bookmarks-btn,

@@ -1928,6 +1928,7 @@
     "waiting": "Uma nova versão está pronta. Ela pede mais acesso.",
     "review": "Revisar",
     "refused": "Esta extensão não funciona no {app}.",
+    "stuck": "Não foi possível alterar isto. Reinicie o {app} e tente de novo.",
     "autoUpdate": "Atualizar extensões automaticamente",
     "autoUpdateHint": "Uma vez por dia, o {app} pergunta às lojas por versões mais novas. Para isso, informa quais extensões você tem.",
     "checkNow": "Procurar atualizações",
@@ -1947,6 +1948,7 @@
     "askTitle": "Adicionar {name}?",
     "askUpdateTitle": "Atualizar {name}?",
     "can": "Ela pode:",
+    "canNew": "Novo nesta versão:",
     "canNothing": "Ela não pede nenhum acesso especial.",
     "unchecked": "Ela vem do seu computador, não de uma loja. Adicione só se você confia na origem.",
     "addIt": "Adicionar extensão",
@@ -1963,6 +1965,7 @@
       "hosts": "Ler e alterar seus dados em {hosts}",
       "debugger": "Controlar as páginas que você abre, como as ferramentas de desenvolvedor",
       "programs": "Comunicar-se com outros programas deste computador",
+      "past": "Ver quais páginas você abriu antes",
       "history": "Ver quais páginas você abre",
       "requests": "Bloquear ou alterar o que as páginas carregam",
       "capture": "Gravar a imagem ou o som das suas abas",
@@ -1974,6 +1977,7 @@
       "bookmarks": "Ler e alterar favoritos",
       "downloads": "Iniciar e gerenciar downloads",
       "location": "Ver onde você está",
+      "other": "Usar “{name}”",
       "notifications": "Mostrar notificações"
     },
     "error": {
@@ -1983,6 +1987,8 @@
       "damaged": "O arquivo está danificado ou não é o que o desenvolvedor assinou.",
       "tooLarge": "A extensão é grande demais.",
       "disk": "Não foi possível salvar os arquivos. Verifique o espaço livre no disco.",
+      "full": "Não há espaço para outra extensão. Remova uma primeiro.",
+      "busy": "O {app} não conseguiu iniciar isto agora. Tente de novo em instantes.",
       "link": "Este não é o endereço de uma extensão. Copie-o da página da extensão na loja.",
       "refused": "O {app} não consegue executar esta extensão.",
       "private": "Não é possível adicionar extensões em uma janela privada. Abra uma janela normal e tente de novo."

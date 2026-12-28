@@ -6327,7 +6327,7 @@ fn reopen_tabs(tabs: &mut TabManager, session: &Session, now: Instant) -> Option
     let mut ids = Vec::with_capacity(session.tabs.len());
     let mut active = None;
     for (i, t) in session.tabs.iter().enumerate() {
-        if navigation::normalize_url(&t.url).is_none() {
+        if !navigation::can_reopen(&t.url) {
             continue;
         }
         let id = tabs.open(&t.url, &t.title, Placement::End, t.pinned, true, now);

@@ -2735,21 +2735,27 @@
       text.appendChild(el("div", "hint", MB.t("extensions.version", { version: item.version }) + " · " +
         MB.t("extensions." + (ORIGINS[item.origin] || "fromFileOrigin"))));
       if (item.refused) text.appendChild(el("div", "hint warn", MB.t("extensions.refused")));
+      if (item.stuck) text.appendChild(el("div", "hint warn", MB.t("extensions.stuck")));
       if (item.waiting) text.appendChild(el("div", "hint warn", MB.t("extensions.waiting")));
       row.appendChild(text);
 
       var tools = el("div", "row-tools");
+      // Each change makes the list again: the name says which control had the keyboard.
+      function add(name, control) {
+        control.dataset.key = item.id + " " + name;
+        tools.appendChild(control);
+      }
       if (item.waiting) {
-        tools.appendChild(button("btn", MB.t("extensions.review"), function () {
+        add("review", button("btn", MB.t("extensions.review"), function () {
           MB.send({ cmd: "reviewExtensionUpdate", id: item.id });
         }));
       }
       if (item.options) {
-        tools.appendChild(button("btn ghost", MB.t("extensions.options"), function () {
+        add("options", button("btn ghost", MB.t("extensions.options"), function () {
           MB.send({ cmd: "openExtensionOptions", id: item.id });
         }));
       }
-      tools.appendChild(iconButton("remove", "extensions.remove", function () {
+      add("remove", iconButton("remove", "extensions.remove", function () {
         confirmAction({
           title: MB.t("extensions.removeTitle", { name: item.name }),
           desc: MB.t("extensions.removeDesc"),
@@ -2764,7 +2770,7 @@
       toggle.addEventListener("change", function () {
         MB.send({ cmd: "setExtensionEnabled", id: item.id, enabled: toggle.checked });
       });
-      tools.appendChild(toggle);
+      add("toggle", toggle);
       row.appendChild(tools);
       return row;
     }
@@ -2776,8 +2782,14 @@
       $("ext-restart").hidden = !data.restart;
       $("ext-interrupts").hidden = !data.interrupts;
       var list = $("ext-list");
+      var focused = list.contains(document.activeElement) ? document.activeElement.dataset.key : null;
       list.textContent = "";
       data.items.forEach(function (item) { list.appendChild(buildRow(item)); });
+      if (focused) {
+        list.querySelectorAll("[data-key]").forEach(function (control) {
+          if (control.dataset.key === focused) control.focus();
+        });
+      }
       if (!data.items.length) list.appendChild(el("p", "empty", MB.t("extensions.empty")));
       $("ext-auto-update").checked = !!data.autoUpdate;
       var fromStore = data.items.some(function (i) { return i.origin === "chromeStore" || i.origin === "edgeStore"; });

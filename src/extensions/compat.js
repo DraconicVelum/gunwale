@@ -219,21 +219,31 @@ function (popup, mark) {
   // ------------------------------------------------------------------
 
   async function find(wanted) {
+    wanted = wanted || {};
     var now = await current();
     var own = await hidden();
     var rest = Object.assign({}, wanted);
     if (rest.currentWindow === false || rest.lastFocusedWindow === false) return [];
     if (rest.windowId === -2 || rest.windowId === now.windowId) delete rest.windowId;
     var active = rest.active === undefined ? rest.highlighted : rest.active;
-    ["currentWindow", "lastFocusedWindow", "active", "highlighted"].forEach(function (key) { delete rest[key]; });
+    ["currentWindow", "lastFocusedWindow", "active", "highlighted", "index"].forEach(function (key) { delete rest[key]; });
 
-    var all = ((await ask(original.query, tabs, [rest])) || []).filter(function (t) { return t.id !== own; });
-    all.sort(function (a, b) { return a.id - b.id; });
-    all.forEach(function (t, i) {
-      t.index = i;
+    // For the engine each tab is the first one of its window. Its place is the one among all of them,
+    // whatever the extension looks for.
+    var every = ((await ask(original.query, tabs, [{}])) || []).filter(function (t) { return t.id !== own; });
+    every.sort(function (a, b) { return a.id - b.id; });
+    var place = new Map(every.map(function (t, i) { return [t.id, i]; }));
+    var all = every;
+    if (Object.keys(rest).length) {
+      all = ((await ask(original.query, tabs, [rest])) || []).filter(function (t) { return place.has(t.id); });
+      all.sort(function (a, b) { return a.id - b.id; });
+    }
+    all.forEach(function (t) {
+      t.index = place.get(t.id);
       t.active = t.highlighted = t.id === now.id;
       if (now.id >= 0) t.windowId = now.windowId;
     });
+    if (typeof wanted.index === "number") all = all.filter(function (t) { return t.index === wanted.index; });
     if (active === true && now.id < 0 && !Object.keys(rest).length) return [Object.assign({}, now)];
     return typeof active === "boolean" ? all.filter(function (t) { return t.active === active; }) : all;
   }

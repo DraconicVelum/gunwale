@@ -450,7 +450,7 @@ Private windows use a temporary folder and never touch the files above. It is de
 - Privileged commands (tabs, navigation, privacy, downloader, migration, vault, stats, uninstaller, updater, private windows) are accepted only from the top bar, the shared overlay, or internal pages with narrow per-page capability grants (`src/ipc.rs`).
 - Every IPC sender identity is assigned by Rust at view creation time — never claimed by the page.
 - Websites and userscripts can never invoke privileged IPC commands; websites may only say that Escape was pressed (and send token-verified login events, and the use of the install button on the Chrome Web Store) through a closure-scoped per-tab secret token.
-- Extensions run in the engine profile of the websites. The top bar, the settings and the password list live in another one, which the engine keeps apart from every extension, also from one with the `debugger` permission (`tests/extensions_engine.rs`). A package from a store must have the SHA-256 that the store names, the id that was asked for and the signature of its developer, and nothing is installed before you agree. Private windows never have extensions.
+- Extensions run in the engine profile of the websites. The top bar, the settings and the password list live in another one, which the engine keeps apart from every extension, also from one with the `debugger` permission (`tests/extensions_engine.rs`). A package from a store must have the SHA-256 that the store names, the id that was asked for and the signature of its developer, and nothing is installed before you agree. An update that may do more than the version before waits until you agree. Private windows never have extensions.
 - Internal pages are served with a strict CSP (`script-src 'self'`, `frame-ancestors 'none'`).
 
 ## Project layout
@@ -496,7 +496,7 @@ src/
   favicons.rs, downloads.rs, zoom.rs, page_scripts.rs, wallpaper.rs, pictures.rs
   platform/            Windows (WebView2/DWM), Linux (WebKitGTK), macOS (WKWebView)
 ui/
-  locales/             en, pt-BR, fr & ru (1,844 keys, exact parity tested)
+  locales/             en, pt-BR, fr & ru (1,850 keys, exact parity tested)
   shared/              tokens.css, motion.css, common.js, newtab.js
   chrome/              Frameless top bar, vertical sidebar, Tab Groups, Split View, clean NTP
   overlay/             Shared overlay: popovers, 368px Downloads popover, native context menus, login popups
@@ -518,8 +518,8 @@ cargo test
 - **Beta status (`1.0-b8`):** Gunwale is actively polished on the **Open Sea** channel; installers have no commercial signature yet, so Windows SmartScreen or macOS Gatekeeper may show a warning (see [First run](#first-run)).
 - **macOS & Linux verification:** macOS (`WKContentRuleListStore`) and Linux (`UserContentFilterStore`, `HardwareAccelerationPolicy::OnDemand`) builds pass cross-target `cargo clippy --all-targets -- -D warnings`, but interactive benchmarks and cold-start timings still need verification on physical macOS and Linux hardware (Linux was only measured on a virtual machine without a graphics card).
 - **WebView2 baseline floor:** on modern Windows, WebView2's multi-process baseline (`~95 MB` private at 0 tabs in the latest run) dominates total idle RAM even while the Rust browser process stays at about `7 MB` idle (`8 MB` with 10 active tabs).
-- **Extensions:** only on Windows, because WebKit runs none that are made for Chromium. The first one needs a restart of the browser. WebView2 has no switch for `userScripts`, so Tampermonkey and Violentmonkey for Manifest V3 install but run no scripts (`Settings → Site scripts & styles` does). Keyboard shortcuts, side panels, number badges and new tab pages of extensions don't work. An extension that relies on `activeTab` asks once for each site, when it first works with a page there. An extension uses memory of its own while a website is open: with one page, uBlock Origin Lite took about 30 MB more and the full uBlock Origin about 63 MB, which the built-in blocker does not.
 - **Plain `window.open(url)`:** opens in a new tab and drops `window.opener`; sized sign-in popups keep `window.opener`.
+- **Extensions:** only on Windows, because WebKit runs none that are made for Chromium. The first one needs a restart of the browser. WebView2 has no switch for `userScripts`, so Tampermonkey and Violentmonkey for Manifest V3 install but run no scripts (`Settings → Site scripts & styles` does). Keyboard shortcuts, side panels, number badges and new tab pages of extensions don't work. An extension that relies on `activeTab` asks once for each site, when it first works with a page there. An extension uses memory of its own while a website is open: with one page, uBlock Origin Lite took about 30 MB more and the full uBlock Origin about 63 MB, which the built-in blocker does not.
 
 ## Versioning & roadmap
 

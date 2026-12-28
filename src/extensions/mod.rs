@@ -72,6 +72,8 @@ pub struct Extension {
     pub options: Option<String>,
     pub icon: Option<String>,
     pub grants: Vec<String>,
+    /// See [`Details::rights`].
+    pub rights: Vec<String>,
     pub button: bool,
     pub per_site: bool,
     /// It has a button of its own in the toolbar.
@@ -84,9 +86,21 @@ pub struct Extension {
     pub mark: String,
     /// The version that the engine has, once it said so.
     pub loaded: Option<String>,
+    /// The engine was asked to take it, in this version or an older one, and has to be told when it goes.
+    pub in_engine: bool,
 }
 
 impl Extension {
+    /// Whether the engine may have it. The list of an older version only knows what it took.
+    pub fn is_in_engine(&self) -> bool {
+        self.in_engine || self.loaded.is_some()
+    }
+
+    /// Its folder, when it is ours to delete and not the one of a developer.
+    pub fn own_folder(&self) -> Option<&Path> {
+        (self.origin != Origin::Folder).then_some(&self.dir)
+    }
+
     /// Address of one of its pages.
     pub fn page_url(&self, page: &str) -> String {
         format!("{SCHEME}{}/{page}", self.id)
@@ -142,9 +156,19 @@ impl ExtensionStore {
         self.extensions.is_empty()
     }
 
-    /// Whether the engine has to start with extensions at all.
-    pub fn wants_engine(&self) -> bool {
+    /// There is no room for another one: the next start would leave it out.
+    pub fn is_full(&self) -> bool {
+        self.extensions.len() >= MAX_EXTENSIONS
+    }
+
+    /// Whether there is one that should run.
+    pub fn has_enabled(&self) -> bool {
         self.extensions.iter().any(|e| e.enabled)
+    }
+
+    /// Whether the engine has to start with extensions at all: also once more to forget the last ones.
+    pub fn wants_engine(&self) -> bool {
+        self.has_enabled() || !self.removed.is_empty()
     }
 
     pub fn get(&self, id: &str) -> Option<&Extension> {
@@ -155,12 +179,12 @@ impl ExtensionStore {
         self.extensions.iter_mut().find(|e| e.id == id)
     }
 
-    /// Put a new version in the list. A known extension keeps its place and whether it is on.
-    /// Returns the folder that nobody needs any more.
-    pub fn put(&mut self, new: install::Prepared) -> Option<PathBuf> {
+    /// Put a new version in the list. A known extension keeps its place and whether it is on. Returns
+    /// what was there before.
+    pub fn put(&mut self, new: install::Prepared) -> Option<Extension> {
         let install::Prepared { id, origin, dir, details, compat_file, mark } = new;
         self.removed.retain(|r| *r != id);
-        let Details { name, description, version, options, icon, grants, button, per_site, notes: _ } = details;
+        let Details { name, description, version, options, icon, grants, rights, button, per_site, notes: _ } = details;
         let mut new = Extension {
             id,
             name,
@@ -172,6 +196,7 @@ impl ExtensionStore {
             options,
             icon,
             grants,
+            rights,
             button,
             per_site,
             pinned: false,
@@ -179,12 +204,13 @@ impl ExtensionStore {
             compat_version: COMPAT_VERSION,
             mark,
             loaded: None,
+            in_engine: false,
         };
         match self.extensions.iter_mut().find(|e| e.id == new.id) {
             Some(old) => {
                 (new.enabled, new.pinned) = (old.enabled, old.pinned);
-                let before = std::mem::replace(old, new);
-                (before.origin != Origin::Folder && before.dir != old.dir).then_some(before.dir)
+                new.in_engine = old.is_in_engine();
+                Some(std::mem::replace(old, new))
             }
             None => {
                 self.extensions.push(new);
@@ -197,7 +223,9 @@ impl ExtensionStore {
     pub fn remove(&mut self, id: &str) -> Option<PathBuf> {
         let at = self.extensions.iter().position(|e| e.id == id)?;
         let gone = self.extensions.remove(at);
-        self.removed.push(gone.id);
+        if gone.is_in_engine() {
+            self.removed.push(gone.id);
+        }
         (gone.origin != Origin::Folder).then_some(gone.dir)
     }
 
@@ -206,6 +234,10 @@ impl ExtensionStore {
     pub fn renew_compat(&mut self) -> bool {
         let mut changed = false;
         for e in self.extensions.iter_mut().filter(|e| e.compat_version != COMPAT_VERSION) {
+            if e.rights.is_empty() {
+                // An older version kept only what it had shown.
+                e.rights = manifest::load(&e.dir).map(|manifest| manifest::rights(&manifest)).unwrap_or_default();
+            }
             if let Some(path) = e.compat_file.as_deref().and_then(zip::safe_path) {
                 if e.mark.is_empty() {
                     e.mark = new_mark();
@@ -405,7 +437,7 @@ pub fn new_mark() -> String {
 }
 
 /// Raise this with every change of `compat.js`: the installed extensions get the new one.
-pub const COMPAT_VERSION: u32 = 2;
+pub const COMPAT_VERSION: u32 = 3;
 
 /// The folders in `root` that no extension of the list uses: old versions, and what an installation
 /// left behind that did not come to its end.
@@ -472,7 +504,7 @@ mod tests {
         assert_eq!(store.plan(&[]), [], "what is off is not read");
 
         assert_eq!(store.remove(A), Some(PathBuf::from("one")));
-        assert!(store.is_out_of_date());
+        assert!(store.is_out_of_date() && store.wants_engine() && !store.has_enabled(), "the engine has to forget it");
         assert_eq!(store.plan(&[(A.into(), true), (C.into(), true)]), [EngineStep::Remove { id: A.into() }]);
         assert_eq!(store.plan(&[]), []);
     }
@@ -483,17 +515,20 @@ mod tests {
         store.put(new(B, "5", Origin::File, "b"));
         let a = store.get_mut(A).unwrap();
         (a.enabled, a.pinned) = (false, true);
-        assert_eq!(store.put(new(A, "2.0", Origin::ChromeStore, "two")), Some("one".into()));
+        assert_eq!(store.put(new(A, "2.0", Origin::ChromeStore, "two")).unwrap().dir, PathBuf::from("one"));
         let a = store.get(A).unwrap();
         assert!(a.pinned);
         assert_eq!((a.version.as_str(), a.enabled, a.loaded.as_ref()), ("2.0", false, None));
         assert_eq!(store.extensions[0].id, A);
         // The folder of a developer is never ours to delete.
         store.put(new(C, "1", Origin::Folder, "work"));
-        assert_eq!(store.put(new(C, "2", Origin::Folder, "work")), None);
+        assert_eq!(store.put(new(C, "2", Origin::Folder, "work")).unwrap().own_folder(), None);
         assert_eq!(store.remove(C), None);
-        store.put(new(C, "1", Origin::Folder, "work"));
-        assert!(!store.removed.contains(&C.to_string()), "it is back");
+        assert!(store.removed.is_empty(), "the engine never had it");
+        store.remove(A);
+        assert_eq!(store.removed, [A]);
+        store.put(new(A, "3.0", Origin::ChromeStore, "three"));
+        assert!(store.removed.is_empty(), "it is back");
     }
 
     #[test]

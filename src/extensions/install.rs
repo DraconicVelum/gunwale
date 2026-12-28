@@ -42,6 +42,8 @@ pub enum InstallError {
     Damaged,
     TooLarge,
     Disk(String),
+    /// The system gives no thread for it.
+    Busy,
 }
 
 impl InstallError {
@@ -53,6 +55,7 @@ impl InstallError {
             Self::Damaged => "damaged",
             Self::TooLarge => "tooLarge",
             Self::Disk(_) => "disk",
+            Self::Busy => "busy",
         }
     }
 }
@@ -125,13 +128,14 @@ pub fn remove_folder(dir: PathBuf) {
     }
 }
 
-/// Prepare `source` on a thread of its own. `root` is the folder of all extensions.
+/// Prepare `source` on a thread of its own. `root` is the folder of all extensions. After an error
+/// `done` never hears anything.
 pub fn spawn(
     source: Source,
     root: PathBuf,
     language: String,
     done: impl FnOnce(Result<Prepared, InstallError>) + Send + 'static,
-) {
+) -> Result<(), InstallError> {
     let spawned = std::thread::Builder::new().name("extension-install".into()).spawn(move || {
         let result = prepare(&source, &root, &language);
         if let Err(e) = &result {
@@ -139,9 +143,12 @@ pub fn spawn(
         }
         done(result);
     });
-    if let Err(e) = spawned {
-        tracing::error!("could not start a thread: {e}");
-    }
+    spawned.map(drop).map_err(no_thread)
+}
+
+fn no_thread(e: io::Error) -> InstallError {
+    tracing::error!("could not start a thread: {e}");
+    InstallError::Busy
 }
 
 fn prepare(source: &Source, root: &Path, language: &str) -> Result<Prepared, InstallError> {
@@ -227,7 +234,7 @@ fn write_files(archive: &Archive, dir: &Path) -> Result<(), InstallError> {
     let is_manifest = |p: &&PathBuf| p.file_name().is_some_and(|n| n == "manifest.json");
     let top = archive.paths().filter(is_manifest).min_by_key(|p| p.components().count());
     let top = top.and_then(|p| p.parent()).ok_or(InstallError::NotAnExtension)?;
-    for (path, data) in archive.files() {
+    for (at, path) in archive.paths().enumerate() {
         let Ok(path) = path.strip_prefix(top) else { continue };
         if path.starts_with(STORE_METADATA) {
             continue;
@@ -236,7 +243,7 @@ fn write_files(archive: &Archive, dir: &Path) -> Result<(), InstallError> {
         if let Some(parent) = target.parent() {
             owner_only::create_dir(parent)?;
         }
-        owner_only::create_file(&target)?.write_all(&data?)?;
+        owner_only::create_file(&target)?.write_all(&archive.read(at)?)?;
     }
     Ok(())
 }
@@ -269,9 +276,12 @@ fn finish(dir: &Path, key: Option<&[u8]>, mark: &str) -> Result<(String, Value, 
     Ok((id, manifest, compat_file))
 }
 
-/// Name of our script, and of the worker that starts it before the one of the extension.
-const COMPAT_FILE: &str = "browser-compat.js";
-const COMPAT_WORKER: &str = "browser-compat-worker.js";
+/// A name for a file of ours in the folder of an extension that has none of this name.
+fn free_name(folder: &Path, name: &str) -> String {
+    let numbered = |n: u32| if n == 1 { format!("{name}.js") } else { format!("{name}-{n}.js") };
+    // An archive has at most some thousands of files.
+    (1..).map(numbered).find(|name| !folder.join(name).exists()).unwrap_or_default()
+}
 
 /// Put our script (`compat.js`) before the background of the extension. Returns where it is.
 fn add_compat(dir: &Path, manifest: &mut Value, mark: &str) -> Result<Option<String>, InstallError> {
@@ -290,30 +300,34 @@ fn add_compat(dir: &Path, manifest: &mut Value, mark: &str) -> Result<Option<Str
         // In the folder of the worker, because its own imports are relative to it.
         let (folder, name) = worker.rsplit_once('/').map_or(("", worker.as_str()), |(f, n)| (f, n));
         let place = |file: &str| if folder.is_empty() { file.to_string() } else { format!("{folder}/{file}") };
-        let start = if background["type"] == "module" {
+        // `browser-compat.js`, and the worker that starts it before the one of the extension.
+        let folder = dir.join(folder);
+        let (script, start) = (free_name(&folder, "browser-compat"), free_name(&folder, "browser-compat-worker"));
+        let text = if background["type"] == "module" {
             let name = Value::from(format!("./{name}"));
-            format!("import \"./{COMPAT_FILE}\";\nimport {name};\n")
+            format!("import \"./{script}\";\nimport {name};\n")
         } else {
-            format!("importScripts(\"{COMPAT_FILE}\", {});\n", Value::from(name))
+            format!("importScripts(\"{script}\", {});\n", Value::from(name))
         };
-        write(&place(COMPAT_FILE), &super::background_script(mark))?;
-        write(&place(COMPAT_WORKER), &start)?;
-        background["service_worker"] = Value::from(place(COMPAT_WORKER));
-        return Ok(Some(place(COMPAT_FILE)));
+        write(&place(&script), &super::background_script(mark))?;
+        write(&place(&start), &text)?;
+        background["service_worker"] = Value::from(place(&start));
+        return Ok(Some(place(&script)));
     }
+    let script = free_name(dir, "browser-compat");
     if let Some(scripts) = background.get_mut("scripts").and_then(Value::as_array_mut) {
-        scripts.insert(0, Value::from(COMPAT_FILE));
+        scripts.insert(0, Value::from(script.as_str()));
     } else if let Some(page) = own_file(&background["page"]) {
         let text = String::from_utf8_lossy(&fs::read(dir.join(&page))?).into_owned();
         // Letters outside of ASCII keep their place in this one.
         let at = text.to_ascii_lowercase().find("<script").unwrap_or(text.len());
         let (before, after) = text.split_at(at);
-        write(&page, &format!("{before}<script src=\"/{COMPAT_FILE}\"></script>{after}"))?;
+        write(&page, &format!("{before}<script src=\"/{script}\"></script>{after}"))?;
     } else {
         return Ok(None);
     }
-    write(COMPAT_FILE, &super::background_script(mark))?;
-    Ok(Some(COMPAT_FILE.to_string()))
+    write(&script, &super::background_script(mark))?;
+    Ok(Some(script))
 }
 
 fn key_in(manifest: &Value) -> Option<Vec<u8>> {
@@ -487,14 +501,15 @@ pub fn read_versions(xml: &str) -> Vec<StoreVersion> {
 }
 
 /// Look for newer versions of `known` (id, origin, version) and prepare each of them. `found` is
-/// called for every one, and `done` at the end with whether all stores answered.
+/// called for every one, and `done` at the end with whether all stores answered. After an error neither
+/// is.
 pub fn spawn_updates(
     known: Vec<(String, Origin, String)>,
     root: PathBuf,
     language: String,
     found: impl Fn(Prepared) + Send + 'static,
     done: impl FnOnce(bool) + Send + 'static,
-) {
+) -> Result<(), InstallError> {
     let spawned = std::thread::Builder::new().name("extension-updates".into()).spawn(move || {
         let agent = agent();
         let mut answered = true;
@@ -533,9 +548,7 @@ pub fn spawn_updates(
         }
         done(answered);
     });
-    if let Err(e) = spawned {
-        tracing::error!("could not start a thread: {e}");
-    }
+    spawned.map(drop).map_err(no_thread)
 }
 
 #[cfg(test)]
@@ -608,6 +621,22 @@ mod tests {
             "<p>é</p><script src=\"/browser-compat.js\"></script><SCRIPT src=a.js></SCRIPT>"
         );
         assert!(page.dir.join("browser-compat.js").exists());
+        // An extension can have files of these names itself.
+        let own = [("browser-compat.js", &b"1"[..]), ("browser-compat-2.js", b"2")];
+        let same = install(3, r#"{"service_worker":"browser-compat.js"}"#, &own);
+        assert_eq!(same.compat_file.as_deref(), Some("browser-compat-3.js"));
+        assert_eq!(
+            read(&same, "browser-compat.js") + &read(&same, "browser-compat-2.js"),
+            "12",
+            "they stay as they are"
+        );
+        let started = read(&same, "browser-compat-worker.js");
+        assert_eq!(started, "importScripts(\"browser-compat-3.js\", \"browser-compat.js\");\n");
+        let same = install(2, r#"{"scripts":["browser-compat.js"]}"#, &own[..1]);
+        assert_eq!(
+            manifest::load(&same.dir).unwrap()["background"]["scripts"],
+            serde_json::json!(["browser-compat-2.js", "browser-compat.js"])
+        );
         assert_eq!(install(3, "{}", &[]).compat_file, None);
         for made in [&classic, &module, &scripts, &page, &plain] {
             assert!(!read(made, "manifest.json").contains("null"), "the engine refuses that");
