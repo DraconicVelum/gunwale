@@ -11,8 +11,8 @@
 //! * **Private windows**: `with_incognito(true)` uses a non-persistent
 //!   `WKWebsiteDataStore`, which all views of the window share ([`share_engine`]).
 //! * **Page menu**: WebKit's own, plus "Copy image address", which only its GTK port has.
-//! * Popups open as tabs and downloads use wry's portable handlers; mute and
-//!   audio state need private WebKit API and are not available.
+//! * **Windows of sites**: one with a size is a window of the system (`macos_popups.rs`), the others open as tabs.
+//! * Downloads use wry's portable handlers; mute and audio state need private WebKit API and are not available.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -1027,6 +1027,19 @@ impl MacFilterState {
         self.tabs.retain(|t| t.view.load().is_some() && t.manager.load().is_some());
     }
 
+    /// From now on the lists follow `filter_active` in this view, which is about to show `url`.
+    fn watch(&mut self, view: &WebView, filter_active: Rc<dyn Fn(&str) -> bool>, url: &str) {
+        self.prune();
+        let entry = MacTabEntry {
+            view: Weak::new(&view.webview()),
+            manager: Weak::from_retained(&view.manager()),
+            filter_active,
+            attached: Cell::new(false),
+        };
+        self.apply(&entry, url);
+        self.tabs.push(entry);
+    }
+
     fn current_url(view: &WKWebView) -> String {
         // SAFETY: called on the main thread on a live WKWebView.
         unsafe { view.URL() }.and_then(|u| u.absoluteString()).map(|s| s.to_string()).unwrap_or_default()
@@ -1080,6 +1093,24 @@ impl MacFilterState {
 }
 
 type SharedState = Rc<RefCell<MacFilterState>>;
+
+thread_local! {
+    /// The blocker of each window, for the windows that its sites open.
+    static FILTERS: RefCell<Vec<std::rc::Weak<RefCell<MacFilterState>>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A window that a site opened has the blocker of the tab that it came from.
+pub(super) fn block_as_in(opener: &WKWebView, view: &WebView, url: &str) {
+    let filters: Vec<_> = FILTERS.with_borrow(|all| all.iter().filter_map(std::rc::Weak::upgrade).collect());
+    let is_opener = |entry: &&MacTabEntry| entry.view.load().is_some_and(|view| std::ptr::eq(&*view, opener));
+    for filter in filters {
+        let mut state = filter.borrow_mut();
+        let its = state.tabs.iter().find(is_opener).map(|entry| Rc::clone(&entry.filter_active));
+        if let Some(filter_active) = its {
+            return state.watch(view, filter_active, url);
+        }
+    }
+}
 
 /// One load, from the lookup in WebKit's store to the compiled lists.
 struct RuleLoad {
@@ -1264,7 +1295,13 @@ pub struct Engine {
 impl Engine {
     pub fn new(chrome: &WebView, _paths: &Paths, _downloads: DownloadHooks, rules: NativeFilterFn) -> Self {
         super::macos_loads::extend_delegate(chrome);
-        Self { filter: Rc::default(), rules }
+        super::macos_popups::extend_delegate(chrome);
+        let filter = SharedState::default();
+        FILTERS.with_borrow_mut(|all| {
+            all.retain(|filter| filter.strong_count() > 0);
+            all.push(Rc::downgrade(&filter));
+        });
+        Self { filter, rules }
     }
 
     /// Load the list for the current settings, unless it is the one in use.
@@ -1300,22 +1337,8 @@ impl Engine {
         // SAFETY: called on the main thread on a live WKWebView, whose preferences these are.
         unsafe { wk_ref.configuration().preferences().setJavaScriptCanOpenWindowsAutomatically(false) };
         super::macos_loads::watch(wk_ref, &hooks);
-        let manager = view.manager();
         let initial_url = MacFilterState::current_url(wk_ref);
-        let entry = MacTabEntry {
-            view: Weak::new(wk_ref),
-            manager: Weak::from_retained(&manager),
-            filter_active: Rc::clone(&hooks.filter_active),
-            attached: Cell::new(false),
-        };
-        {
-            let mut state = self.filter.borrow_mut();
-            state.prune();
-            state.tabs.push(entry);
-            if let Some(entry) = state.tabs.last() {
-                state.apply(entry, &initial_url);
-            }
-        }
+        self.filter.borrow_mut().watch(view, Rc::clone(&hooks.filter_active), &initial_url);
         if (hooks.filter_active)("") || (hooks.filter_active)(&initial_url) {
             self.ensure_filter_loaded();
         }

@@ -199,6 +199,13 @@ const SAVED_PAGE: &str = "<!doctype html><title>app</title><link rel=stylesheet 
 <img src=/p.svg style='width:60px;height:60px' alt='The boat'><a href=/tides>Tides</a>
 <input id=typed><script>document.getElementById('typed').value = 'SECRET'</script>";
 
+/// Says whether it can speak for the tab that opened it.
+const SIGN_IN_PAGE: &str = "<title>Sign in</title><script>
+  var ear = window.webkit && webkit.messageHandlers && webkit.messageHandlers.ipc;
+  opener.postMessage(ear || window.ofTheTab ? 'as the tab' : 'signed in', '*');
+  onmessage = function () { window.close() };
+</script>";
+
 /// The address of a page on a server of this computer. A page without one can't change it.
 fn app_page() -> String {
     use std::io::{Read, Write};
@@ -210,6 +217,8 @@ fn app_page() -> String {
         let asked = String::from_utf8_lossy(&asked[..read]);
         let (kind, page) = match asked.split(' ').nth(1) {
             Some("/s.css") => ("text/css", "h1 { color: rgb(1, 2, 3) }"),
+            Some("/opener") => ("text/html", "<script>onmessage = function (e) { document.title = e.data + ' ' + new URL(e.origin).hostname }</script>"),
+            Some("/sign-in") => ("text/html", SIGN_IN_PAGE),
             Some("/p.svg") => ("image/svg+xml", "<svg xmlns='http://www.w3.org/2000/svg' width='60' height='60'><circle r='9'/></svg>"),
             _ => ("text/html", SAVED_PAGE),
         };
@@ -350,6 +359,8 @@ fn main() {
                     }
                     #[cfg(not(windows))]
                     keyboard(&window, &mut check);
+                    #[cfg(target_os = "macos")]
+                    popup(&engine, &host, &window, options, &mut check);
                     #[cfg(target_os = "macos")]
                     private_session(&host, &window, options, &mut check);
                     #[cfg(not(target_os = "macos"))]
@@ -1305,7 +1316,6 @@ fn seen_at(window: &Window, view: &WebView, x: f64) -> &'static str {
 }
 
 /// What a site does to open a window, for example to sign in.
-#[cfg(not(target_os = "macos"))]
 const OPEN_WINDOW: &str = "open('about:blank', 'popup', 'width=300,height=200')";
 
 /// It must not stay on the screen after the window of its page.
@@ -1343,6 +1353,54 @@ fn ask(page: &WebView, script: &str) -> String {
         answer.is_some()
     });
     answer.unwrap_or_default()
+}
+
+/// A window to sign in talks with the page that opened it, says which site it is and closes when its page
+/// does. Until 1.0-b8 it was a tab here, and the site waited for an answer that never came (#9).
+#[cfg(target_os = "macos")]
+fn popup(
+    engine: &Engine,
+    host: &WebViewHost,
+    window: &Window,
+    options: EngineOptions,
+    check: &mut dyn FnMut(&str, &str, &str) -> i32,
+) {
+    use objc2_app_kit::NSApplication;
+
+    let main = objc2::MainThreadMarker::new().expect("the test runs on it");
+    let titles = || {
+        let windows = NSApplication::sharedApplication(main).windows();
+        let shown = windows.iter().filter(|w| w.isVisible()).map(|w| w.title().to_string());
+        shown.filter(|title| title.contains("localhost") || title == "about:blank").collect::<Vec<_>>().join(", ")
+    };
+    let site = app_page().replace("/one", "");
+    let signs_in = site.replace("127.0.0.1", "localhost");
+    let (tell, told) = std::sync::mpsc::channel();
+    let builder = WebViewBuilder::new()
+        .with_url(format!("{site}/opener"))
+        .with_ipc_handler(|_| {})
+        .with_initialization_script_for_main_only("window.ofTheTab = true", true)
+        .with_on_page_load_handler(move |_, _| {
+            let _ = tell.send(());
+        })
+        .with_new_window_req_handler(|url, features| platform::open_popup(&url, &features, |builder| builder));
+    let page = host.build(window, platform::configure_builder(builder, options)).expect("the page of a tab");
+    engine.attach_tab(&page, failure_hooks(Told::default(), |_| {}));
+    wait_for(Duration::from_secs(10), || told.try_iter().count() > 1);
+    let open = format!("window.signIn = open('{signs_in}/sign-in', 'popup', 'width=300,height=200')");
+    page.evaluate_script(&open).expect("the page runs scripts");
+    wait_for(Duration::from_secs(10), || titles().contains("Sign in"));
+    check("a site opens a window of its own, with its name", &titles(), &format!("{signs_in} \u{2014} Sign in"));
+    check("which talks with the page of the tab, and not as it", &ask(&page, "document.title"), "\"signed in localhost\"");
+    page.evaluate_script("signIn.postMessage('', '*')").expect("the page runs scripts");
+    wait_for(Duration::from_secs(5), || titles().is_empty());
+    check("and closes when its page does", &format!("{}{}", titles(), ask(&page, "signIn.closed")), "true");
+    page.evaluate_script(OPEN_WINDOW).expect("the page runs scripts");
+    wait_for(Duration::from_secs(5), || !titles().is_empty());
+    check("an empty one says so", &titles(), "about:blank");
+    let closed = platform::close_popups(&page);
+    wait_for(Duration::from_secs(5), || titles().is_empty());
+    check("and it closes with the window of its page", &format!("{closed}{}", titles()), "1");
 }
 
 /// The tabs of a private window are one session, that no other window has. Each had one of its own until

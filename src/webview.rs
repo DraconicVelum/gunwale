@@ -33,7 +33,8 @@ use tao::event_loop::{EventLoopProxy, EventLoopWindowTarget};
 use tao::window::{CursorIcon, Icon, Theme, Window, WindowBuilder, WindowId};
 use wry::dpi::{PhysicalPosition, PhysicalSize};
 use wry::{
-    NewWindowResponse, PageLoadEvent, PermissionKind, PermissionResponse, Rect, WebContext, WebView, WebViewBuilder,
+    NewWindowFeatures, NewWindowResponse, PageLoadEvent, PermissionKind, PermissionResponse, Rect, WebContext, WebView,
+    WebViewBuilder,
 };
 
 use crate::loads::LoadSeq;
@@ -475,11 +476,55 @@ fn new_tab_handler(
     proxy: EventLoopProxy<UserEvent>,
     window: tao::window::WindowId,
     opener: Owner,
-) -> impl Fn(String, wry::NewWindowFeatures) -> NewWindowResponse + 'static {
+) -> impl Fn(String, NewWindowFeatures) -> NewWindowResponse + 'static {
     move |url, _| {
         let click = platform::link_click_now();
         let _ = proxy.send_event(UserEvent::NewWindowRequested { window, opener: opener.get(), url, click });
         NewWindowResponse::Deny
+    }
+}
+
+/// Answers a site that asks for a window, in a tab or in a window that it got before.
+#[derive(Clone)]
+struct Opener {
+    signal: Rc<dyn Fn(TabSignal)>,
+    gestures: Rc<Gestures>,
+    new_tab: Rc<dyn Fn(String, NewWindowFeatures) -> NewWindowResponse>,
+    refuse_permissions: Arc<AtomicBool>,
+    downloads: DownloadHooks,
+}
+
+impl Opener {
+    fn answer(&self, url: String, features: NewWindowFeatures) -> NewWindowResponse {
+        // One of an extension comes from its part behind the page, which nobody clicks on. The window
+        // finds out whether it is one.
+        let refused = id_of_address(&url).is_none()
+            && match platform::gesture_for(&url) {
+                Gesture::Seen => false,
+                Gesture::InPage => self.gestures.are_ours(),
+                Gesture::None => true,
+            };
+        if refused {
+            (self.signal)(TabSignal::WindowRefused(url));
+            return NewWindowResponse::Deny;
+        }
+        // A sized window.open() (sign-in popups) keeps a real popup with window.opener; everything else
+        // is a tab. The popup says which site it shows, and no page can change that.
+        if features.size.is_some() && navigation::may_open_window(&url) {
+            (self.signal)(TabSignal::PopupOpened);
+            return platform::open_popup(&url, &features, |builder| self.rules(builder));
+        }
+        (self.new_tab)(url, features)
+    }
+
+    /// What a window of a site has from the tab that it came from, where the engine doesn't make it.
+    fn rules<'a>(&self, builder: WebViewBuilder<'a>) -> WebViewBuilder<'a> {
+        let opener = self.clone();
+        let builder = builder
+            .with_new_window_req_handler(move |url, features| opener.answer(url, features))
+            .with_navigation_handler(|url| !protocol::is_internal(&url))
+            .with_permission_handler(permission_answer(Arc::clone(&self.refuse_permissions)));
+        with_portable_downloads(builder, &self.downloads, Rc::new(|_| {}))
     }
 }
 
@@ -996,36 +1041,14 @@ impl Views {
                     }
                 }
                 if !platform::NATIVE_POPUPS {
-                    let signal = Rc::clone(&hooks.signal);
-                    let new_tab = new_tab_handler(self.proxy.clone(), window_id, Rc::clone(&owner));
-                    let gestures = Rc::clone(&gestures);
-                    builder = builder.with_new_window_req_handler(move |url, features| {
-                        if id_of_address(&url).is_some() {
-                            // Of an extension at work behind the page, which nobody clicks on. The window
-                            // finds out whether it is one.
-                            return new_tab(url, features);
-                        }
-                        let refused = match platform::gesture_for(&url) {
-                            Gesture::Seen => false,
-                            Gesture::InPage => gestures.are_ours(),
-                            Gesture::None => true,
-                        };
-                        if refused {
-                            signal(TabSignal::WindowRefused(url));
-                            return NewWindowResponse::Deny;
-                        }
-                        // A sized window.open() (sign-in popups) keeps a real
-                        // popup with window.opener; everything else is a tab. WebView2 writes the
-                        // address of the page above it, which no page can change.
-                        if features.size.is_some()
-                            && cfg!(target_os = "windows")
-                            && navigation::may_open_window(&url)
-                        {
-                            signal(TabSignal::PopupOpened);
-                            return NewWindowResponse::Allow;
-                        }
-                        new_tab(url, features)
-                    });
+                    let opener = Opener {
+                        signal: Rc::clone(&hooks.signal),
+                        gestures: Rc::clone(&gestures),
+                        new_tab: Rc::new(new_tab_handler(self.proxy.clone(), window_id, Rc::clone(&owner))),
+                        refuse_permissions: Arc::clone(&self.refuse_permissions),
+                        downloads: self.downloads.clone(),
+                    };
+                    builder = builder.with_new_window_req_handler(move |url, features| opener.answer(url, features));
                 }
                 if !platform::NATIVE_PERMISSIONS {
                     builder = builder.with_permission_handler(permission_answer(self.refuse_permissions.clone()));

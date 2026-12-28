@@ -211,11 +211,15 @@ mod macos_loads;
 #[cfg(target_os = "macos")]
 mod macos_menu;
 #[cfg(target_os = "macos")]
+mod macos_popups;
+#[cfg(target_os = "macos")]
 pub use macos::*;
 #[cfg(target_os = "macos")]
 pub use macos_loads::{AddressWatch, ending_download, name_download, watch_address};
 #[cfg(target_os = "macos")]
 pub use macos_menu::{on_menu, set_menu_bar};
+#[cfg(target_os = "macos")]
+pub use macos_popups::{close_popups, open_popup};
 
 #[cfg(not(any(target_os = "linux", target_os = "windows", target_os = "macos")))]
 compile_error!("This browser currently supports Windows, Linux and macOS only.");
@@ -363,8 +367,18 @@ impl Handling {
     }
 }
 
-/// GTK closes the windows of sites with the window they came from; on macOS sites get tabs instead.
-#[cfg(not(target_os = "windows"))]
+/// WebView2 makes the window itself, with the address of its page on top. On Linux `linux.rs` does it.
+#[cfg(not(target_os = "macos"))]
+pub fn open_popup(
+    _url: &str,
+    _features: &wry::NewWindowFeatures,
+    _rules: impl FnOnce(wry::WebViewBuilder<'static>) -> wry::WebViewBuilder<'static>,
+) -> wry::NewWindowResponse {
+    wry::NewWindowResponse::Allow
+}
+
+/// GTK closes the windows of sites with the window they came from.
+#[cfg(target_os = "linux")]
 pub fn close_popups(_view: &wry::WebView) -> usize {
     0
 }
