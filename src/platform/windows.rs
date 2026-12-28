@@ -137,6 +137,8 @@ pub const COMMAND_KEY: &str = "Ctrl";
 pub const DRAWS_WHEN_MINIMIZED: bool = true;
 /// Child views can be re-ordered (the overlay is raised when shown).
 pub const CAN_RAISE: bool = true;
+/// Whether [`set_background`] can stop a page.
+pub const STOPS_PAGES: bool = true;
 /// Whether a view shows an empty area until its page, hidden and maybe suspended, draws again.
 pub const SHOWS_BEFORE_DRAWING: bool = true;
 /// Whether [`page_files`] gives everything the page has, whatever it is asked for.

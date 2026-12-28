@@ -54,7 +54,7 @@ Gunwale is an open-source desktop browser written in Rust (`tao` + `wry`, editio
 
 | Goal | Approach |
 |------|----------|
-| **Low memory** | One shared engine profile across normal tabs; hidden non-audio tabs drop to low priority and suspend immediately; inactive tabs are destroyed by Memory Saver, sooner when the computer is short of memory; 20 s after the last use the browser gives back to Windows the RAM that it doesn't need at that moment; an optional limit of awake tabs. |
+| **Low memory** | One shared engine profile across normal tabs; hidden tabs that play nothing drop to low priority and stop (Windows); inactive tabs are destroyed by Memory Saver, sooner when the computer is short of memory; 20 s after the last use the browser gives back to Windows the RAM that it doesn't need at that moment; an optional limit of awake tabs. |
 | **Near-zero idle CPU & GPU** | Event-driven Rust loop (`ControlFlow::Wait`), zero idle polling timers, compositor-only transitions (`transform`/`opacity`), zero `backdrop-filter` blur (`0.04%` Rust CPU, `0%` GPU idle). |
 | **Privacy without bloat** | Ad & Tracker Blocker, Resist Fingerprinting, granular API blocks, HTTPS-Only mode, tracking-parameter stripping, and ephemeral Private Browsing — injecting 0 bytes of JS for disabled protections. |
 | **No runtime baggage** | Plain HTML/CSS/JS embedded at compile time; lazy-loaded SQLite, vault, adblock, and updater modules. |

@@ -79,6 +79,8 @@ pub const DRAWS_WHEN_MINIMIZED: bool = false;
 /// drawn in the order they were added, so a view can't be raised. The
 /// overlay is recreated instead when a tab view was added after it.
 pub const CAN_RAISE: bool = false;
+/// Whether [`set_background`] can stop a page.
+pub const STOPS_PAGES: bool = false;
 /// Whether a view shows an empty area until its page, hidden and maybe suspended, draws again.
 pub const SHOWS_BEFORE_DRAWING: bool = false;
 /// Whether [`page_files`] gives everything the page has, whatever it is asked for.

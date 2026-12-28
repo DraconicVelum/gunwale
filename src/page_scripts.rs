@@ -207,12 +207,35 @@ pub fn parse_find(json: &str) -> Option<FindResult> {
 ///
 /// [`IpcMessage::PageTyped`]: crate::ipc::IpcMessage::PageTyped
 pub fn sleep_probe(typed: bool) -> String {
-    format!("({SLEEP_PROBE_BODY})({typed})")
+    format!("(function(){{{HEARD}return ({SLEEP_PROBE_BODY})({typed})}})()")
+}
+
+/// Whether a video or a call goes on in an element, also when nothing is heard at the moment.
+const HEARD: &str = "function heard(e){return !e.paused&&!e.ended&&\
+(!!(e.srcObject&&e.srcObject.active)||(!e.muted&&e.volume>0&&e.readyState>2));}";
+
+/// Asks a page that went out of sight whether it plays something: stopping it would pause that, and the
+/// engine doesn't go on with it by itself when the person is back. What plays without sound, as many sites
+/// do for decoration, may stop meanwhile, and then the page itself goes on with it.
+pub fn plays_probe() -> String {
+    format!(
+        "(function(){{{HEARD}var d=document;\
+function all(){{return [].filter.call(d.querySelectorAll('video,audio'),function(e){{return !e.paused&&!e.ended;}});}}\
+try{{if(d.pictureInPictureElement||all().some(heard))return true;\
+if(all().length)d.addEventListener('freeze',function(){{var was=all();d.addEventListener('resume',function(){{\
+was.forEach(function(e){{Promise.resolve(e.play()).catch(function(){{}});}});}},{{once:true}});}},{{once:true}});}}catch(_){{}}\
+return false;}})()"
+    )
+}
+
+/// Read the answer of [`plays_probe`].
+pub fn plays(json: &str) -> bool {
+    json.trim() == "true"
 }
 
 const SLEEP_PROBE_BODY: &str = r#"function(typed){var d=document,p=false,u=false;
 try{p=!!d.pictureInPictureElement;var m=d.querySelectorAll('video,audio');
-for(var i=0;i<m.length&&!p;i++){var e=m[i];if(!e.paused&&!e.ended)p=!!(e.srcObject&&e.srcObject.active)||(!e.muted&&e.volume>0&&e.readyState>2);}}catch(_){}
+for(var i=0;i<m.length&&!p;i++)p=heard(m[i]);}catch(_){}
 function own(a){while(a&&a.shadowRoot&&a.shadowRoot.activeElement)a=a.shadowRoot.activeElement;
 if(a&&a.tagName==='IFRAME'){var f=null;try{f=a.contentDocument;}catch(_){}return f?own(f.activeElement):null;}return a;}
 function written(e,used){if(!e||e.nodeType!==1)return false;
@@ -467,6 +490,8 @@ mod tests {
         assert_eq!((p.scroll, p.playing_media, p.unsaved), ((0.0, 1840.5), true, false));
         assert!(parse_sleep_probe("[0,0,false,true]").unwrap().unsaved);
         assert_eq!(parse_sleep_probe("[1,2]"), None);
+        assert!(plays("true") && plays(" true\n"));
+        assert!(!plays("false") && !plays("null") && !plays(""), "a page without an answer has nothing to play");
         assert_eq!(parse_string(r#""https://a.com/i.png""#).as_deref(), Some("https://a.com/i.png"));
     }
 

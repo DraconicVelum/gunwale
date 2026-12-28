@@ -6,7 +6,7 @@
 //! which keeps the state machine fully unit-testable.
 
 use std::collections::VecDeque;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -233,9 +233,22 @@ pub struct Tab {
     pub load_pending: bool,
 }
 
+/// From the end of the sound of a page until it may be stopped or put to sleep: the next video of a list
+/// comes meanwhile, or somebody in a call speaks again.
+pub const SOUND_MAY_COME_BACK: Duration = Duration::from_secs(60);
+
 impl Tab {
     pub fn is_awake(&self) -> bool {
         self.state != TabState::Sleeping
+    }
+
+    /// The engine says whether the page makes sound. It says no after 2 s of silence, also in the middle
+    /// of a film.
+    pub fn set_playing_audio(&mut self, playing: bool, now: Instant) {
+        if self.playing_audio && !playing {
+            self.stays_awake_until = self.stays_awake_until.max(Some(now + SOUND_MAY_COME_BACK));
+        }
+        self.playing_audio = playing;
     }
 
     /// Record a navigation from `from` to `to` in the unified stack, clearing

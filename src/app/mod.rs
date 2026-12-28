@@ -83,7 +83,8 @@ use crate::storage::{
     Query, StorageEvent, StorageHandle, Tag, unix_now,
 };
 use crate::tabs::{
-    self, Activation, DraftField, Placement, SplitOrientation, TabGroupColor, TabGroupId, TabId, TabManager, TabState,
+    self, Activation, DraftField, Placement, SOUND_MAY_COME_BACK, SplitOrientation, TabGroupColor, TabGroupId, TabId,
+    TabManager, TabState,
 };
 use crate::uninstaller::UninstallError;
 use crate::update_install;
@@ -93,7 +94,7 @@ use crate::userscripts::UserScriptStore;
 use crate::vault::{PasswordEntry, Vault};
 use crate::video_ads;
 use crate::webapps::WebApp;
-use crate::webview::{Layout, Owner, PanelNews, SidebarSide, TabPrivacyOptions, ViewError, ViewId, ViewKind, Views};
+use crate::webview::{Layout, Owner, PanelNews, Rest, SidebarSide, TabPrivacyOptions, ViewError, ViewId, ViewKind, Views};
 use crate::zoom;
 
 use extensions::ExtensionPanels;
@@ -146,6 +147,8 @@ const WARM_TABS: usize = 2;
 pub enum ScriptKind {
     Favicon,
     SleepProbe,
+    /// Whether a page out of sight plays something.
+    Plays,
     /// How far down the page is, for a click on its tab.
     ScrollTop,
     Find,
@@ -171,6 +174,8 @@ struct Leaving {
     until: Option<Instant>,
     /// Under the active one and still drawn, newest last, with the time to hide them.
     warm: Vec<(TabId, Instant)>,
+    /// Out of sight, and silent only for a short while.
+    silent: Vec<(TabId, Instant)>,
 }
 
 impl Leaving {
@@ -221,11 +226,20 @@ impl Leaving {
         std::mem::take(&mut self.warm).into_iter().map(|(t, _)| t)
     }
 
-    /// Tabs whose time under the active one is over, and when to look again.
+    /// `id` is put away once more then.
+    fn wait_for_sound(&mut self, id: TabId, until: Instant) {
+        self.silent.retain(|&(t, _)| t != id);
+        self.silent.push((id, until));
+    }
+
+    /// Tabs whose time under the active one, or to make sound again, is over, and when to look again.
     fn cooled(&mut self, now: Instant) -> (Vec<TabId>, Option<Instant>) {
-        let cold = self.warm.iter().filter(|&&(_, at)| now >= at).map(|&(t, _)| t).collect();
+        let all = || self.warm.iter().chain(&self.silent);
+        let cold = all().filter(|&&(_, at)| now >= at).map(|&(t, _)| t).collect();
+        let next = all().map(|&(_, at)| at).filter(|&at| now < at).min();
         self.warm.retain(|&(_, at)| now < at);
-        (cold, self.warm.first().map(|&(_, at)| at))
+        self.silent.retain(|&(_, at)| now < at);
+        (cold, next)
     }
 }
 
@@ -1985,16 +1999,32 @@ impl Browser {
 
     /// Take the view of a tab off the screen, for good when the tab was closed.
     fn put_away(&mut self, id: TabId) {
-        let Some(tab) = self.tabs.get(id) else {
+        if self.tabs.get(id).is_none() {
             self.views.close_tab_view(id);
             return;
-        };
+        }
         if self.tabs.active_id() == Some(id) || self.tabs.is_in_split(id) {
             return;
         }
-        // Suspend finished, non-audio web tabs when hidden; keep loading tabs running until done.
-        let can_suspend = !tab.playing_audio && !tab.loading && !is_new_tab(&tab.url);
-        self.views.set_tab_visible(id, false, can_suspend);
+        self.views.set_tab_visible(id, false);
+        self.rest(id);
+    }
+
+    /// Stop the page of a tab that nobody sees, unless it plays something or still loads.
+    fn rest(&mut self, id: TabId) {
+        let Some(tab) = self.tabs.get(id).filter(|_| platform::STOPS_PAGES) else { return };
+        let now = Instant::now();
+        if tab.loading || is_new_tab(&tab.url) {
+            self.views.rest_tab(id, Rest::Light);
+        } else if tab.playing_audio {
+            self.views.rest_tab(id, Rest::Not);
+        } else if let Some(until) = tab.stays_awake_until.filter(|&until| now < until) {
+            self.leaving.wait_for_sound(id, until.min(now + SOUND_MAY_COME_BACK));
+        } else if self.views.kind(id) == Some(ViewKind::Internal)
+            || !self.views.eval_tab_with_result(id, &page_scripts::plays_probe(), ScriptKind::Plays)
+        {
+            self.views.rest_tab(id, Rest::Stopped);
+        }
     }
 
     /// The active tab is on screen: the ones it replaced can go.
@@ -2022,7 +2052,7 @@ impl Browser {
             for tid in [sv.primary, sv.secondary] {
                 if self.full_screen.page().is_some_and(|page| page != tid) {
                     // The other one has the whole window for now.
-                    self.views.set_tab_visible(tid, false, false);
+                    self.views.set_tab_visible(tid, false);
                     continue;
                 }
                 let Some(url) = self.tabs.get(tid).map(|t| t.url.clone()) else { continue };
@@ -2032,7 +2062,7 @@ impl Browser {
                     tab.state = if active == Some(tid) { TabState::Active } else { TabState::Background };
                 }
                 if self.views.has_view(tid) {
-                    self.views.set_tab_visible(tid, true, false);
+                    self.views.set_tab_visible(tid, true);
                 } else {
                     self.create_view(tid, &url, true);
                 }
@@ -3121,9 +3151,9 @@ impl Browser {
         }
         if !finished {
             if let Some(t) = self.tabs.get_mut(tab) {
-                t.playing_audio = false;
                 t.typed = false;
                 t.stays_awake_until = None;
+                t.set_playing_audio(false, Instant::now());
             }
             if self.config.tabs.link_preview {
                 let ours = self.views.kind(tab) == Some(ViewKind::Internal);
@@ -3185,12 +3215,8 @@ impl Browser {
                     t.scroll = None;
                 }
             }
-            if self.tabs.active_id() != Some(tab)
-                && !self.tabs.is_in_split(tab)
-                && !self.leaving.is_warm(tab)
-                && self.tabs.get(tab).is_some_and(|t| !t.playing_audio && !is_new_tab(&t.url))
-            {
-                self.views.set_tab_visible(tab, false, true);
+            if !self.leaving.is_warm(tab) && self.tabs.get(tab).is_some_and(|t| !is_new_tab(&t.url)) {
+                self.put_away(tab);
             }
         }
         self.mark_changed();
@@ -3228,11 +3254,10 @@ impl Browser {
         match signal {
             TabSignal::PlayingAudio(playing) => {
                 if let Some(t) = self.tabs.get_mut(id) {
-                    t.playing_audio = playing;
+                    t.set_playing_audio(playing, Instant::now());
                 }
                 self.chrome_dirty = true;
-                if !playing && self.views.is_put_away(id) {
-                    // Its sound was the only reason to let it work on.
+                if self.views.is_put_away(id) {
                     self.put_away(id);
                 }
             }
@@ -3499,6 +3524,14 @@ impl Browser {
             ScriptKind::SleepProbe => {
                 let probe = page_scripts::parse_sleep_probe(result);
                 self.finish_sleep(tab, probe);
+            }
+            ScriptKind::Plays => {
+                // It may be back, or do something else by now: then this is asked again when that is over.
+                let quiet = self.tabs.get(tab).is_some_and(|t| !t.playing_audio && !t.loading);
+                if quiet && self.views.is_put_away(tab) {
+                    let plays = page_scripts::plays(result);
+                    self.views.rest_tab(tab, if plays { Rest::Not } else { Rest::Stopped });
+                }
             }
             ScriptKind::ScrollTop => {
                 if let Some(y) = page_scripts::parse_scroll_top(result)
@@ -6538,6 +6571,13 @@ mod tests {
         assert_eq!(l.cooled(now + Duration::from_secs(2) + WARM_FOR).0, [3]);
         assert_eq!(l.cooled(now + Duration::from_secs(3) + WARM_FOR), (vec![1], None));
         assert_eq!(l.cooled(now + Duration::from_secs(60)), (vec![], None));
+
+        // One that was heard a moment ago is looked at later, whichever comes first.
+        l.wait_for_sound(6, now + Duration::from_secs(60));
+        l.wait_for_sound(6, now + Duration::from_secs(80));
+        l.keep_warm(7, now);
+        assert_eq!(l.cooled(now + WARM_FOR), (vec![7], Some(now + Duration::from_secs(80))));
+        assert_eq!(l.cooled(now + Duration::from_secs(80)), (vec![6], None));
 
         // Where none may stay under the active one, all of them go at once.
         l.keep_warm(4, now);

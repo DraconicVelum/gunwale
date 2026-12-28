@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use gunwale::config::Paths;
 use gunwale::loads::LoadSeq;
-use gunwale::page_scripts::{font_sizes, hide_boxes, image_address_at, style};
+use gunwale::page_scripts::{self, font_sizes, hide_boxes, image_address_at, style};
 use gunwale::platform::{
     self, DownloadHooks, Engine, EngineOptions, PrivacyRequestPolicy, TabHooks, TabSignal, WebViewHost,
     WindowThemeColors,
@@ -322,6 +322,7 @@ fn main() {
                         check("an address that a page gives itself is told, and that it can go back", "", "");
                         snapshot(page, &mut check);
                         protected_video(page, &mut check);
+                        plays_out_of_sight(page, &mut check);
                         app = None;
                         over = true;
                         *flow = ControlFlow::ExitWithCode(check("every step ran", "", "").min(1));
@@ -642,7 +643,7 @@ fn video_in_full_screen(page_with: impl FnOnce(TabHooks) -> WebView, check: &mut
     check("a page that wants the whole monitor is told", &format!("{:?}", told.borrow()), "[true]");
     // Not before the page knows that it has it.
     wait_for(Duration::from_millis(500), || false);
-    page.evaluate_script(gunwale::page_scripts::LEAVE_FULL_SCREEN).expect("the page runs scripts");
+    page.evaluate_script(page_scripts::LEAVE_FULL_SCREEN).expect("the page runs scripts");
     wait_for(Duration::from_secs(5), || told.borrow().len() > 1);
     check("and its end too", &format!("{:?}", told.borrow()), "[true, false]");
 }
@@ -1037,6 +1038,34 @@ fn later_script(page: &WebView, check: &mut dyn FnMut(&str, &str, &str) -> i32) 
     check("and is in an empty frame before its page is", &answer, "\"string true\"");
 }
 
+/// Chromium pauses what a stopped page plays, and leaves it so: until 1.0-b8 a film was paused when the
+/// person left it in a silent moment. Now the page is asked first.
+fn plays_out_of_sight(view: &WebView, check: &mut dyn FnMut(&str, &str, &str) -> i32) {
+    // A second of silence, as a file.
+    const PLAY: &str = "(function () {
+        var wav = 'RIFF\\x64\\x1f\\0\\0WAVEfmt \\x10\\0\\0\\0\\x01\\0\\x01\\0\\x40\\x1f\\0\\0\\x40\\x1f\\0\\0\\x01\\0\\x08\\0data\\x40\\x1f\\0\\0';
+        window.sound = document.body.appendChild(document.createElement('audio'));
+        sound.src = 'data:audio/wav;base64,' + btoa(wav + '\\x80'.repeat(8000));
+        sound.loop = true;
+        sound.play().catch(function (e) { document.title = e.name; });
+    })()";
+    let plays = |view: &WebView| page_scripts::plays(&ask(view, &page_scripts::plays_probe())).to_string();
+    check("a page without a film may be stopped", &plays(view), "false");
+    view.evaluate_script(PLAY).expect("the page runs scripts");
+    wait_for(Duration::from_secs(5), || ask(view, "sound.readyState > 2 && !sound.paused") == "true");
+    check("but not in a silent moment of one", &plays(view), "true");
+    view.evaluate_script("sound.muted = true").expect("the page runs scripts");
+    check("one that nobody hears may stop", &plays(view), "false");
+    view.set_visible(false).expect("a view that can be hidden");
+    platform::set_background(view, true, true);
+    wait_for(Duration::from_secs(2), || false);
+    platform::set_background(view, false, false);
+    view.set_visible(true).expect("a view that can be shown");
+    wait_for(Duration::from_secs(5), || ask(view, "sound.paused") == "false");
+    check("and goes on when its page does", &ask(view, "sound.paused"), "false");
+    view.evaluate_script("sound.remove(); sound.pause()").expect("the page runs scripts");
+}
+
 /// Which key systems the engine has for films that sites protect. Windows has to give keys for
 /// Widevine: 1.0-b7.1 switched it off with `--disable-component-update`, and Netflix answered
 /// D7701-1003. What WebKit offers depends on the system, so there it is only written down.
@@ -1354,7 +1383,6 @@ fn popup(engine: &Engine, _: &WebView, check: &mut dyn FnMut(&str, &str, &str) -
 }
 
 /// What a script answers.
-#[cfg(target_os = "macos")]
 fn ask(page: &WebView, script: &str) -> String {
     let (tell, told) = std::sync::mpsc::channel();
     page.evaluate_script_with_callback(script, move |answer| drop(tell.send(answer))).expect("the page runs scripts");

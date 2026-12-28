@@ -283,6 +283,17 @@ impl Overlay {
     }
 }
 
+/// What the engine does with a page that nobody sees.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rest {
+    /// It plays something: a page whose memory was taken away would stutter.
+    Not,
+    /// It works on with little memory.
+    Light,
+    /// It stops until it is seen again.
+    Stopped,
+}
+
 /// The file with the picture of the New Tab page.
 type WallpaperSlot = Arc<RwLock<Option<PathBuf>>>;
 
@@ -1178,19 +1189,23 @@ impl Views {
         }
     }
 
-    pub fn set_tab_visible(&self, id: TabId, visible: bool, can_suspend: bool) {
+    pub fn set_tab_visible(&self, id: TabId, visible: bool) {
         let Some(t) = self.tabs.get(&id) else { return };
         if visible {
             self.wake(id, t);
             platform::raise(&t.view);
             platform::focus_view(&t.view);
-        } else {
-            if t.shown.replace(false)
-                && let Err(e) = t.view.set_visible(false)
-            {
-                tracing::warn!("set_visible failed for tab {id}: {e}");
-            }
-            platform::set_background(&t.view, true, can_suspend);
+        } else if t.shown.replace(false)
+            && let Err(e) = t.view.set_visible(false)
+        {
+            tracing::warn!("set_visible failed for tab {id}: {e}");
+        }
+    }
+
+    /// How a page rests that nobody sees.
+    pub fn rest_tab(&self, id: TabId, rest: Rest) {
+        if let Some(t) = self.tabs.get(&id) {
+            platform::set_background(&t.view, rest != Rest::Not, rest == Rest::Stopped);
         }
     }
 
