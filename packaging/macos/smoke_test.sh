@@ -165,7 +165,12 @@ JSON
   /usr/sbin/screencapture -x "$OUT/screenshot-attempt-$n.png" 2>>"$OUT/smoke.log" \
     || note "attempt $n: screencapture failed (evidence only, window check already passed)"
 
-  note "drag: $("$WORK/drag" "$pid" 2>>"$OUT/smoke.log") (status $?)"
+  local moved
+  moved="$("$WORK/drag" "$pid" 2>>"$OUT/smoke.log")"
+  case $? in
+    1) kill -9 "$pid"; fail "the window does not follow the mouse: $moved" ;;
+    *) note "drag: $moved" ;;
+  esac
 
   "$WORK/quit" "$pid" >>"$OUT/smoke.log" 2>&1
   waited=0

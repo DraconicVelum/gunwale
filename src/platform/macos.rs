@@ -27,10 +27,10 @@ use dispatch2::DispatchQueue;
 use objc2::ffi::class_addMethod;
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
-use objc2::{ClassType, MainThreadMarker, MainThreadOnly, msg_send, sel};
+use objc2::{ClassType, MainThreadMarker, MainThreadOnly, Message, msg_send, sel};
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSBitmapImageFileType,
-    NSBitmapImageRep, NSColor, NSEvent, NSEventMask, NSEventModifierFlags, NSImage, NSMenu,
+    NSBitmapImageRep, NSColor, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSImage, NSMenu,
     NSMenuItem, NSModalResponseOK, NSOpenPanel, NSPasteboard, NSPasteboardContentsOptions, NSPasteboardTypeString,
     NSSavePanel, NSUserInterfaceItemIdentification, NSView, NSWindow,
 };
@@ -313,6 +313,8 @@ type Listener = (Weak<NSWindow>, Rc<dyn Fn(WindowEventSignal)>);
 
 thread_local! {
     static LISTENERS: RefCell<Vec<Listener>> = const { RefCell::new(Vec::new()) };
+    /// The last press of the left button: see [`start_drag_window`].
+    static PRESSED: RefCell<Option<Retained<NSEvent>>> = const { RefCell::new(None) };
 }
 
 /// Watches the keys of the window for the shortcuts, before the page sees them, and when it is used.
@@ -353,6 +355,11 @@ fn watch_input(mtm: MainThreadMarker) {
     });
     let on_mouse = RcBlock::new(|event: NonNull<NSEvent>| -> *mut NSEvent {
         super::note_input();
+        // SAFETY: AppKit passes a live event for the duration of the block.
+        let click = unsafe { event.as_ref() };
+        if click.r#type() == NSEventType::LeftMouseDown {
+            PRESSED.set(Some(click.retain()));
+        }
         event.as_ptr()
     });
     let clicks = NSEventMask::LeftMouseDown | NSEventMask::RightMouseDown | NSEventMask::OtherMouseDown;
@@ -386,8 +393,16 @@ pub fn close_window(window: &Window) {
     }
 }
 
+/// AppKit wants the press that the drag began with. The page asks some moves of the mouse later, and
+/// `tao` hands over the event of that moment, with which the window stays where it is.
 pub fn start_drag_window(window: &Window) {
-    let _ = window.drag_window();
+    let ptr = window.ns_window() as *const NSWindow;
+    if let Some(press) = PRESSED.take()
+        && !ptr.is_null()
+    {
+        // SAFETY: `ns_window()` is the live `NSWindow` owned by tao on the main thread.
+        unsafe { &*ptr }.performWindowDragWithEvent(&press);
+    }
 }
 
 pub fn is_window_maximized(window: &Window) -> bool {
