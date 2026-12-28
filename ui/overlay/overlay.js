@@ -1091,6 +1091,7 @@
   };
 
   function menuIcon(item) {
+    if (item.page) return siteIcon(item.favicon, monogram(item.label, item.page));
     var slot = el("span", "menu-icon");
     var name = ICONS[item.icon] ? item.icon : ACTION_ICONS[item.action];
     if (item.color) slot.appendChild(colorDot(item.color));
@@ -1106,7 +1107,7 @@
       var name = MB.t(key);
       if (name !== key) return name;
     }
-    return item.label || "";
+    return item.label || (item.page ? displayUrl(item.page) : "");
   }
 
   // Fill `container` with rows for `items`; returns the entries for the keyboard.
@@ -1119,7 +1120,8 @@
         container.appendChild(sep);
         return;
       }
-      var row = button("row menu-item" + (item.danger ? " is-danger" : ""));
+      var row = button("row menu-item" + (item.danger ? " is-danger" : "") + (item.page ? " is-page" : ""));
+      if (item.page) row.title = item.page;
       row.tabIndex = -1;
       row.setAttribute("role", typeof item.checked === "boolean" ? "menuitemcheckbox" : "menuitem");
       if (typeof item.checked === "boolean") row.setAttribute("aria-checked", String(item.checked));
@@ -1128,6 +1130,8 @@
       if (item.submenu) {
         row.setAttribute("aria-haspopup", "menu");
         row.setAttribute("aria-expanded", "false");
+        row.appendChild(icon("chevron"));
+      } else if (item.action === "bookmarksMenu" && item.icon === "folder") {
         row.appendChild(icon("chevron"));
       } else if (item.shortcut) {
         row.appendChild(el("span", "menu-shortcut", item.shortcut));
@@ -1210,10 +1214,16 @@
     if (first) focusEntry(first, true);
   }
 
-  function runEntry(entry) {
+  // A bookmark (`page`) opens as one on the bar does.
+  function runEntry(entry, e) {
     var item = entry.item;
-    if (item.disabled || !item.action) return;
-    refs.acted = true;
+    if (item.disabled || !(item.action || item.page)) return;
+    if (item.action !== "bookmarksMenu") refs.acted = true;
+    if (item.page) {
+      if (e && (e.button === 1 || e.ctrlKey || e.metaKey)) MB.send({ cmd: "contextMenuAction", action: "openLinkNewTab", url: item.page });
+      else MB.send({ cmd: "navigate", input: item.page });
+      return;
+    }
     MB.send({
       cmd: "contextMenuAction",
       action: item.action,
@@ -1253,9 +1263,20 @@
     var entry = entryAt(e.target);
     if (!entry || entry.item.disabled) return;
     clearTimeout(timer);
-    if (!entry.item.submenu) runEntry(entry);
+    if (!entry.item.submenu) runEntry(entry, e);
     else if (refs.sub && refs.sub.parent === entry && !refs.sub.byHover) closeSubmenu();
     else openSubmenu(entry, false);
+  });
+
+  panel.addEventListener("auxclick", function (e) {
+    var entry = isMenuOpen() && e.button === 1 && entryAt(e.target);
+    if (entry && entry.item.page) runEntry(entry, e);
+  });
+
+  // The menu of a bookmark in the list takes its place.
+  panel.addEventListener("contextmenu", function (e) {
+    var entry = isMenuOpen() && entryAt(e.target);
+    if (entry && entry.item.page) MB.send({ cmd: "contextMenuAction", action: "bookmarksMenu", url: entry.item.page });
   });
 
   // Returns true when the key belonged to the menu.
@@ -1270,9 +1291,11 @@
       case "End": moveMenu("last"); break;
       case "ArrowRight":
         if (entry && entry.item.submenu) enterSubmenu(entry);
+        else if (entry && entry.item.action === "bookmarksMenu" && entry.item.icon === "folder") runEntry(entry);
         break;
       case "ArrowLeft":
-        closeSubmenu();
+        if (refs.sub) closeSubmenu();
+        else if (refs.entries[0] && refs.entries[0].item.icon === "back") runEntry(refs.entries[0]);
         break;
       case "Enter":
       case " ":

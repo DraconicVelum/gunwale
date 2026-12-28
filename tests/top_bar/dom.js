@@ -158,6 +158,7 @@ Object.defineProperty(Element.prototype, "innerHTML", {
 });
 // The one observer the top bar has, told at once.
 var observer = null;
+window.ResizeObserver = function () { this.observe = function () {}; };
 window.MutationObserver = function (fn) {
   this.observe = function () { observer = fn; };
   this.disconnect = function () { observer = null; };

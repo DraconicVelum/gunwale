@@ -4116,6 +4116,7 @@ impl Browser {
             IpcMessage::TabGroupContextMenu { group_id, x, y } => self.show_tab_group_menu(group_id, x, y),
             IpcMessage::NewTabContextMenu { x, y } => self.show_new_tab_menu(x, y),
             IpcMessage::ToolbarContextMenu { bookmark: Some(url), x, y, .. } => self.show_bookmark_menu(url, x, y),
+            IpcMessage::BookmarksMenu { folder, from, x, y } => self.show_bookmarks_menu(folder, from, x, y),
             IpcMessage::ToolbarContextMenu { button, x, y, .. } => self.show_toolbar_menu(button.as_deref(), x, y),
             IpcMessage::ContextMenuAction { action, tab_id, group_id, value, url } => {
                 self.handle_context_menu_action(&action, tab_id, group_id, value, url);
@@ -4573,12 +4574,13 @@ impl Browser {
                     self.get_bookmark_folders(id, cap);
                 }
             }
-            IpcMessage::CreateBookmarkFolder { name, parent_id, is_toolbar } => {
-                self.create_bookmark_folder(&name, parent_id, is_toolbar);
-            }
+            IpcMessage::CreateBookmarkFolder { name, parent_id } => self.create_bookmark_folder(&name, parent_id),
             IpcMessage::RenameBookmarkFolder { id, name } => self.rename_bookmark_folder(id, &name),
             IpcMessage::DeleteBookmarkFolder { id } => self.delete_bookmark_folder(id),
             IpcMessage::MoveBookmarkToFolder { url, folder_id } => self.move_bookmark_to_folder(&url, folder_id),
+            IpcMessage::PlaceBookmark { url, next_to, after } => {
+                self.storage.send(Job::PlaceBookmark { url, next_to, after });
+            }
             IpcMessage::RenameBookmark { url, title, address } => {
                 let error = self.rename_bookmark(&url, &title, address.as_deref()).err();
                 if let Some(id) = source_tab {
@@ -5077,6 +5079,9 @@ impl Browser {
         value: Option<String>,
         url: Option<String>,
     ) {
+        if action == "bookmarksMenu" {
+            return self.change_bookmarks_menu(value.and_then(|id| id.parse().ok()), url);
+        }
         // The engine acts when the menu it is waiting for closes.
         if action == "copyImage"
             && let Some(tab) = self.tabs.active()
@@ -5174,6 +5179,12 @@ impl Browser {
                     self.remove_bookmark(&u);
                 }
             }
+            "moveBookmark" => {
+                if let Some(u) = url {
+                    self.move_bookmark_to_folder(&u, value.and_then(|id| id.parse().ok()));
+                }
+            }
+            "manageBookmarks" => self.open_internal(InternalPage::Bookmarks),
             "copyUrl" | "copyLink" | "copyImageUrl" => {
                 let target = url.or_else(|| tab_id.and_then(|id| self.tabs.get(id)).map(|t| t.url.clone()));
                 if let Some(text) = target.filter(|s| !s.is_empty()) {

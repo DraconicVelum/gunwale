@@ -497,6 +497,43 @@
     else send({ cmd: "navigate", input: url });
   }
 
+  // The person can drag the rows of `box`, which are side by side or in a column. A row that is dropped
+  // on a folder goes into it: `drop` gets the row, the one it was dropped on and whether it goes after that.
+  function dragRows(box, selector, sideways, drop) {
+    var row = null, over = null, side = "";
+    function rowOf(e) { return e.target.closest ? e.target.closest(selector) : null; }
+    function mark(next, where) {
+      if (over) over.classList.remove(side);
+      over = next;
+      side = where;
+      if (over) over.classList.add(side);
+    }
+    box.addEventListener("dragstart", function (e) {
+      row = rowOf(e);
+      if (row && e.dataTransfer) e.dataTransfer.setData("text/plain", row.dataset.url);
+    });
+    box.addEventListener("dragover", function (e) {
+      var next = row && rowOf(e);
+      if (!next || next === row) return mark(null, "");
+      e.preventDefault();
+      var r = next.getBoundingClientRect();
+      var after = sideways ? e.clientX > r.left + r.width / 2 : e.clientY > r.top + r.height / 2;
+      mark(next, next.dataset.folder ? "drop-into" : after ? "drop-after" : "drop-before");
+    });
+    box.addEventListener("dragleave", function (e) {
+      if (!box.contains(e.relatedTarget)) mark(null, "");
+    });
+    box.addEventListener("drop", function (e) {
+      if (!row || !over) return;
+      e.preventDefault();
+      drop(row, over, side === "drop-after");
+    });
+    box.addEventListener("dragend", function () {
+      mark(null, "");
+      row = null;
+    });
+  }
+
   // Read a file that the person chose. Every failure says so: Rust refuses larger ones too.
   var MAX_IMPORT_BYTES = 16 * 1024 * 1024;
   function readFile(file, onText, onError) {
@@ -512,6 +549,7 @@
 
   window.MB = {
     readFile: readFile,
+    dragRows: dragRows,
     t: t,
     plural: plural,
     single: single,

@@ -13,6 +13,7 @@ use serde_json::json;
 
 use super::{Browser, QueryTarget, UserEvent, is_new_tab, is_web};
 use crate::adblock::AdBlocker;
+use crate::bookmarks_bar::{Entry, entries, is_bar, tree};
 use crate::config::{StartupBehavior, sanitize_hosts};
 use crate::ipc::{Capability, Panel};
 use crate::navigation::{self, OmniboxTarget};
@@ -91,6 +92,8 @@ pub(super) struct OverlayState {
     /// The bookmark of the bar whose menu opened last, and where: its popover opens there too. None
     /// for the star, which is about the page on screen.
     bar_bookmark: Option<(String, f64, f64)>,
+    /// What the last menu of the bookmarks bar began with: a folder, or the bar from an entry on.
+    bar_menu: (Option<i64>, usize),
     /// Where the suggestion list goes (under the address bar).
     anchor_hint: Option<LogicalRect>,
     /// The tab that the hover card is about.
@@ -247,8 +250,12 @@ impl Browser {
             if rect.x + rect.width > w - MARGIN {
                 rect.x = (w - rect.width - MARGIN).max(MARGIN);
             }
-            if rect.y + rect.height > h - MARGIN {
-                if anchor.y - rect.height >= MARGIN {
+            let below = h - MARGIN - rect.y;
+            if rect.height > below {
+                // A long one that hangs from the top bar scrolls: it would cover what was clicked.
+                if rect.y <= f64::from(self.layout().content_top()) && below > 120.0 {
+                    rect.height = below;
+                } else if anchor.y - rect.height >= MARGIN {
                     rect.y = anchor.y - rect.height;
                 } else {
                     rect.y = (h - rect.height - MARGIN).max(MARGIN);
@@ -887,10 +894,13 @@ impl Browser {
         self.storage.send(Job::AddBookmark { url: url.to_string(), title: title.to_string() });
         if self.bookmark_urls.insert(url.to_string()) {
             let favicon = crate::favicons::origin_of(url).and_then(|o| self.favicon_keys.get(&o).cloned());
-            self.bookmarks.insert(
-                0,
-                Bookmark { url: url.to_string(), title: title.to_string(), added_at: unix_now(), favicon, folder_id: None },
-            );
+            self.bookmarks.push(Bookmark {
+                url: url.to_string(),
+                title: title.to_string(),
+                added_at: unix_now(),
+                favicon,
+                folder_id: None,
+            });
         }
         self.chrome_dirty = true;
     }
@@ -902,7 +912,7 @@ impl Browser {
             return;
         }
         if !self.bookmark_urls.contains(url) && self.tabs.active().is_some_and(|t| t.url == url && is_web(url)) {
-            self.add_bookmark(url, if title.trim().is_empty() { url } else { title.trim() });
+            self.add_bookmark(url, title.trim());
         }
         match self.rename_bookmark(url, title, address) {
             Ok(()) if address.is_some() => {
@@ -928,8 +938,79 @@ impl Browser {
         items.push(json!({ "label": text("contextMenu.copyLink"), "action": "copyLink", "url": url }));
         items.push(json!({ "type": "separator" }));
         items.push(json!({ "label": text("overlay.bookmarkEdit"), "action": "editBookmark" }));
+        if !self.bookmark_folders.is_empty() {
+            let now = self.bookmarks.iter().find(|b| b.url == url).and_then(|b| b.folder_id);
+            let row = |label: String, folder: Option<i64>| {
+                let here = folder == now;
+                json!({ "label": label, "icon": if here { "check" } else { "" }, "checked": here,
+                        "action": "moveBookmark", "url": url, "value": folder.map(|id| id.to_string()) })
+            };
+            let mut folders = vec![row(text("bookmarks.noFolder"), None)];
+            folders.extend(tree(&self.bookmark_folders).into_iter().map(|(depth, f)| {
+                row(format!("{}{}", "\u{2003}".repeat(depth.min(4)), f.name), Some(f.id))
+            }));
+            items.push(json!({ "label": text("bookmarks.moveToFolder"), "icon": "folder", "submenu": folders }));
+        }
         items.push(json!({ "label": text("overlay.remove"), "action": "removeBookmark", "url": url }));
         self.overlay.bar_bookmark = Some((url, x, y));
+        self.show_context_menu(x, y, json!(items));
+    }
+
+    /// What the top bar and the menus show for a bookmark.
+    pub(super) fn bookmark_icon(&self, bookmark: &Bookmark) -> Option<String> {
+        crate::favicons::origin_of(&bookmark.url)
+            .and_then(|o| self.favicon_keys.get(&o))
+            .or(bookmark.favicon.as_ref())
+            .map(|key| protocol::favicon_url(key))
+    }
+
+    /// The menu of a folder on the bookmarks bar, or of the bar from the entry `from` on.
+    pub(super) fn show_bookmarks_menu(&mut self, folder: Option<i64>, from: usize, x: f64, y: f64) {
+        let again = std::mem::replace(&mut self.overlay.bar_menu, (folder, from)) == (folder, from);
+        let closed_now =
+            self.overlay.closed.is_some_and(|(k, at)| k == PanelKind::ContextMenu && at.elapsed() < REOPEN_GUARD);
+        if !(again && closed_now) {
+            self.fill_bookmarks_menu(folder, x, y);
+        }
+    }
+
+    /// A row of that menu shows something else in its place: a folder, or what can be done with a bookmark.
+    pub(super) fn change_bookmarks_menu(&mut self, folder: Option<i64>, bookmark: Option<String>) {
+        let Some(at) = self.overlay.anchor.filter(|_| self.overlay.panel == Some(PanelKind::ContextMenu)) else { return };
+        match bookmark {
+            Some(url) => self.show_bookmark_menu(url, at.x, at.y),
+            None => self.fill_bookmarks_menu(folder, at.x, at.y),
+        }
+    }
+
+    fn fill_bookmarks_menu(&mut self, folder: Option<i64>, x: f64, y: f64) {
+        if !self.is_normal() {
+            return;
+        }
+        let text = |key| crate::i18n::t(&self.config.language, key);
+        let (start, from) = self.overlay.bar_menu;
+        let mut items = Vec::new();
+        if folder != start
+            && let Some(f) = self.bookmark_folders.iter().find(|f| Some(f.id) == folder)
+        {
+            // What a bar of another browser holds is on the bar.
+            let up = self.bookmark_folders.iter().find(|p| Some(p.id) == f.parent_id && !is_bar(p)).map(|p| p.id.to_string());
+            items.push(json!({ "label": f.name, "icon": "back", "action": "bookmarksMenu", "value": up }));
+            items.push(json!({ "type": "separator" }));
+        }
+        let before = items.len();
+        let skipped = if folder == start { from } else { 0 };
+        items.extend(entries(&self.bookmark_folders, &self.bookmarks, folder).skip(skipped).map(|entry| match entry {
+            Entry::Folder(f) => {
+                json!({ "label": f.name, "icon": "folder", "action": "bookmarksMenu", "value": f.id.to_string() })
+            }
+            Entry::Page(b) => json!({ "label": b.title, "page": b.url, "favicon": self.bookmark_icon(b) }),
+        }));
+        if items.len() == before {
+            items.push(json!({ "label": text("bookmarks.emptyFolder"), "disabled": true }));
+        }
+        items.push(json!({ "type": "separator" }));
+        items.push(json!({ "label": text("contextMenu.manageBookmarks"), "icon": "star", "action": "manageBookmarks" }));
         self.show_context_menu(x, y, json!(items));
     }
 
@@ -962,9 +1043,7 @@ impl Browser {
             return refused("bookmarks.addressTaken");
         }
         let Some(b) = self.bookmarks.iter_mut().find(|b| b.url == url) else { return Ok(()) };
-        if !title.trim().is_empty() {
-            b.title = title.trim().to_string();
-        }
+        b.title = title.trim().to_string();
         if address != url {
             b.url.clone_from(&address);
             b.favicon = crate::favicons::origin_of(&address).and_then(|o| self.favicon_keys.get(&o).cloned());

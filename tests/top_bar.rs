@@ -770,6 +770,53 @@ fn a_tooltip_that_is_showing_gets_its_new_text() {
     "#);
 }
 
+/// Asked for in issue #35: what had no room on the bar was cut off, and nothing said that it was there.
+#[test]
+fn the_bookmarks_bar_has_folders_and_a_menu_with_what_does_not_fit() {
+    run(r#"
+        var bar = document.getElementById("bookmarks-bar"), room = 450;
+        window.getComputedStyle = function () { return { colorScheme: "dark", paddingRight: "10px", getPropertyValue: function () { return ""; } }; };
+        Object.defineProperty(Element.prototype, "clientWidth", { get: function () { return room; } });
+        Object.defineProperty(Element.prototype, "offsetWidth", { get: function () { return /bm-more/.test(this.className) ? 28 : 100; } });
+        Object.defineProperty(Element.prototype, "offsetLeft", { get: function () { return 100 * this.parentNode.children.indexOf(this); } });
+        Element.prototype.closest = function (q) {
+            var names = this.className.split(" ");
+            return names.indexOf("bm") >= 0 && (q === ".bm" || (q === ".bm:not(.bm-more)" && names.length === 1)) ? this : null;
+        };
+        function page(name, title) { return { title: title === undefined ? name : title, url: "https://" + name + ".test/" }; }
+        function show5(more) {
+            show(1, "https://a.example/", {
+                appearance: { layout: "standard", bookmarksBarMode: "always" }, bookmarksMore: more,
+                bookmarksBar: [{ title: "Work", folder: 7 }, page("a"), page("b", ""), page("c"), page("d")],
+            });
+            return bar.children.filter(function (b) { return !b.hidden; }).map(function (b) { return b.dataset.url || b.dataset.folder || "+" + b.dataset.from; });
+        }
+        same(show5(false), ["7", "https://a.test/", "https://b.test/", "https://c.test/", "+4"], "the fifth is in the menu");
+        same(/b\.test/.test(bar.children[2].attrs["aria-label"]), true, "without a name there is a picture, and a name for who can't see it");
+        same(bar.children[2].querySelectorAll(".bm-name").length, 0, "no text");
+        fire(bar, "click", { target: bar.children[0] });
+        fire(bar, "click", { target: bar.children[5] });
+        same(messages("bookmarksMenu").map(function (m) { return [m.folder, m.from]; }), [[7, 0], [null, 4]], "both open a menu");
+        fire(bar, "click", { target: bar.children[1], button: 0 });
+        same(messages("navigate").map(function (m) { return m.input; }), ["https://a.test/"], "a bookmark opens its page");
+
+        function drag(from, to, x) {
+            fire(bar, "dragstart", { target: bar.children[from] });
+            fire(bar, "dragover", { target: bar.children[to], clientX: x });
+            fire(bar, "drop", { target: bar.children[to] });
+            fire(bar, "dragend", { target: bar.children[from] });
+        }
+        drag(3, 1, 20); drag(1, 3, 80); drag(3, 0, 80); drag(1, 1, 80); drag(1, 5, 5);
+        same(messages("placeBookmark").map(function (m) { return [m.url, m.nextTo, m.after]; }),
+            [["https://c.test/", "https://a.test/", false], ["https://a.test/", "https://c.test/", true]], "next to the other one");
+        same(messages("moveBookmarkToFolder").map(function (m) { return [m.url, m.folderId]; }), [["https://c.test/", 7]], "into the folder");
+
+        room = 520;
+        same(show5(true).pop(), "+4", "there is more than the bar was told of");
+        same(show5(false).length, 5, "all fit, and the last button is gone");
+    "#);
+}
+
 /// Asked for in issue #14: only Remove in the popover or in a menu removes a bookmark.
 #[test]
 fn the_star_of_a_saved_page_edits_the_bookmark_and_never_removes_it() {

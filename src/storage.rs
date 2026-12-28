@@ -567,14 +567,15 @@ impl Store {
         self.prune_history()
     }
 
-    /// Titles usually arrive after the visit was recorded.
-    pub fn set_title(&self, url: &str, title: &str) -> rusqlite::Result<()> {
+    /// Titles usually arrive after the visit was recorded. A bookmark that was added before it has its address
+    /// as its name; one without a name stays so. True when a bookmark got one.
+    pub fn set_title(&self, url: &str, title: &str) -> rusqlite::Result<bool> {
         if title.is_empty() || !is_recordable(url) {
-            return Ok(());
+            return Ok(false);
         }
         self.conn.execute("UPDATE history SET title = ?2 WHERE url = ?1", params![url, title])?;
-        self.conn.execute("UPDATE bookmarks SET title = ?2 WHERE url = ?1 AND title = ''", params![url, title])?;
-        Ok(())
+        let named = "UPDATE bookmarks SET title = ?2 WHERE url = ?1 AND title = url AND title <> ?2";
+        Ok(self.conn.execute(named, params![url, title])? > 0)
     }
 
     fn prune_history(&self) -> rusqlite::Result<()> {
@@ -743,6 +744,19 @@ impl Store {
         Ok(self.conn.execute(sql, params![url, title, address])? > 0)
     }
 
+    /// Put a bookmark right before the one of `next_to`, or after it. Its folder stays the same.
+    pub fn place_bookmark(&self, url: &str, next_to: &str, after: bool) -> rusqlite::Result<bool> {
+        let tx = self.conn.unchecked_transaction()?;
+        let place = "SELECT position + ?2 FROM bookmarks WHERE url = ?1";
+        let Some(place) = tx.query_row(place, params![next_to, after], |r| r.get::<_, i64>(0)).optional()? else {
+            return Ok(false);
+        };
+        tx.execute("UPDATE bookmarks SET position = position + 1 WHERE position >= ?1", params![place])?;
+        let moved = tx.execute("UPDATE bookmarks SET position = ?2 WHERE url = ?1", params![url, place])? > 0;
+        tx.commit()?;
+        Ok(moved)
+    }
+
     pub fn remove_bookmark(&self, url: &str) -> rusqlite::Result<bool> {
         Ok(self.conn.execute("DELETE FROM bookmarks WHERE url = ?1", params![url])? > 0)
     }
@@ -772,7 +786,8 @@ impl Store {
 
     pub fn list_bookmark_folders(&self) -> Vec<BookmarkFolder> {
         let mut stmt = match self.conn.prepare_cached(
-            "SELECT id, name, parent_id, position, is_toolbar
+            // Up to 1.0-b8 a folder made on the page could say that it is the bar: only an imported one is.
+            "SELECT id, name, parent_id, position, is_toolbar AND import_batch_id IS NOT NULL
              FROM bookmark_folders
              ORDER BY parent_id IS NOT NULL ASC, parent_id ASC, position ASC, id ASC",
         ) {
@@ -856,7 +871,7 @@ impl Store {
         }
     }
 
-    pub fn create_bookmark_folder(&self, name: &str, parent_id: Option<i64>, is_toolbar: bool) -> Option<BookmarkFolder> {
+    pub fn create_bookmark_folder(&self, name: &str, parent_id: Option<i64>) -> Option<BookmarkFolder> {
         let trimmed = name.trim();
         if trimmed.is_empty() {
             return None;
@@ -871,15 +886,15 @@ impl Store {
             .unwrap_or(1);
         match self.conn.execute(
             "INSERT INTO bookmark_folders (name, parent_id, position, is_toolbar, import_batch_id)
-             VALUES (?1, ?2, ?3, ?4, NULL)",
-            params![trimmed, parent_id, position, i64::from(is_toolbar)],
+             VALUES (?1, ?2, ?3, 0, NULL)",
+            params![trimmed, parent_id, position],
         ) {
             Ok(_) => Some(BookmarkFolder {
                 id: self.conn.last_insert_rowid(),
                 name: trimmed.to_string(),
                 parent_id,
                 position,
-                is_toolbar,
+                is_toolbar: false,
             }),
             Err(e) => {
                 tracing::warn!("create_bookmark_folder failed for '{trimmed}': {e}");
@@ -1956,6 +1971,11 @@ pub enum Job {
         title: String,
         address: String,
     },
+    PlaceBookmark {
+        url: String,
+        next_to: String,
+        after: bool,
+    },
     RemoveBookmark {
         url: String,
     },
@@ -2012,7 +2032,6 @@ pub enum Job {
         tag: Tag,
         name: String,
         parent_id: Option<i64>,
-        is_toolbar: bool,
     },
     RenameBookmarkFolder {
         id: i64,
@@ -2212,7 +2231,11 @@ fn handle(
     let now = unix_now();
     match job {
         Job::RecordVisit { url, title } => store.record_visit(&url, &title, now)?,
-        Job::SetTitle { url, title } => store.set_title(&url, &title)?,
+        Job::SetTitle { url, title } => {
+            if store.set_title(&url, &title)? {
+                sink(StorageEvent { tag: 0, answer: Answer::BookmarksChanged });
+            }
+        }
         Job::DeleteHistory { url } => store.delete_history_url(&url)?,
         Job::Query { tag, query } => {
             let answer = match query {
@@ -2260,6 +2283,10 @@ fn handle(
             let done = store.rename_bookmark(&url, &title, &address);
             sink(StorageEvent { tag: 0, answer: Answer::BookmarksChanged });
             done?;
+        }
+        Job::PlaceBookmark { url, next_to, after } => {
+            store.place_bookmark(&url, &next_to, after)?;
+            sink(StorageEvent { tag: 0, answer: Answer::BookmarksChanged });
         }
         Job::RemoveBookmark { url } => {
             store.remove_bookmark(&url)?;
@@ -2309,8 +2336,8 @@ fn handle(
             // Without an answer the page would wait for ever, and nothing could be cleared again.
             sink(StorageEvent { tag, answer: Answer::Cleared(cleared.is_ok()) });
         }
-        Job::CreateBookmarkFolder { tag, name, parent_id, is_toolbar } => {
-            let _ = store.create_bookmark_folder(&name, parent_id, is_toolbar);
+        Job::CreateBookmarkFolder { tag, name, parent_id } => {
+            let _ = store.create_bookmark_folder(&name, parent_id);
             sink(StorageEvent { tag: 0, answer: Answer::BookmarksChanged });
             sink(StorageEvent { tag, answer: Answer::BookmarkFolders(store.list_bookmark_folders()) });
         }
@@ -2665,8 +2692,9 @@ mod tests {
         let s = store();
         assert!(s.add_bookmark("https://a.com/", "A", 1).unwrap());
         assert!(!s.add_bookmark("https://a.com/", "A again", 2).unwrap(), "no duplicates");
-        assert!(s.add_bookmark("https://b.com/", "", 3).unwrap());
-        s.set_title("https://b.com/", "Bee").unwrap();
+        assert!(s.add_bookmark("https://b.com/", "https://b.com/", 3).unwrap());
+        assert!(s.set_title("https://b.com/", "Bee").unwrap(), "it was added before the page had a title");
+        assert!(!s.set_title("https://b.com/", "Bee 2").unwrap());
         assert!(s.rename_bookmark("https://a.com/", "Alpha", "https://a.com/").unwrap());
         let all = s.bookmarks("").unwrap();
         assert_eq!(all.iter().map(|b| b.title.as_str()).collect::<Vec<_>>(), vec!["Alpha", "Bee"]);
@@ -2678,6 +2706,9 @@ mod tests {
         assert_eq!(moved[0], ("https://c.com/".into(), "Moved".into()), "in the same place");
         assert!(s.rename_bookmark("https://c.com/", "Alpha", "https://a.com/").unwrap());
         assert!(s.is_bookmarked("https://a.com/").unwrap());
+        assert!(s.rename_bookmark("https://a.com/", "", "https://a.com/").unwrap());
+        assert!(!s.set_title("https://a.com/", "Alpha").unwrap());
+        assert_eq!(s.bookmarks("").unwrap()[0].title, "", "a name that somebody took away doesn't come back");
         assert!(s.remove_bookmark("https://a.com/").unwrap());
         assert!(!s.is_bookmarked("https://a.com/").unwrap());
         assert!(!s.remove_bookmark("https://a.com/").unwrap());
@@ -2987,12 +3018,35 @@ mod tests {
     }
 
     #[test]
+    fn a_bookmark_goes_next_to_another_and_all_the_others_stay() {
+        let s = store();
+        let folder = s.create_bookmark_folder("Work", None).unwrap().id;
+        for name in ["a", "b", "c", "d"] {
+            s.add_bookmark(&format!("https://{name}.test/"), name, 1).unwrap();
+        }
+        assert!(s.move_bookmark_url_to_folder("https://d.test/", Some(folder)));
+        let order = |moved: &str, next_to: &str, after| {
+            let done = s.place_bookmark(&format!("https://{moved}.test/"), &format!("https://{next_to}.test/"), after).unwrap();
+            (done, s.bookmarks("").unwrap().into_iter().map(|b| b.title).collect::<String>())
+        };
+        assert_eq!(order("d", "b", false), (true, "adbc".into()));
+        assert_eq!(order("a", "c", true), (true, "dbca".into()));
+        assert_eq!(order("b", "b", true), (true, "dbca".into()), "next to itself");
+        assert_eq!(order("b", "gone", true), (false, "dbca".into()));
+        assert_eq!(order("gone", "b", true), (false, "dbca".into()));
+        assert_eq!(s.bookmarks("").unwrap()[0].folder_id, Some(folder), "in the same folder");
+        s.add_bookmark("https://e.test/", "e", 2).unwrap();
+        assert_eq!(s.bookmarks("").unwrap()[4].title, "e", "a new one is the last");
+    }
+
+    #[test]
     fn bookmark_folder_crud_and_move() {
         let s = store();
-        let root = s.create_bookmark_folder("Dev", None, true).unwrap();
-        assert!(root.is_toolbar);
+        let root = s.create_bookmark_folder("Dev", None).unwrap();
+        s.conn.execute("UPDATE bookmark_folders SET is_toolbar = 1", []).unwrap();
+        assert!(!s.list_bookmark_folders()[0].is_toolbar, "1.0-b8 wrote that for folders of the person");
         assert_eq!(root.parent_id, None);
-        let child = s.create_bookmark_folder("Rust", Some(root.id), false).unwrap();
+        let child = s.create_bookmark_folder("Rust", Some(root.id)).unwrap();
         assert_eq!(child.parent_id, Some(root.id));
         assert!(s.rename_bookmark_folder(child.id, "Rust Lang"));
         assert!(!s.rename_bookmark_folder(child.id, "   "));
@@ -3018,7 +3072,7 @@ mod tests {
     fn import_folders_duplicate_policies_and_undo() {
         let s = store();
         // Pre-existing user data that must survive undo.
-        let user_folder = s.create_bookmark_folder("My Folder", None, false).unwrap();
+        let user_folder = s.create_bookmark_folder("My Folder", None).unwrap();
         s.add_bookmark_in_folder("https://existing.example/", "Old Title", 10, Some(user_folder.id)).unwrap();
         s.record_visit("https://keep-hist.example/", "Keep", 50).unwrap();
 
@@ -3065,7 +3119,7 @@ mod tests {
 
         // User creates a subfolder inside an imported folder and moves their own bookmark into it.
         let bar_id = s.list_bookmark_folders().into_iter().find(|f| f.name == "Bookmarks bar").unwrap().id;
-        let user_sub = s.create_bookmark_folder("User Sub", Some(bar_id), false).unwrap();
+        let user_sub = s.create_bookmark_folder("User Sub", Some(bar_id)).unwrap();
 
         // Undo removes 100% of batch-1 folders, bookmarks, and history while preserving user data & subfolder.
         let undone = s.undo_import_batch("batch-1");
@@ -3099,7 +3153,7 @@ mod tests {
     #[test]
     fn clear_bookmarks_also_clears_folders() {
         let s = store();
-        let f = s.create_bookmark_folder("Temp", None, false).unwrap();
+        let f = s.create_bookmark_folder("Temp", None).unwrap();
         s.add_bookmark_in_folder("https://t.example/", "T", 1, Some(f.id)).unwrap();
         s.clear(ClearSelection { bookmarks: true, ..Default::default() }).unwrap();
         assert!(s.bookmarks("").unwrap().is_empty());

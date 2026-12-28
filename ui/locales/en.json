@@ -35,6 +35,7 @@
     "playingAudio": "Playing audio. Click to mute",
     "muted": "Muted. Click to unmute",
     "bookmarksEmpty": "Bookmarks you add with the star appear here",
+    "moreBookmarks": "More bookmarks",
     "newPrivateWindow": "New private window",
     "privateBadge": "Private",
     "privateBadgeTitle": "Private window. History, cookies and site data are not saved",
@@ -1504,6 +1505,7 @@
     "notAllowed": "This copy belongs to the system or to another person, so {app} can't remove it. Remove it the same way it was installed."
   },
   "contextMenu": {
+    "manageBookmarks": "Manage bookmarks",
     "newTabRight": "New tab to the right",
     "addToNewGroup": "Add to new group",
     "addToGroup": "Add to group",

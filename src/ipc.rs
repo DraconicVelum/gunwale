@@ -262,6 +262,15 @@ pub enum IpcMessage {
         x: f64,
         y: f64,
     },
+    /// What is in a folder of the bookmarks bar, or on the bar itself from the entry `from` on.
+    BookmarksMenu {
+        #[serde(default)]
+        folder: Option<i64>,
+        #[serde(default)]
+        from: usize,
+        x: f64,
+        y: f64,
+    },
     ContextMenuAction {
         action: String,
         #[serde(default)]
@@ -792,8 +801,6 @@ pub enum IpcMessage {
         name: String,
         #[serde(default)]
         parent_id: Option<i64>,
-        #[serde(default)]
-        is_toolbar: bool,
     },
     RenameBookmarkFolder {
         id: i64,
@@ -806,6 +813,12 @@ pub enum IpcMessage {
         url: String,
         #[serde(default)]
         folder_id: Option<i64>,
+    },
+    /// A bookmark was dragged next to the one of `next_to`.
+    PlaceBookmark {
+        url: String,
+        next_to: String,
+        after: bool,
     },
     RenameBookmark {
         url: String,
@@ -1057,6 +1070,7 @@ impl IpcMessage {
             | Self::RenameBookmarkFolder { .. }
             | Self::DeleteBookmarkFolder { .. }
             | Self::MoveBookmarkToFolder { .. }
+            | Self::PlaceBookmark { .. }
             | Self::ExportBookmarksHtml
             | Self::ImportBookmarksHtml { .. }
             | Self::ExportPortableConfig
@@ -1129,6 +1143,7 @@ impl IpcMessage {
             | Self::TabGroupContextMenu { .. }
             | Self::NewTabContextMenu { .. }
             | Self::ToolbarContextMenu { .. }
+            | Self::BookmarksMenu { .. }
             | Self::ContextMenuAction { .. }
             | Self::NewPrivateWindow
             | Self::WindowMinimize
@@ -1331,6 +1346,9 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
                 | M::TabGroupContextMenu { .. }
                 | M::NewTabContextMenu { .. }
                 | M::ToolbarContextMenu { .. }
+                | M::BookmarksMenu { .. }
+                | M::MoveBookmarkToFolder { .. }
+                | M::PlaceBookmark { .. }
                 | M::TabAction { .. }
                 | M::Back
                 | M::Forward
@@ -1493,6 +1511,7 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
                 | M::RenameBookmarkFolder { .. }
                 | M::DeleteBookmarkFolder { .. }
                 | M::MoveBookmarkToFolder { .. }
+                | M::PlaceBookmark { .. }
                 | M::RenameBookmark { .. }
                 | M::RemoveBookmark { .. }
                 | M::OpenPage { .. }
@@ -1923,6 +1942,7 @@ mod tests {
             r#"{"cmd":"renameBookmarkFolder","id":1,"name":"Home"}"#,
             r#"{"cmd":"deleteBookmarkFolder","id":1}"#,
             r#"{"cmd":"moveBookmarkToFolder","url":"https://a.com/","folderId":1}"#,
+            r#"{"cmd":"placeBookmark","url":"https://a.com/","nextTo":"https://b.com/","after":true}"#,
         ] {
             assert_eq!(authorize(Capability::Web, body, Some("t")), Err(Denied::NotAllowed), "{body}");
             let with_token = body.replacen('}', r#","token":"t"}"#, 1);
@@ -2294,6 +2314,7 @@ mod tests {
             r#"{"cmd":"toolbarContextMenu","button":null,"x":5,"y":5}"#,
             r#"{"cmd":"toolbarContextMenu","x":5,"y":5}"#,
             r#"{"cmd":"toolbarContextMenu","bookmark":"https://a.test/","x":5,"y":5}"#,
+            r#"{"cmd":"bookmarksMenu","folder":1,"x":5,"y":5}"#,
         ] {
             assert!(authorize(Capability::Chrome, ch_cmd, None).is_ok(), "{ch_cmd}");
             assert_eq!(authorize(Capability::Overlay, ch_cmd, None), Err(Denied::NotAllowed), "{ch_cmd}");

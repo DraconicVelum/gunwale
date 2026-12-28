@@ -1215,7 +1215,7 @@ button.pill:hover {
   color: var(--text-primary);
 }
 
-.bm > span:last-child,
+.bm-name,
 .bm-group-name {
   overflow: hidden;
   white-space: nowrap;
@@ -1226,6 +1226,29 @@ button.pill:hover {
   width: 14px;
   height: 14px;
   font-size: 9px;
+}
+
+/* Without a name: the picture alone. */
+.bm > .tab-icon:last-child {
+  margin-right: -2px;
+}
+
+.bm-more {
+  margin-left: auto;
+  padding: 0 6px;
+}
+
+.bm.drop-into {
+  background: var(--bg-active);
+  color: var(--text-primary);
+}
+
+.bm.drop-before {
+  box-shadow: inset 2px 0 var(--accent);
+}
+
+.bm.drop-after {
+  box-shadow: inset -2px 0 var(--accent);
 }
 
 .bm-empty {

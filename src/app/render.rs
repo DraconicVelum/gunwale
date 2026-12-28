@@ -7,6 +7,7 @@ use serde::Serialize;
 use super::{Browser, is_new_tab, is_web};
 use crate::branding;
 use crate::config::{NewTabPrefs, QuickLink, TabDoubleClick, Theme};
+use crate::bookmarks_bar::{Entry, entries};
 use crate::energy::PowerStatus;
 use crate::navigation::{self, SearchEngine, Security};
 use crate::protocol;
@@ -14,7 +15,7 @@ use crate::storage::DownloadState;
 use crate::tabs::{SplitView, TabGroup, TabGroupId, TabId, TabState, cut};
 use crate::zoom;
 
-/// Bookmarks shown on the bookmarks bar (the rest are on the Bookmarks page).
+/// What the bookmarks bar gets at most. The rest is in the menu of its last button.
 const BAR_ITEMS: usize = 40;
 /// The tab strip only needs the site of each address (bytes).
 const TAB_URL_LIMIT: usize = 2048;
@@ -95,7 +96,10 @@ struct DownloadsInfo {
 #[serde(rename_all = "camelCase")]
 struct BarItem<'a> {
     title: &'a str,
-    url: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    url: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    folder: Option<i64>,
     favicon: Option<String>,
 }
 
@@ -160,6 +164,8 @@ struct ChromeState<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     extensions: Option<serde_json::Value>,
     bookmarks_bar: Vec<BarItem<'a>>,
+    /// The bar has more than that.
+    bookmarks_more: bool,
     update: Option<UpdatePill<'a>>,
 }
 
@@ -251,22 +257,21 @@ impl Browser {
             None => None,
         };
         let on_new_tab = is_new_tab(url);
-        let bar = if self.config.appearance.bookmarks_bar_visible(on_new_tab) && self.is_normal() {
-            self.bookmarks
-                .iter()
-                .take(BAR_ITEMS)
-                .map(|b| BarItem {
-                    title: &b.title,
-                    url: &b.url,
-                    favicon: crate::favicons::origin_of(&b.url)
-                        .and_then(|o| self.favicon_keys.get(&o))
-                        .or(b.favicon.as_ref())
-                        .map(|k| protocol::favicon_url(k)),
+        let mut bar = if self.config.appearance.bookmarks_bar_visible(on_new_tab) && self.is_normal() {
+            entries(&self.bookmark_folders, &self.bookmarks, None)
+                .take(BAR_ITEMS + 1)
+                .map(|entry| match entry {
+                    Entry::Folder(f) => BarItem { title: &f.name, url: None, folder: Some(f.id), favicon: None },
+                    Entry::Page(b) => {
+                        BarItem { title: &b.title, url: Some(&b.url), folder: None, favicon: self.bookmark_icon(b) }
+                    }
                 })
                 .collect()
         } else {
             Vec::new()
         };
+        let bookmarks_more = bar.len() > BAR_ITEMS;
+        bar.truncate(BAR_ITEMS);
         let wallpaper_url = (on_new_tab && !is_private && self.config.new_tab.has_wallpaper)
             .then(|| protocol::wallpaper_url(self.wallpaper_version));
         let update = if !self.is_normal() {
@@ -368,6 +373,7 @@ impl Browser {
             active_panel,
             extensions: self.extension_buttons(),
             bookmarks_bar: bar,
+            bookmarks_more,
             update,
         }
     }

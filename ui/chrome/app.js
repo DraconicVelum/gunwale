@@ -184,6 +184,7 @@
   var typing = false; // a key arrived since the bar last lost the keyboard
 
   var ICON_INTERNAL_LOGO = '<svg class="internal-logo" aria-hidden="true"><use href="#ship-mark-small"/></svg>';
+  var ICON_FOLDER = '<svg class="icon" viewBox="0 0 16 16"><path d="M2.5 4.8a1 1 0 0 1 1-1h2.7l1.3 1.4h5a1 1 0 0 1 1 1v5.3a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1Z"/></svg>';
   var ICON_CLOSE = '<svg class="icon" viewBox="0 0 16 16"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg>';
   var ICON_SOUND = '<svg class="icon" viewBox="0 0 16 16"><path d="M3 6.2h2.2L8.5 3.5v9L5.2 9.8H3Z"/><path d="M10.6 5.6a3.4 3.4 0 0 1 0 4.8M12.3 4a5.6 5.6 0 0 1 0 8"/></svg>';
   var ICON_MUTED = '<svg class="icon" viewBox="0 0 16 16"><path d="M3 6.2h2.2L8.5 3.5v9L5.2 9.8H3Z"/><path d="m10.5 6.3 3.2 3.4m0-3.4-3.2 3.4"/></svg>';
@@ -861,7 +862,7 @@
     els.bookmarksBar.hidden = !show;
     if (!show) return;
     var pinnedGroups = Array.isArray(state.pinnedTabGroups) ? state.pinnedTabGroups : [];
-    var key = JSON.stringify({ bm: state.bookmarksBar, pg: pinnedGroups });
+    var key = JSON.stringify([state.bookmarksBar, state.bookmarksMore, pinnedGroups, a.uiFont, a.uiScale]);
     if (key === barKey) return;
     barKey = key;
     var bar = els.bookmarksBar;
@@ -901,18 +902,61 @@
       var btn = document.createElement("button");
       btn.className = "bm";
       btn.type = "button";
-      btn.title = b.title + "\n" + b.url;
-      btn.dataset.url = b.url;
-      var icon = document.createElement("span");
-      icon.className = "tab-icon";
-      renderIcon(icon, b, false);
-      var label = document.createElement("span");
-      label.textContent = b.title || MB.hostOf(b.url) || b.url;
-      btn.appendChild(icon);
-      btn.appendChild(label);
+      if (b.folder != null) {
+        btn.dataset.folder = String(b.folder);
+        btn.title = b.title;
+        btn.setAttribute("aria-haspopup", "menu");
+        btn.innerHTML = ICON_FOLDER;
+      } else {
+        var icon = document.createElement("span");
+        icon.className = "tab-icon";
+        btn.dataset.url = b.url;
+        btn.title = b.title ? b.title + "\n" + b.url : b.url;
+        btn.draggable = true;
+        renderIcon(icon, b, false);
+        btn.appendChild(icon);
+      }
+      // A bookmark without a name shows its picture only.
+      if (b.title) {
+        var label = document.createElement("span");
+        label.className = "bm-name";
+        label.textContent = b.title;
+        btn.appendChild(label);
+      } else btn.setAttribute("aria-label", MB.hostOf(b.url) || b.url);
       bar.appendChild(btn);
     });
+    bar.appendChild(moreBookmarks);
+    fitBookmarks();
   }
+
+  var moreBookmarks = document.createElement("button");
+  moreBookmarks.className = "bm bm-more";
+  moreBookmarks.type = "button";
+  moreBookmarks.setAttribute("aria-haspopup", "menu");
+  moreBookmarks.innerHTML = '<svg class="icon" viewBox="0 0 16 16"><path d="m4 4.5 3.5 3.5L4 11.5m4.5-7L12 8l-3.5 3.5"/></svg>';
+
+  // What has no room on the bar is in the menu of its last button.
+  function fitBookmarks() {
+    var bar = els.bookmarksBar;
+    if (moreBookmarks.parentNode !== bar || !bar.clientWidth) return;
+    var all = Array.from(bar.querySelectorAll(".bm")).filter(function (b) { return b !== moreBookmarks; });
+    all.concat(moreBookmarks).forEach(function (b) { b.hidden = false; });
+    var ends = all.map(function (b) { return b.offsetLeft + b.offsetWidth; });
+    var room = bar.clientWidth - parseFloat(getComputedStyle(bar).paddingRight);
+    var fits = function () { return ends.filter(function (end) { return end <= room; }).length; };
+    var shown = fits();
+    if (shown === all.length && !state.bookmarksMore) {
+      moreBookmarks.hidden = true;
+      return;
+    }
+    room -= moreBookmarks.offsetWidth + 2;
+    shown = fits();
+    all.forEach(function (b, i) { b.hidden = i >= shown; });
+    moreBookmarks.dataset.from = String(shown);
+    moreBookmarks.title = MB.t("chrome.moreBookmarks");
+    moreBookmarks.setAttribute("aria-label", moreBookmarks.title);
+  }
+  new ResizeObserver(fitBookmarks).observe(els.bookmarksBar);
 
   els.bookmarksBar.addEventListener("click", function (e) {
     var gp = e.target.closest(".bm-group-pill");
@@ -947,19 +991,30 @@
       return;
     }
     var b = e.target.closest(".bm");
-    if (b) MB.openLink(e, b.dataset.url);
+    if (b && b.dataset.url) MB.openLink(e, b.dataset.url);
+    else if (b) openBookmarkMenu(e);
   });
   els.bookmarksBar.addEventListener("auxclick", function (e) {
     var b = e.target.closest(".bm");
-    if (b && e.button === 1) MB.openLink(e, b.dataset.url);
+    if (b && b.dataset.url && e.button === 1) MB.openLink(e, b.dataset.url);
   });
   function openBookmarkMenu(e) {
     var b = e.target.closest(".bm");
     if (!b) return;
     e.preventDefault();
     var r = b.getBoundingClientRect();
-    MB.send({ cmd: "toolbarContextMenu", bookmark: b.dataset.url, x: r.left, y: r.bottom });
+    if (b.dataset.url) {
+      MB.send({ cmd: "toolbarContextMenu", bookmark: b.dataset.url, x: r.left, y: r.bottom });
+      return;
+    }
+    var folder = b.dataset.folder ? Number(b.dataset.folder) : null;
+    MB.send({ cmd: "bookmarksMenu", folder: folder, from: Number(b.dataset.from || 0), x: r.left, y: r.bottom });
   }
+  MB.dragRows(els.bookmarksBar, ".bm:not(.bm-more)", true, function (row, target, after) {
+    if (target.dataset.folder) {
+      MB.send({ cmd: "moveBookmarkToFolder", url: row.dataset.url, folderId: Number(target.dataset.folder) });
+    } else MB.send({ cmd: "placeBookmark", url: row.dataset.url, nextTo: target.dataset.url, after: after });
+  });
   els.bookmarksBar.addEventListener("contextmenu", openBookmarkMenu);
   // WebKit on Linux sends no "contextmenu" for these keys.
   els.bookmarksBar.addEventListener("keydown", function (e) {

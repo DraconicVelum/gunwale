@@ -35,6 +35,7 @@
     "playingAudio": "Son en cours. Cliquez pour le couper",
     "muted": "Son coupé. Cliquez pour le rétablir",
     "bookmarksEmpty": "Les favoris ajoutés avec l’étoile apparaissent ici",
+    "moreBookmarks": "Autres favoris",
     "newPrivateWindow": "Nouvelle fenêtre privée",
     "privateBadge": "Privé",
     "privateBadgeTitle": "Fenêtre privée. L’historique, les cookies et les données de sites ne sont pas enregistrés",
@@ -1504,6 +1505,7 @@
     "notAllowed": "Cette copie appartient au système ou à une autre personne, {app} ne peut donc pas la supprimer. Supprimez-la de la même façon qu’elle a été installée."
   },
   "contextMenu": {
+    "manageBookmarks": "Gérer les favoris",
     "newTabRight": "Nouvel onglet à droite",
     "addToNewGroup": "Ajouter à un nouveau groupe",
     "addToGroup": "Ajouter au groupe",

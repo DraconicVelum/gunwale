@@ -18,7 +18,7 @@
 
   var items = [];
   var folders = [];
-  var activeFolder = "all"; // "all" | "toolbar" | "unfiled" | numeric folder id
+  var activeFolder = "all"; // "all" | "unfiled" | numeric folder id
   var text = "";
   var editing = null; // url of the bookmark being edited
   var refuseAddress = null; // says in its row why the new address was not saved
@@ -75,7 +75,6 @@
         a[i].id !== b[i].id ||
         a[i].name !== b[i].name ||
         (a[i].parentId || null) !== (b[i].parentId || null) ||
-        !!a[i].isToolbar !== !!b[i].isToolbar ||
         a[i].position !== b[i].position
       ) {
         return false;
@@ -122,24 +121,14 @@
     return out;
   }
 
-  function toolbarFolderIds() {
-    var map = {};
-    folders.forEach(function (f) {
-      if (f.isToolbar) map[f.id] = true;
-    });
-    return map;
-  }
-
   function countFolders() {
-    var toolbar = toolbarFolderIds();
-    counts = { all: items.length, toolbar: 0, unfiled: 0, byId: {} };
+    counts = { all: items.length, unfiled: 0, byId: {} };
     items.forEach(function (b) {
       if (b.folderId == null) {
         counts.unfiled += 1;
         return;
       }
       counts.byId[b.folderId] = (counts.byId[b.folderId] || 0) + 1;
-      if (toolbar[b.folderId]) counts.toolbar += 1;
     });
   }
 
@@ -148,10 +137,6 @@
     if (activeFolder === "all") return items;
     if (activeFolder === "unfiled") {
       return items.filter(function (b) { return b.folderId == null; });
-    }
-    if (activeFolder === "toolbar") {
-      var tb = toolbarFolderIds();
-      return items.filter(function (b) { return b.folderId != null && tb[b.folderId]; });
     }
     return items.filter(function (b) { return b.folderId === activeFolder; });
   }
@@ -247,10 +232,6 @@
     if (!text || !counts) countFolders();
     var out = document.createDocumentFragment();
     out.appendChild(folderRow("all", MB.t("bookmarks.allBookmarks"), "bookmark", counts.all));
-    var bar = MB.t("bookmarks.toolbarFolder");
-    // The bar that came from another browser takes the place of ours: two rows would say the same.
-    var imported = folders.some(function (f) { return f.isToolbar && f.parentId == null && f.name === bar; });
-    if (!imported) out.appendChild(folderRow("toolbar", bar, "folder", counts.toolbar));
     out.appendChild(folderRow("unfiled", MB.t("bookmarks.unfiled"), "inbox", counts.unfiled));
     flattenedFolders().forEach(function (entry) {
       var f = entry.folder;
@@ -299,13 +280,7 @@
     var name = newFolderName.value.trim();
     if (!name) return;
     var parentId = typeof activeFolder === "number" ? activeFolder : null;
-    var isToolbar = activeFolder === "toolbar";
-    MB.send({
-      cmd: "createBookmarkFolder",
-      name: name,
-      parentId: parentId,
-      isToolbar: isToolbar,
-    });
+    MB.send({ cmd: "createBookmarkFolder", name: name, parentId: parentId });
     closeNewFolderForm();
     refreshSoon();
   });
@@ -365,10 +340,8 @@
         return;
       }
       var title = input.value.trim();
-      if (title) {
-        MB.send({ cmd: "renameBookmark", url: bookmark.url, title: title });
-        items.forEach(function (b) { if (b.url === bookmark.url) b.title = title; });
-      }
+      MB.send({ cmd: "renameBookmark", url: bookmark.url, title: title });
+      items.forEach(function (b) { if (b.url === bookmark.url) b.title = title; });
       done();
     });
     input.addEventListener("keydown", function (e) {
@@ -417,6 +390,7 @@
   function row(bookmark, selectTemplate) {
     if (editing === bookmark.url) return editRow(bookmark);
     var item = el("div", "list-row");
+    item.dataset.url = bookmark.url;
     var href = L.safeHref(bookmark.url);
     var link = el(href ? "a" : "span", "row-main");
     if (href) link.href = href;
@@ -444,6 +418,10 @@
     item.appendChild(actions);
     return item;
   }
+
+  MB.dragRows(list, ".list-row:not(.editing)", false, function (row, target, after) {
+    MB.send({ cmd: "placeBookmark", url: row.dataset.url, nextTo: target.dataset.url, after: after });
+  });
 
   function renderList() {
     renderedText = text;

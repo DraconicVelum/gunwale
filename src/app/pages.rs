@@ -1628,17 +1628,12 @@ impl Browser {
         self.query(QueryTarget::Page(tab, cap), Query::BookmarkFolders);
     }
 
-    pub(super) fn create_bookmark_folder(&mut self, name: &str, parent_id: Option<i64>, is_toolbar: bool) {
+    pub(super) fn create_bookmark_folder(&mut self, name: &str, parent_id: Option<i64>) {
         if self.is_private() {
             return;
         }
         let tag = self.new_tag(QueryTarget::BookmarkCache);
-        self.storage.send(Job::CreateBookmarkFolder {
-            tag,
-            name: name.trim().to_string(),
-            parent_id,
-            is_toolbar,
-        });
+        self.storage.send(Job::CreateBookmarkFolder { tag, name: name.trim().to_string(), parent_id });
     }
 
     pub(super) fn rename_bookmark_folder(&mut self, id: i64, name: &str) {

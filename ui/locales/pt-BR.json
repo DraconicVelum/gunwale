@@ -35,6 +35,7 @@
     "playingAudio": "Reproduzindo áudio. Clique para silenciar",
     "muted": "Silenciada. Clique para ativar som",
     "bookmarksEmpty": "Os favoritos adicionados pela estrela aparecem aqui",
+    "moreBookmarks": "Mais favoritos",
     "newPrivateWindow": "Nova janela privada",
     "privateBadge": "Privado",
     "privateBadgeTitle": "Janela privada. Histórico, cookies e dados de sites não são salvos",
@@ -1504,6 +1505,7 @@
     "notAllowed": "Esta cópia pertence ao sistema ou a outra pessoa, então o {app} não pode removê-la. Remova-a do mesmo jeito que foi instalada."
   },
   "contextMenu": {
+    "manageBookmarks": "Gerenciar favoritos",
     "newTabRight": "Nova aba à direita",
     "addToNewGroup": "Adicionar a novo grupo",
     "addToGroup": "Adicionar ao grupo",
