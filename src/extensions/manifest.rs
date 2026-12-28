@@ -1,6 +1,6 @@
 //! What an extension says about itself in `manifest.json`: its name, its pages and what it may do.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -23,6 +23,13 @@ pub const HOST_GRANT: &str = "host:";
 pub const OTHER_GRANT: &str = "other:";
 /// The extension reads and changes every website.
 pub const ALL_SITES: &str = "allSites";
+/// It reaches from its background the sites that only its scripts in their pages could work on before.
+pub const BACKGROUND: &str = "background";
+/// Prefix of the entries of [`Details::rights`] that only let its scripts into the pages of a site. The site
+/// itself lets its background in too: with the person's sign-ins, and with no page open.
+const IN_PAGES: &str = "pages:";
+/// Longest name that a host can have.
+const MAX_HOST: usize = 253;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ManifestError {
@@ -283,13 +290,14 @@ pub fn is_per_site(manifest: &Value) -> bool {
     asks && !wanted.iter().any(|w| host_of_pattern(w) == Some("*"))
 }
 
-/// Everything the extension may do from the start, in the words of its manifest. What it can only ask
-/// for later is not in it: the engine shows a question of its own for that.
+/// Everything the extension may do from the start, in the words of its manifest, the sites of its scripts
+/// after [`IN_PAGES`]. What it can only ask for later is not in it: the engine shows a question of its own
+/// for that.
 pub fn rights(manifest: &Value) -> Vec<String> {
     let mut wanted = strings(&manifest["permissions"]);
     wanted.extend(strings(&manifest["host_permissions"]));
     for script in manifest["content_scripts"].as_array().into_iter().flatten() {
-        wanted.extend(strings(&script["matches"]));
+        wanted.extend(strings(&script["matches"]).iter().map(|site| format!("{IN_PAGES}{site}")));
     }
     wanted.retain(|right| !HARMLESS.contains(&right.as_str()));
     wanted.sort();
@@ -297,10 +305,16 @@ pub fn rights(manifest: &Value) -> Vec<String> {
     wanted
 }
 
+/// The site or the permission of a right, and whether only the scripts in its pages have it.
+fn split(right: &str) -> (&str, bool) {
+    right.strip_prefix(IN_PAGES).map_or((right, false), |site| (site, true))
+}
+
 /// `rights` as the person reads them, the widest first. `short`: without what follows from another one.
 pub fn grants(rights: &[String], short: bool) -> Vec<String> {
-    let hosts: BTreeSet<&str> = rights.iter().filter_map(|w| host_of_pattern(w)).filter(|h| !h.is_empty()).collect();
-    let mut keys: BTreeSet<&str> = rights.iter().filter_map(|w| grant_of(w)).collect();
+    let plain_rights = || rights.iter().map(|right| split(right).0);
+    let hosts: BTreeSet<&str> = plain_rights().filter_map(host_of_pattern).filter(|h| !h.is_empty()).collect();
+    let mut keys: BTreeSet<&str> = plain_rights().filter_map(grant_of).collect();
     let everywhere = hosts.contains("*");
     if everywhere {
         keys.insert(ALL_SITES);
@@ -316,8 +330,21 @@ pub fn grants(rights: &[String], short: bool) -> Vec<String> {
         let named = hosts.iter().take(MAX_HOSTS).map(|h| format!("{HOST_GRANT}{}", plain(h, 100)));
         out.splice(0..0, named);
     }
-    let others = rights.iter().filter(|w| !w.contains("://") && *w != "<all_urls>" && grant_of(w).is_none());
+    let others = plain_rights().filter(|w| !w.contains("://") && *w != "<all_urls>" && grant_of(w).is_none());
     out.extend(others.take(MAX_HOSTS).map(|w| format!("{OTHER_GRANT}{}", plain(w, 100))));
+    out
+}
+
+/// What a version with the rights `new` may do that the one with `old` could not, as the person reads it.
+pub fn new_grants(old: &[String], new: &[String]) -> Vec<String> {
+    let known = Rights::of(old);
+    // A site that it works on already says nothing new by its name.
+    let (closer, added): (Vec<String>, Vec<String>) =
+        new_rights(old, new).into_iter().partition(|right| known.covers(&format!("{IN_PAGES}{right}")));
+    let mut out = grants(&added, false);
+    if !closer.is_empty() {
+        out.insert(0, BACKGROUND.to_string());
+    }
     out
 }
 
@@ -336,19 +363,74 @@ fn sites_of(pattern: &str) -> Option<(&str, &str, bool)> {
     })
 }
 
-/// Whether who has `old` can do all that `new` allows.
-fn covers(old: &str, new: &str) -> bool {
-    let (Some((scheme, host, under)), Some((new_scheme, new_host, new_under))) = (sites_of(old), sites_of(new)) else {
-        return old == new;
-    };
-    let is_below = || new_host.strip_suffix(host).is_some_and(|name| name.ends_with('.'));
-    let has_host = host == "*" || (host == new_host && (under || !new_under)) || (under && is_below());
-    has_host && (scheme == "*" || scheme == new_scheme)
+/// The schemes of [`host_of_pattern`], one bit for each. The first one stands for all.
+fn scheme_bit(scheme: &str) -> u8 {
+    ["*", "http", "https", "ws", "wss"].iter().position(|s| *s == scheme).map_or(0, |at| 1 << at)
+}
+
+/// Hosts of match patterns with the schemes that they have there: for that host alone, and for the names
+/// under it too.
+#[derive(Default)]
+struct Sites<'a>(HashMap<&'a str, (u8, u8)>);
+
+impl<'a> Sites<'a> {
+    fn add(&mut self, (scheme, host, under): (&str, &'a str, bool)) {
+        let (alone, below) = self.0.entry(host).or_default();
+        *(if under { below } else { alone }) |= scheme_bit(scheme);
+    }
+
+    /// Whether one of them has all of this site.
+    fn cover(&self, (scheme, host, under): (&str, &str, bool)) -> bool {
+        let wanted = scheme_bit("*") | scheme_bit(scheme);
+        let has = |host: &str, below_only: bool| {
+            self.0.get(host).is_some_and(|(alone, below)| (below | if below_only { 0 } else { *alone }) & wanted != 0)
+        };
+        if has("*", false) || has(host, under) {
+            return true;
+        }
+        // No name is longer: a list of made-up ones must not cost the time of all their parts.
+        host.len() <= MAX_HOST && host.match_indices('.').any(|(at, _)| has(&host[at + 1..], true))
+    }
+}
+
+/// All rights of a version, sorted so that each question about them is a short one: a list can have
+/// thousands of sites.
+struct Rights<'a> {
+    exact: HashSet<&'a str>,
+    /// For the extension itself.
+    sites: Sites<'a>,
+    /// For its scripts in their pages.
+    pages: Sites<'a>,
+}
+
+impl<'a> Rights<'a> {
+    fn of(rights: &'a [String]) -> Self {
+        let mut all = Self { exact: HashSet::new(), sites: Sites::default(), pages: Sites::default() };
+        for right in rights {
+            all.exact.insert(right);
+            let (pattern, in_pages) = split(right);
+            if let Some(site) = sites_of(pattern) {
+                if in_pages { &mut all.pages } else { &mut all.sites }.add(site);
+            }
+        }
+        all
+    }
+
+    /// Whether who has them can do all that `right` allows. Who has a site may work in its pages too, but not
+    /// the other way round.
+    fn covers(&self, right: &str) -> bool {
+        let (pattern, in_pages) = split(right);
+        let has_site = |site| self.sites.cover(site) || (in_pages && self.pages.cover(site));
+        self.exact.contains(right)
+            || (in_pages && self.exact.contains(pattern))
+            || sites_of(pattern).is_some_and(has_site)
+    }
 }
 
 /// What `new` lets an extension do that `old` did not.
 pub fn new_rights(old: &[String], new: &[String]) -> Vec<String> {
-    new.iter().filter(|new| !old.iter().any(|old| covers(old, new))).cloned().collect()
+    let known = Rights::of(old);
+    new.iter().filter(|right| !known.covers(right)).cloned().collect()
 }
 
 fn icon_path(manifest: &Value) -> Option<String> {
@@ -538,6 +620,92 @@ mod tests {
         let rights = |sites: &[String]| rights(&json!({ "host_permissions": sites }));
         assert_eq!(grants(&rights(&many), true), grants(&rights(&new), true), "the panel can't show it");
         assert_eq!(new_rights(&rights(&many), &rights(&new)), ["https://zzz.test/*"]);
+    }
+
+    #[test]
+    fn a_site_for_the_background_is_more_than_a_script_in_its_pages() {
+        let scripts = |sites: &[&str]| rights(&json!({ "content_scripts": [{ "matches": sites }] }));
+        let hosts = |sites: &[&str]| rights(&json!({ "host_permissions": sites }));
+        let all = |sites: &[&str]| [scripts(sites), hosts(sites)].concat();
+        let site = ["https://a.test/*"];
+        assert_eq!(grants(&scripts(&site), true), grants(&hosts(&site), true), "the first question is the same");
+        assert_eq!(new_rights(&scripts(&site), &all(&site)), site);
+        assert_eq!(new_rights(&hosts(&site), &all(&site)), [""; 0], "who has the site may work in its pages");
+        assert_eq!(new_rights(&scripts(&["<all_urls>"]), &hosts(&site)), site);
+        // The person reads what is new about a site that is no news.
+        assert_eq!(new_grants(&scripts(&site), &all(&site)), [BACKGROUND]);
+        assert_eq!(new_grants(&scripts(&["<all_urls>"]), &hosts(&["<all_urls>"])), [BACKGROUND]);
+        assert_eq!(new_grants(&scripts(&site), &hosts(&["https://b.test/*"])), ["host:b.test"]);
+        assert_eq!(new_grants(&scripts(&site), &hosts(&["*://*/*"])), [ALL_SITES]);
+        let both =
+            [hosts(&site), hosts(&["https://b.test/*"]), rights(&json!({ "permissions": ["history"] }))].concat();
+        assert_eq!(new_grants(&scripts(&site), &both), [BACKGROUND, "host:b.test", "past"]);
+        assert_eq!(new_grants(&hosts(&site), &all(&site)), [""; 0]);
+    }
+
+    /// The rule in its plainest form, one against one.
+    fn covers(old: &str, new: &str) -> bool {
+        let ((old, old_in_pages), (new, new_in_pages)) = (split(old), split(new));
+        if old_in_pages && !new_in_pages {
+            return false;
+        }
+        let (Some((scheme, host, under)), Some((new_scheme, new_host, new_under))) = (sites_of(old), sites_of(new))
+        else {
+            return old == new;
+        };
+        let is_below = || new_host.strip_suffix(host).is_some_and(|name| name.ends_with('.'));
+        let has_host = host == "*" || (host == new_host && (under || !new_under)) || (under && is_below());
+        has_host && (scheme == "*" || scheme == new_scheme)
+    }
+
+    #[test]
+    fn long_lists_are_compared_as_one_against_one() {
+        let mut seed = 11u32;
+        let mut pick = |from: &[&str]| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            from[(seed >> 16) as usize % from.len()].to_string()
+        };
+        let mut any = || {
+            if pick(&["", "", "", "", "", "", "x"]) == "x" {
+                return pick(&[
+                    "<all_urls>",
+                    "pages:<all_urls>",
+                    "tabs",
+                    "history",
+                    "file:///*",
+                    "pages:file:///*",
+                    "",
+                    "://",
+                ]);
+            }
+            let (kind, scheme) = (pick(&["", IN_PAGES]), pick(&["*", "http", "https", "ws", "wss", "ftp"]));
+            let (below, sub) = (pick(&["", "", "*."]), pick(&["", "", "b.", "c.b.", "."]));
+            format!(
+                "{kind}{scheme}://{below}{sub}{}/{}",
+                pick(&["a.test", "a.test", "ba.test", "test", "*", ""]),
+                pick(&["*", "x"])
+            )
+        };
+        let mut asked = 0;
+        for _ in 0..3_000 {
+            let (old, new): (Vec<String>, Vec<String>) =
+                ((0..4).map(|_| any()).collect(), (0..6).map(|_| any()).collect());
+            let plain: Vec<String> = new.iter().filter(|n| !old.iter().any(|o| covers(o, n))).cloned().collect();
+            assert_eq!(new_rights(&old, &new), plain, "{old:?} {new:?}");
+            asked += plain.len();
+        }
+        assert!((3_000..17_000).contains(&asked), "both answers are common: {asked}");
+    }
+
+    #[test]
+    fn a_very_long_list_takes_no_time() {
+        // As many as a manifest has room for, on the thread of the window.
+        let sites = |from: u32| (from..from + 100_000).map(|n| format!("https://*.a{n}.test/*")).collect::<Vec<_>>();
+        let (old, new, long) = (sites(0), sites(50_000), vec![format!("https://{}/*", "a.".repeat(2_000_000))]);
+        let begun = std::time::Instant::now();
+        assert_eq!((new_rights(&old, &new).len(), new_rights(&old, &long).len()), (50_000, 1));
+        // One against one these are ten thousand million questions.
+        assert!(begun.elapsed().as_secs() < 5, "{:?}", begun.elapsed());
     }
 
     #[test]

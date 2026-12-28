@@ -2115,7 +2115,10 @@
   };
   handlers.cleared = clearedToast("settings.privacy.cleared");
   handlers.bookmarksDeleted = clearedToast("settings.privacy.bookmarksDeleted");
-  handlers.factoryResetDone = clearedToast("settings.privacy.profileErased");
+  handlers.factoryResetDone = function (msg) {
+    // The engine can't forget extensions that it doesn't run: it does so when it starts again.
+    clearedToast("settings.privacy." + (msg.later ? "profileErasedLater" : "profileErased"))(msg);
+  };
 
   // ------------------------------------------------------------------
   // 9. Autofill & vault (asked from Rust only when the section opens)

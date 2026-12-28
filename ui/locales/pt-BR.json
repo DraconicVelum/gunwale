@@ -558,6 +558,7 @@
       "eraseNote": "Não é possível desfazer. Você precisará confirmar antes.",
       "bookmarksDeleted": "Favoritos excluídos",
       "profileErased": "Perfil apagado",
+      "profileErasedLater": "Perfil apagado. O {app} exclui os dados das suas extensões na próxima vez que abrir.",
       "clearSnapshots": "Snapshots da Máquina do Tempo"
     },
     "adblock": {
@@ -1947,12 +1948,16 @@
     "loading": "Baixando a extensão…",
     "askTitle": "Adicionar {name}?",
     "askUpdateTitle": "Atualizar {name}?",
+    "askReplaceTitle": "Substituir {name}?",
+    "installedNow": "Instalada agora: versão {version} · {origin}",
+    "notProven": "Ela tem o nome ou o ID da que você já tem, mas nada prova que as duas são do mesmo desenvolvedor. Se você substituir, esta também recebe tudo o que a outra salvou. Para mantê-las separadas, cancele e remova a antiga primeiro.",
     "can": "Ela pode:",
     "canNew": "Novo nesta versão:",
     "canNothing": "Ela não pede nenhum acesso especial.",
     "unchecked": "Ela vem do seu computador, não de uma loja. Adicione só se você confia na origem.",
     "addIt": "Adicionar extensão",
     "updateIt": "Atualizar",
+    "replaceIt": "Substituir",
     "cancel": "Cancelar",
     "adding": "Adicionando {name}…",
     "added": "{name} está pronta",
@@ -1963,6 +1968,7 @@
     "grant": {
       "allSites": "Ler e alterar tudo em todos os sites, inclusive o que você digita neles",
       "hosts": "Ler e alterar seus dados em {hosts}",
+      "background": "Ler e alterar seus dados nos sites em que ela funciona, mesmo quando não estão abertos",
       "debugger": "Controlar as páginas que você abre, como as ferramentas de desenvolvedor",
       "programs": "Comunicar-se com outros programas deste computador",
       "past": "Ver quais páginas você abriu antes",

@@ -12,7 +12,7 @@
 //!
 //! This module decides and never touches the engine; `app/extensions.rs` does what it says.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use aes_gcm::aead::OsRng;
@@ -24,6 +24,7 @@ use crate::protocol;
 pub mod crx;
 pub mod install;
 pub mod manifest;
+pub mod sync;
 pub mod zip;
 
 use manifest::Details;
@@ -84,10 +85,18 @@ pub struct Extension {
     /// What that script says in front of an address it wants in a tab: see [`ExtensionStore::tab_to_open`].
     /// Nobody else knows it.
     pub mark: String,
-    /// The version that the engine has, once it said so.
+    /// The version that the engine took, once it said so: this one works.
     pub loaded: Option<String>,
+    /// The engine has to read it once more all the same.
+    pub again: bool,
+    /// It runs in the engine, or did when that was last known. One that is off must not at the next start.
+    pub runs: bool,
     /// The engine was asked to take it, in this version or an older one, and has to be told when it goes.
     pub in_engine: bool,
+    /// The version that worked until now, while it isn't known whether the engine takes this one. It is on
+    /// the disk with the rest: the browser can end in between.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous: Option<Box<Extension>>,
 }
 
 impl Extension {
@@ -97,8 +106,23 @@ impl Extension {
     }
 
     /// Its folder, when it is ours to delete and not the one of a developer.
-    pub fn own_folder(&self) -> Option<&Path> {
-        (self.origin != Origin::Folder).then_some(&self.dir)
+    pub fn own_folder(&self) -> Option<PathBuf> {
+        (self.origin != Origin::Folder).then(|| self.dir.clone())
+    }
+
+    /// The engine has to read this version.
+    pub fn is_due(&self) -> bool {
+        self.enabled && !self.is_loaded()
+    }
+
+    /// The engine has this version as it is on the disk now.
+    fn is_loaded(&self) -> bool {
+        !self.again && self.loaded.as_ref() == Some(&self.version)
+    }
+
+    /// Whether `mark` is the one of its background script, also of the version that the engine still runs.
+    fn has_mark(&self, mark: &str) -> bool {
+        !mark.is_empty() && (self.mark == mark || self.previous.as_ref().is_some_and(|old| old.mark == mark))
     }
 
     /// Address of one of its pages.
@@ -112,7 +136,8 @@ impl Extension {
 #[serde(default, rename_all = "camelCase")]
 pub struct ExtensionStore {
     pub extensions: Vec<Extension>,
-    /// Removed here, but the engine still has them in its profile.
+    /// Removed here, but the engine still has them in its profile. One of them can be in the list again: then
+    /// the engine forgets the old one first, with everything that it saved.
     pub removed: Vec<String>,
     pub auto_update: bool,
     /// Unix time of the last look for newer versions.
@@ -133,6 +158,29 @@ pub enum EngineStep {
     Remove { id: String },
 }
 
+impl Extension {
+    /// See [`ExtensionStore::renew_compat`].
+    fn renew_compat(&mut self) -> bool {
+        // An older version kept less of what it may do.
+        if let Ok(manifest) = manifest::load(&self.dir) {
+            self.rights = manifest::rights(&manifest);
+        }
+        if let Some(path) = self.compat_file.as_deref().and_then(zip::safe_path) {
+            if self.mark.is_empty() {
+                self.mark = new_mark();
+            }
+            if let Err(e) = std::fs::write(self.dir.join(path), background_script(&self.mark)) {
+                tracing::warn!("an extension keeps its older script: {e}");
+                return false;
+            }
+            // The engine has the extension with the older script.
+            self.again = true;
+        }
+        self.compat_version = COMPAT_VERSION;
+        true
+    }
+}
+
 impl ExtensionStore {
     /// Read the list only if there is one: a profile without extensions pays nothing.
     pub fn load_lazy(path: &Path) -> Self {
@@ -145,11 +193,29 @@ impl ExtensionStore {
     }
 
     fn sanitize(&mut self) {
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         self.extensions.retain(|e| crx::is_id(&e.id) && seen.insert(e.id.clone()));
-        self.extensions.truncate(MAX_EXTENSIONS);
-        self.removed.retain(|id| crx::is_id(id) && !seen.contains(id));
-        self.removed.truncate(MAX_EXTENSIONS);
+        for e in &mut self.extensions {
+            // The list of an older version only knows what the engine took.
+            e.in_engine = e.is_in_engine();
+            e.previous = e.previous.take().filter(|old| old.id == e.id && old.previous.is_none());
+        }
+        let too_many = self.extensions.split_off(self.extensions.len().min(MAX_EXTENSIONS));
+        self.removed.extend(too_many.into_iter().filter(|e| e.in_engine).map(|e| e.id));
+        let mut seen = HashSet::new();
+        self.removed.retain(|id| crx::is_id(id) && seen.insert(id.clone()));
+        // Each of them was in the engine once, so there are never many.
+        self.removed.truncate(10 * MAX_EXTENSIONS);
+    }
+
+    /// The folders of all versions in the list.
+    pub fn folders(&self) -> HashSet<PathBuf> {
+        self.extensions
+            .iter()
+            .flat_map(|e| [Some(&e.dir), e.previous.as_ref().map(|old| &old.dir)])
+            .flatten()
+            .cloned()
+            .collect()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -179,13 +245,13 @@ impl ExtensionStore {
         self.extensions.iter_mut().find(|e| e.id == id)
     }
 
-    /// Put a new version in the list. A known extension keeps its place and whether it is on. Returns
-    /// what was there before.
-    pub fn put(&mut self, new: install::Prepared) -> Option<Extension> {
-        let install::Prepared { id, origin, dir, details, compat_file, mark } = new;
-        self.removed.retain(|r| *r != id);
+    /// Put a new version in the list. A known extension keeps its place, and whether it is on and pinned. The
+    /// version that worked until now stays in [`Extension::previous`] until the engine took the new one. Returns
+    /// the folders of versions that nobody goes back to.
+    pub fn put(&mut self, new: install::Prepared) -> Vec<PathBuf> {
+        let install::Prepared { id, origin, dir, details, compat_file, mark, .. } = new;
         let Details { name, description, version, options, icon, grants, rights, button, per_site, notes: _ } = details;
-        let mut new = Extension {
+        let new = Extension {
             id,
             name,
             description,
@@ -204,29 +270,55 @@ impl ExtensionStore {
             compat_version: COMPAT_VERSION,
             mark,
             loaded: None,
+            again: false,
+            runs: false,
             in_engine: false,
+            previous: None,
         };
-        match self.extensions.iter_mut().find(|e| e.id == new.id) {
-            Some(old) => {
-                (new.enabled, new.pinned) = (old.enabled, old.pinned);
-                new.in_engine = old.is_in_engine();
-                Some(std::mem::replace(old, new))
-            }
-            None => {
-                self.extensions.push(new);
-                None
-            }
-        }
+        let Some(e) = self.get_mut(&new.id) else {
+            self.extensions.push(new);
+            return Vec::new();
+        };
+        let mut old = std::mem::replace(e, new);
+        (e.enabled, e.pinned, e.runs, e.in_engine) = (old.enabled, old.pinned, old.runs, old.is_in_engine());
+        let older = old.previous.take().map(|older| *older);
+        let was_asked = old.is_in_engine();
+        // One that is known to work, or else the one that the engine may be reading now.
+        let (kept, spare) = match older {
+            Some(older) if old.loaded.is_none() && (older.loaded.is_some() || !was_asked) => (Some(older), Some(old)),
+            older if was_asked => (Some(old), older),
+            _ => (None, Some(old)),
+        };
+        // The folder of a developer has only one version.
+        e.previous = kept.filter(|old| old.dir != e.dir).map(Box::new);
+        spare.and_then(|old| old.own_folder()).filter(|dir| *dir != e.dir).into_iter().collect()
     }
 
-    /// Take an extension out. Returns its folder if it is ours to delete.
-    pub fn remove(&mut self, id: &str) -> Option<PathBuf> {
-        let at = self.extensions.iter().position(|e| e.id == id)?;
+    /// The engine took the version of the list. Returns the folder of the one before.
+    pub fn accept(&mut self, id: &str) -> Option<PathBuf> {
+        let e = self.get_mut(id)?;
+        (e.loaded, e.again, e.runs) = (Some(e.version.clone()), false, true);
+        e.previous.take()?.own_folder().filter(|dir| *dir != e.dir)
+    }
+
+    /// The version of the list can't be used: the one before takes its place again. Returns the one that goes.
+    pub fn take_back(&mut self, id: &str) -> Option<Extension> {
+        let e = self.get_mut(id)?;
+        let mut old = *e.previous.take()?;
+        (old.enabled, old.pinned, old.runs, old.in_engine) = (e.enabled, e.pinned, e.runs, true);
+        // There can have been one between the two, also before the last start, that the engine took.
+        old.again = true;
+        Some(std::mem::replace(e, old))
+    }
+
+    /// Take an extension out. Returns its folders that are ours to delete.
+    pub fn remove(&mut self, id: &str) -> Vec<PathBuf> {
+        let Some(at) = self.extensions.iter().position(|e| e.id == id) else { return Vec::new() };
         let gone = self.extensions.remove(at);
-        if gone.is_in_engine() {
-            self.removed.push(gone.id);
+        if gone.is_in_engine() && !self.removed.contains(&gone.id) {
+            self.removed.push(gone.id.clone());
         }
-        (gone.origin != Origin::Folder).then_some(gone.dir)
+        [gone.own_folder(), gone.previous.and_then(|old| old.own_folder())].into_iter().flatten().collect()
     }
 
     /// Give the extensions the background script of this version of the browser. The engine reads the
@@ -234,22 +326,10 @@ impl ExtensionStore {
     pub fn renew_compat(&mut self) -> bool {
         let mut changed = false;
         for e in self.extensions.iter_mut().filter(|e| e.compat_version != COMPAT_VERSION) {
-            if e.rights.is_empty() {
-                // An older version kept only what it had shown.
-                e.rights = manifest::load(&e.dir).map(|manifest| manifest::rights(&manifest)).unwrap_or_default();
+            changed |= e.renew_compat();
+            if let Some(old) = &mut e.previous {
+                old.renew_compat();
             }
-            if let Some(path) = e.compat_file.as_deref().and_then(zip::safe_path) {
-                if e.mark.is_empty() {
-                    e.mark = new_mark();
-                }
-                if let Err(e) = std::fs::write(e.dir.join(path), background_script(&e.mark)) {
-                    tracing::warn!("an extension keeps its older script: {e}");
-                    continue;
-                }
-                e.loaded = None;
-            }
-            e.compat_version = COMPAT_VERSION;
-            changed = true;
         }
         changed
     }
@@ -257,7 +337,12 @@ impl ExtensionStore {
     /// Whether the engine has to be told something. It keeps what it has between two starts, so
     /// this is mostly false, and then no web view is needed for it.
     pub fn is_out_of_date(&self) -> bool {
-        !self.removed.is_empty() || self.extensions.iter().any(|e| e.enabled && e.loaded.as_ref() != Some(&e.version))
+        !self.removed.is_empty() || self.extensions.iter().any(|e| e.is_due() || (e.runs && !e.enabled))
+    }
+
+    /// Whether the engine can have no other folder than those of the list.
+    pub fn is_certain(&self) -> bool {
+        self.removed.is_empty() && self.extensions.iter().all(|e| !e.is_in_engine() || e.is_loaded())
     }
 
     /// What is left to do when the engine has the extensions `known` (id, on). The engine also names
@@ -273,10 +358,10 @@ impl ExtensionStore {
         for e in &self.extensions {
             let id = e.id.clone();
             match known.get(id.as_str()) {
+                // One with this id goes first. The next look at the list comes back to it.
+                Some(_) if self.removed.contains(&id) => {}
                 Some(true) if !e.enabled => steps.push(EngineStep::Enable { id, on: false }),
-                _ if e.enabled && e.loaded.as_ref() != Some(&e.version) => {
-                    steps.push(EngineStep::Add { id, dir: e.dir.clone() })
-                }
+                _ if e.is_due() => steps.push(EngineStep::Add { id, dir: e.dir.clone() }),
                 Some(false) if e.enabled => steps.push(EngineStep::Enable { id, on: true }),
                 None if e.enabled => steps.push(EngineStep::Add { id, dir: e.dir.clone() }),
                 _ => {}
@@ -302,7 +387,7 @@ impl ExtensionStore {
             let (mark, asked) = asked.split_once(',')?;
             let (place, address) = asked.split_once(',')?;
             let address = percent_encoding::percent_decode_str(address).decode_utf8().ok()?;
-            if e.mark.is_empty() || mark != e.mark {
+            if !e.has_mark(mark) {
                 return None;
             }
             let url = website(&address).or_else(|| (id_in_url(&address) == Some(id)).then(|| address.into_owned()))?;
@@ -437,11 +522,11 @@ pub fn new_mark() -> String {
 }
 
 /// Raise this with every change of `compat.js`: the installed extensions get the new one.
-pub const COMPAT_VERSION: u32 = 3;
+pub const COMPAT_VERSION: u32 = 4;
 
 /// The folders in `root` that no extension of the list uses: old versions, and what an installation
 /// left behind that did not come to its end.
-pub fn leftovers(root: &Path, used: &[PathBuf]) -> Vec<PathBuf> {
+pub fn leftovers(root: &Path, used: &HashSet<PathBuf>) -> Vec<PathBuf> {
     let entries = std::fs::read_dir(root).into_iter().flatten().flatten();
     entries
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
@@ -461,7 +546,8 @@ mod tests {
 
     fn new(id: &str, version: &str, origin: Origin, dir: impl Into<PathBuf>) -> Prepared {
         let details = Details { name: "Name".into(), version: version.into(), ..Default::default() };
-        Prepared { id: id.into(), origin, dir: dir.into(), details, compat_file: None, mark: String::new() }
+        let (id, dir) = (id.into(), dir.into());
+        Prepared { id, origin, dir, details, compat_file: None, mark: String::new(), is_signed: false }
     }
 
     fn store_with(id: &str, loaded: bool) -> ExtensionStore {
@@ -503,32 +589,68 @@ mod tests {
         assert_eq!(store.plan(&[(A.into(), false)]), []);
         assert_eq!(store.plan(&[]), [], "what is off is not read");
 
-        assert_eq!(store.remove(A), Some(PathBuf::from("one")));
+        assert_eq!(store.remove(A), [PathBuf::from("one")]);
         assert!(store.is_out_of_date() && store.wants_engine() && !store.has_enabled(), "the engine has to forget it");
         assert_eq!(store.plan(&[(A.into(), true), (C.into(), true)]), [EngineStep::Remove { id: A.into() }]);
         assert_eq!(store.plan(&[]), []);
     }
 
     #[test]
-    fn an_update_keeps_the_choice_and_returns_the_old_folder() {
+    fn an_update_keeps_the_choice_and_the_version_that_works() {
         let mut store = store_with(A, true);
         store.put(new(B, "5", Origin::File, "b"));
         let a = store.get_mut(A).unwrap();
         (a.enabled, a.pinned) = (false, true);
-        assert_eq!(store.put(new(A, "2.0", Origin::ChromeStore, "two")).unwrap().dir, PathBuf::from("one"));
+        assert!(store.put(new(A, "2.0", Origin::ChromeStore, "two")).is_empty(), "it can come back");
         let a = store.get(A).unwrap();
-        assert!(a.pinned);
+        assert!(a.pinned && a.in_engine);
         assert_eq!((a.version.as_str(), a.enabled, a.loaded.as_ref()), ("2.0", false, None));
-        assert_eq!(store.extensions[0].id, A);
-        // The folder of a developer is never ours to delete.
-        store.put(new(C, "1", Origin::Folder, "work"));
-        assert_eq!(store.put(new(C, "2", Origin::Folder, "work")).unwrap().own_folder(), None);
-        assert_eq!(store.remove(C), None);
-        assert!(store.removed.is_empty(), "the engine never had it");
+        assert_eq!(
+            (store.extensions[0].id.as_str(), store.extensions[0].previous.as_ref().unwrap().version.as_str()),
+            (A, "1.0")
+        );
+        assert_eq!(store.folders(), ["one", "two", "b"].map(PathBuf::from).into());
+        // Nobody knows whether the one in between works: nobody goes back to it.
+        assert_eq!(store.put(new(A, "3.0", Origin::ChromeStore, "three")), [PathBuf::from("two")]);
+        assert_eq!(store.get(A).unwrap().previous.as_ref().unwrap().version, "1.0");
+        assert_eq!(store.take_back(A).unwrap().version, "3.0");
+        let a = store.get(A).unwrap();
+        assert!(a.pinned && !a.enabled && a.in_engine && a.previous.is_none());
+        assert_eq!((a.version.as_str(), a.loaded.as_deref()), ("1.0", Some("1.0")));
+        assert_eq!(store.take_back(A), None, "there is only one");
+        // Taken, it needs the one before no more.
+        store.put(new(A, "4.0", Origin::ChromeStore, "four"));
+        assert_eq!((store.accept(A), store.accept(A)), (Some("one".into()), None));
+        assert_eq!(store.put(new(B, "6", Origin::File, "b2")), [PathBuf::from("b")], "the engine never had it");
+    }
+
+    #[test]
+    fn a_removed_extension_is_forgotten_before_it_comes_again() {
+        let mut store = store_with(A, true);
+        assert_eq!(store.remove(A), [PathBuf::from("one")]);
+        store.put(new(A, "3.0", Origin::ChromeStore, "three"));
+        assert_eq!(store.removed, [A], "what the old one saved has to go");
+        assert_eq!(store.plan(&[(A.into(), true)]), [EngineStep::Remove { id: A.into() }]);
+        assert!(store.get(A).unwrap().previous.is_none() && !store.get(A).unwrap().in_engine);
+        // Removed once more, before the engine did anything: it still has the first one.
         store.remove(A);
         assert_eq!(store.removed, [A]);
-        store.put(new(A, "3.0", Origin::ChromeStore, "three"));
-        assert!(store.removed.is_empty(), "it is back");
+        assert_eq!(store.plan(&[(A.into(), true)]), [EngineStep::Remove { id: A.into() }]);
+    }
+
+    #[test]
+    fn the_folder_of_a_developer_is_never_ours_to_delete() {
+        let mut store = ExtensionStore::default();
+        store.put(new(C, "1", Origin::Folder, "work"));
+        assert!(store.put(new(C, "2", Origin::Folder, "work")).is_empty());
+        store.get_mut(C).unwrap().in_engine = true;
+        store.put(new(C, "3", Origin::Folder, "work"));
+        assert!(store.get(C).unwrap().previous.is_none(), "it has only one version");
+        assert_eq!(store.accept(C), None);
+        assert!(store.remove(C).is_empty() && store.removed == [C]);
+        store.put(new(B, "1", Origin::File, "b"));
+        store.remove(B);
+        assert_eq!(store.removed, [C], "the engine never had the other one");
     }
 
     #[test]
@@ -546,8 +668,49 @@ mod tests {
         let mark = store.get(A).unwrap().mark.clone();
         assert_eq!(mark.len(), 32, "one from before it had any");
         assert_eq!(std::fs::read_to_string(dir.path().join("c.js")).unwrap(), background_script(&mark));
-        let loaded: Vec<bool> = store.extensions.iter().map(|e| e.loaded.is_some()).collect();
-        assert_eq!(loaded, [false, true, true]);
+        let due: Vec<bool> = store.extensions.iter().map(Extension::is_due).collect();
+        assert_eq!(due, [true, false, false]);
+        // Removed before the engine read it again, it has to be forgotten there all the same.
+        store.remove(A);
+        assert_eq!(store.removed, [A]);
+    }
+
+    #[test]
+    fn a_new_browser_reads_again_what_its_extensions_may_do() {
+        let dir = tempfile::tempdir().unwrap();
+        let manifest =
+            r#"{"manifest_version":3,"name":"a","version":"1","content_scripts":[{"matches":["https://a.test/*"]}]}"#;
+        std::fs::write(dir.path().join("manifest.json"), manifest).unwrap();
+        let mut store = ExtensionStore::default();
+        store.put(new(A, "1", Origin::ChromeStore, dir.path()));
+        store.put(new(B, "1", Origin::ChromeStore, dir.path().join("none")));
+        for e in &mut store.extensions {
+            // As the version before had it: the kind of access is missing.
+            (e.compat_version, e.rights) = (3, vec!["https://a.test/*".into()]);
+        }
+        assert!(store.renew_compat());
+        assert_eq!(store.get(A).unwrap().rights, manifest::rights(&serde_json::from_str(manifest).unwrap()));
+        assert_ne!(store.get(A).unwrap().rights, ["https://a.test/*"]);
+        assert_eq!(store.get(B).unwrap().rights, ["https://a.test/*"], "without a manifest it is as it was");
+    }
+
+    #[test]
+    fn the_list_of_an_older_version_knows_what_the_engine_has() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(EXTENSIONS_FILE);
+        let many: Vec<String> = (0..105)
+            .map(|n| {
+                let id: String = format!("{n:032}").bytes().map(|b| char::from(b'a' + b - b'0')).collect();
+                format!(r#"{{"id":"{id}","version":"1","loaded":"1","dir":"{n}"}}"#)
+            })
+            .collect();
+        std::fs::write(&file, format!(r#"{{"extensions":[{}]}}"#, many.join(","))).unwrap();
+        let store = ExtensionStore::load_lazy(&file);
+        assert!(store.extensions.len() == 100 && store.extensions.iter().all(|e| e.in_engine));
+        assert_eq!(store.removed.len(), 5, "what has no room is not left behind in the engine");
+        let odd = format!(r#"{{"extensions":[{{"id":"{A}","previous":{{"id":"{B}","version":"1"}}}}]}}"#);
+        std::fs::write(&file, odd).unwrap();
+        assert!(ExtensionStore::load_lazy(&file).get(A).unwrap().previous.is_none(), "not one of another");
     }
 
     #[test]
@@ -558,7 +721,7 @@ mod tests {
             format!(r#"{{"extensions":[{{"id":"{A}"}},{{"id":"../x"}},{{"id":"{A}"}}],"removed":["{A}","{B}","no"]}}"#);
         std::fs::write(&file, text).unwrap();
         let store = ExtensionStore::load_lazy(&file);
-        assert_eq!((store.extensions.len(), store.removed.as_slice()), (1, &[B.to_string()][..]));
+        assert_eq!((store.extensions.len(), store.removed.as_slice()), (1, &[A.to_string(), B.to_string()][..]));
         assert!(store.auto_update);
     }
 
@@ -640,6 +803,14 @@ mod tests {
             assert_eq!(ask(A, bad), None, "{bad}");
         }
         assert_eq!(ask(B, ",1,https%3A%2F%2Fb.test%2F"), None, "one without a mark can't be spoken for");
+        // The engine still runs the version from before.
+        let mut updated = store.clone();
+        updated.get_mut(A).unwrap().in_engine = true;
+        updated.put(Prepared { mark: "n3w".into(), ..new(A, "2", Origin::File, "a2") });
+        for (mark, opens) in [("m4rk", true), ("n3w", true), ("old", false)] {
+            let url = format!("{SCHEME}{A}/{GATE}#{mark},1,https%3A%2F%2Fb.test%2F");
+            assert_eq!(updated.tab_to_open(&url, "https://a.test/", false).is_some(), opens, "{mark}");
+        }
         store.get_mut(A).unwrap().enabled = false;
         assert_eq!(store.tab_to_open(&page, &page, true), None, "it is off");
     }
@@ -687,7 +858,7 @@ mod tests {
             std::fs::write(d.join("a"), "x").unwrap();
         }
         std::fs::write(dir.path().join("file"), "x").unwrap();
-        assert_eq!(leftovers(dir.path(), std::slice::from_ref(&used)), [old]);
-        assert!(leftovers(&dir.path().join("none"), &[]).is_empty());
+        assert_eq!(leftovers(dir.path(), &[used].into()), [old]);
+        assert!(leftovers(&dir.path().join("none"), &HashSet::new()).is_empty());
     }
 }

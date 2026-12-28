@@ -7,7 +7,7 @@
 //! panel belong to the window where they are.
 
 use std::cell::{Ref, RefCell, RefMut};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -18,6 +18,7 @@ use super::overlay::PanelKind;
 use super::windows::News;
 use super::{Browser, UserEvent};
 use crate::extensions::install::{self, InstallError, Prepared, Source};
+use crate::extensions::sync::{EngineSync, Question, Todo};
 use crate::extensions::{
     self, EngineStep, Extension, ExtensionStore, Origin, PopupTarget, StoreItem, TabPlace, UPDATE_INTERVAL_SECS,
     manifest,
@@ -32,14 +33,6 @@ use crate::tabs::{Placement, TabId};
 use crate::updater;
 use crate::webview::PopupSignal;
 
-/// The engine is asked again after its steps, in case one of them left something to do.
-const MAX_ROUNDS: u8 = 3;
-/// An answer of the engine that takes longer than this never comes: the view through which it was asked
-/// can close meanwhile. Its list is there at once, and reading a large extension takes some seconds.
-const LIST_LIMIT: Duration = Duration::from_secs(10);
-const STEP_LIMIT: Duration = Duration::from_secs(45);
-/// How often it is asked again then.
-const ENGINE_TRIES: u8 = 2;
 /// A question takes no yes before it was on screen for this long: the click may have been meant for
 /// what was there before.
 const QUESTION_GUARD: Duration = Duration::from_millis(500);
@@ -59,9 +52,13 @@ const RETRY_CHECK: Duration = Duration::from_secs(3600);
 pub enum ExtensionEvent {
     /// The files are ready, or not. The number tells which question this answers.
     Prepared(u64, Box<Result<Prepared, InstallError>>),
-    /// The extensions that the engine has (id, on). The number is that of the question.
+    /// Whether the list is on the disk. The number is that of the question ([`Question`]).
+    Saved(u64, bool),
+    /// The extensions that the engine has (id, on).
     Listed(u64, Option<Vec<(String, bool)>>),
     Stepped(u64, EngineStep, bool),
+    /// Whether the list says that the engine has to forget them all at its next start.
+    ForgetsLater(bool),
     /// A newer version is ready.
     Found(Box<Prepared>),
     /// The look for newer versions is over; whether every store answered.
@@ -80,7 +77,12 @@ impl ExtensionEvent {
                 }
             }
             Self::Found(prepared) => prepared.discard(),
-            Self::Listed(..) | Self::Stepped(..) | Self::Checked(_) | Self::Popup(..) => {}
+            Self::Saved(..)
+            | Self::Listed(..)
+            | Self::Stepped(..)
+            | Self::ForgetsLater(_)
+            | Self::Checked(_)
+            | Self::Popup(..) => {}
         }
     }
 }
@@ -89,8 +91,8 @@ impl ExtensionEvent {
 #[derive(Debug)]
 enum Review {
     Loading,
-    /// The person has to agree. True: to a new version of one that is there.
-    Asking(Box<Prepared>, bool),
+    /// The person has to agree. With the folder of the one that is there already, whose place it takes.
+    Asking(Box<Prepared>, Option<PathBuf>),
     /// The engine reads it, from this folder.
     Adding(String, PathBuf),
     Added(String),
@@ -135,39 +137,25 @@ pub(super) fn menu_row(item: &ExtensionMenuItem) -> serde_json::Value {
     top
 }
 
+/// What the engine does with the extensions after a factory reset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Forgets {
+    /// It has nothing of them any more, or can't be asked (false).
+    Now(bool),
+    /// It is at it: [`Browser::clear_step_done`] hears of the end.
+    Soon,
+    /// It runs none of them now, and forgets them at its next start. `clear_step_done` hears whether that is
+    /// written down.
+    Later,
+}
+
 /// What every normal window has in common.
 #[derive(Default)]
 struct Shared {
-    store: ExtensionStore,
-    /// The engine is busy with its list, and answers the window with this number.
-    syncing: Option<u32>,
-    /// Something changed meanwhile, or that window closed.
-    sync_again: bool,
-    /// The engine was asked at least once since the start.
-    synced: bool,
-    rounds: u8,
-    steps: VecDeque<EngineStep>,
-    /// Counts what the engine is asked: an answer that comes after all is not about the last question.
-    asked: u64,
-    /// When the last one is given up.
-    answer_by: Option<Instant>,
-    /// How often that happened since the engine was last up to date.
-    given_up: u8,
-    /// Whether each extension of the list runs, as the engine said it last.
-    runs: HashMap<String, bool>,
-    /// What the engine has of an extension until it takes the new version. It comes back if the engine
-    /// refuses that one.
-    before: HashMap<String, Extension>,
-    /// Versions that the engine refused. They are not fetched again.
-    failed: HashMap<String, String>,
-    /// Folders of removed extensions, to delete once the engine let them go.
-    gone: Vec<(String, PathBuf)>,
-    /// Folders that an earlier run left behind. The engine may use one of them until it matches the list.
-    leftovers: Vec<PathBuf>,
+    /// The list, and what the engine has of it.
+    sync: EngineSync,
     /// New versions that may do more than the ones before: the person has to agree.
     waiting: HashMap<String, Prepared>,
-    /// The engine refused these.
-    refused: HashSet<String>,
     /// The window with this number looks for newer versions.
     checking: Option<u32>,
     next_check: Option<Instant>,
@@ -203,7 +191,7 @@ pub(super) struct Extensions {
 
 impl Extensions {
     pub fn load(path: &std::path::Path) -> Self {
-        let shared = Shared { store: ExtensionStore::load_lazy(path), ..Shared::default() };
+        let shared = Shared { sync: EngineSync::new(ExtensionStore::load_lazy(path)), ..Shared::default() };
         Self { shared: Rc::new(RefCell::new(shared)), ..Self::default() }
     }
 
@@ -213,53 +201,17 @@ impl Extensions {
     }
 
     pub fn wants_engine(&self) -> bool {
-        self.shared.borrow().store.wants_engine()
+        self.shared.borrow().sync.has_engine()
     }
 }
 
 impl Shared {
-    /// The person's choice has not reached the engine, although nothing is on its way any more.
-    fn is_stuck(&self, e: &Extension) -> bool {
-        self.syncing.is_none() && self.runs.get(&e.id).is_some_and(|runs| *runs != e.enabled)
-    }
-
-    /// The engine has the new version of `id`, or nothing of it any more. Returns the folders that it has
-    /// left.
-    fn let_go(&mut self, id: &str) -> Vec<PathBuf> {
-        let mut folders: Vec<PathBuf> = Vec::new();
-        self.gone.retain(|(gone, dir)| {
-            let stays = gone != id;
-            if !stays {
-                folders.push(dir.clone());
-            }
-            stays
-        });
-        folders.extend(self.before.remove(id).and_then(|old| old.own_folder().map(PathBuf::from)));
-        // The folder of a file that was added twice.
-        folders.retain(|dir| self.store.get(id).is_none_or(|e| e.dir != *dir));
-        folders
-    }
-
-    /// The engine doesn't take the new version of `id`: the one from before stays, if there was one.
-    /// Returns the folder that nobody needs.
-    fn take_back(&mut self, id: &str) -> Option<PathBuf> {
-        let mut old = self.before.remove(id)?;
-        let e = self.store.get_mut(id)?;
-        (old.enabled, old.pinned, old.in_engine) = (e.enabled, e.pinned, true);
-        if self.gone.iter().any(|(gone, _)| gone == id) {
-            // There was one between the two, and the engine may have taken it.
-            old.loaded = None;
-        }
-        let refused = std::mem::replace(e, old);
-        self.failed.insert(refused.id.clone(), refused.version.clone());
-        refused.own_folder().map(PathBuf::from)
-    }
-
     /// When to look for newer versions: once a day, and never right at the start.
     fn plan_check(&mut self, now: Instant) {
-        let wanted = self.store.auto_update && self.store.extensions.iter().any(|e| e.enabled && e.origin.is_store());
+        let store = &self.sync.store;
+        let wanted = store.auto_update && store.extensions.iter().any(|e| e.enabled && e.origin.is_store());
         self.next_check = wanted.then(|| {
-            let due = self.store.last_check.saturating_add(UPDATE_INTERVAL_SECS).saturating_sub(unix_now());
+            let due = store.last_check.saturating_add(UPDATE_INTERVAL_SECS).saturating_sub(unix_now());
             let wait = due.clamp(0, UPDATE_INTERVAL_SECS) as u64;
             now + Duration::from_secs(wait.max(updater::STARTUP_DELAY_SECS + 10))
         });
@@ -288,7 +240,7 @@ impl Browser {
 
     /// There are extensions, but the engine was started without them.
     fn extensions_need_restart(&self) -> bool {
-        self.shared().store.has_enabled() && !self.engine_switches.extensions
+        self.shared().sync.needs_restart()
     }
 
     /// Called once for each window, when its first tabs are open.
@@ -299,27 +251,24 @@ impl Browser {
         }
         let (root, file) = (self.extensions_dir(), self.paths.extensions_file());
         // No list beside a file of it: it could not be read, and nobody knows which folders are used.
-        let is_lost = self.shared().store == ExtensionStore::default()
+        let is_lost = self.shared().sync.store == ExtensionStore::default()
             && (file.exists() || crate::config::set_aside(&file).exists());
-        if root.exists() && !is_lost {
-            let used: Vec<PathBuf> = self.shared().store.extensions.iter().map(|e| e.dir.clone()).collect();
-            self.shared_mut().leftovers = extensions::leftovers(&root, &used);
-        }
-        if !self.engine_switches.extensions || !self.shared().store.is_out_of_date() {
-            self.remove_leftovers();
-        }
-        if self.engine_switches.extensions {
-            let (renewed, out_of_date) = {
-                let mut shared = self.shared_mut();
+        let left = if root.exists() && !is_lost {
+            extensions::leftovers(&root, &self.shared().sync.store.folders())
+        } else {
+            Vec::new()
+        };
+        let todo = self.shared_mut().sync.wake(left);
+        self.carry_out(todo);
+        let is_out_of_date = {
+            let mut shared = self.shared_mut();
+            if shared.sync.has_engine() {
                 shared.plan_check(Instant::now());
-                (shared.store.renew_compat(), shared.store.is_out_of_date())
-            };
-            if renewed {
-                self.save_extensions();
             }
-            if out_of_date {
-                self.sync_extensions();
-            }
+            shared.sync.has_engine() && shared.sync.store.is_out_of_date()
+        };
+        if is_out_of_date {
+            self.sync_extensions();
         }
     }
 
@@ -332,12 +281,7 @@ impl Browser {
                 shared.checking = None;
                 shared.next_check = Some(Instant::now() + RETRY_CHECK);
             }
-            let was_syncing = shared.syncing == Some(self.number);
-            if was_syncing {
-                (shared.syncing, shared.answer_by) = (None, None);
-                shared.sync_again = true;
-            }
-            was_syncing
+            shared.sync.leave(self.number)
         };
         if was_syncing {
             self.tell_windows(News::Extensions);
@@ -348,13 +292,11 @@ impl Browser {
     pub(super) fn follow_extensions(&mut self) {
         self.close_lost_extension_pages();
         self.show_extensions_again();
-        let was_left = {
-            let mut shared = self.shared_mut();
-            shared.syncing.is_none() && std::mem::take(&mut shared.sync_again)
-        };
-        if was_left {
-            self.sync_extensions();
+        let todo = self.shared_mut().sync.resume(self.number, Instant::now());
+        if let Some(todo) = todo {
+            self.carry_out(todo);
         }
+        self.tell_review();
         self.tell_reset();
     }
 
@@ -362,17 +304,28 @@ impl Browser {
         self.paths.data_dir.join(extensions::EXTENSIONS_DIR)
     }
 
+    /// The list as it goes to the disk. None: there is no file, as before the first extension.
+    fn list_for_disk(&self) -> Option<Vec<u8>> {
+        let shared = self.shared();
+        let store = &shared.sync.store;
+        (*store != ExtensionStore::default()).then(|| serde_json::to_vec_pretty(store).unwrap_or_default())
+    }
+
     fn save_extensions(&self) {
         if !self.has_extensions() {
             return;
         }
-        let shared = self.shared();
-        if shared.store == ExtensionStore::default() {
-            // As it was before the first one.
-            self.storage.send(Job::RemoveFile { path: self.paths.extensions_file() });
-        } else {
-            self.save_file(self.paths.extensions_file(), &shared.store);
-        }
+        let path = self.paths.extensions_file();
+        self.storage.send(match self.list_for_disk() {
+            Some(bytes) => Job::SaveFile { path, bytes },
+            None => Job::RemoveFile { path },
+        });
+    }
+
+    /// Whether the list is on the disk as it is now, once what was sent there before is done.
+    fn ask_disk(&self, told: impl FnOnce(bool) + Send + 'static) {
+        let (path, wanted) = (self.paths.extensions_file(), self.list_for_disk());
+        self.storage.send(Job::ReadFile { path, respond: Box::new(move |found| told(found == wanted)) });
     }
 
     fn extension_events(&self) -> impl Fn(ExtensionEvent) + Clone + Send + use<> {
@@ -385,12 +338,14 @@ impl Browser {
     pub(super) fn on_extension_event(&mut self, event: ExtensionEvent) {
         match event {
             ExtensionEvent::Prepared(question, result) => self.on_extension_prepared(question, *result),
-            ExtensionEvent::Listed(asked, known) if self.is_last_question(asked) => self.on_extensions_listed(known),
-            ExtensionEvent::Stepped(asked, step, ok) if self.is_last_question(asked) => {
-                self.on_extension_step(step, ok);
+            ExtensionEvent::Saved(asked, ok) => self.on_sync_answer(asked, |sync, now| sync.on_saved(ok, now)),
+            ExtensionEvent::Listed(asked, known) => {
+                self.on_sync_answer(asked, |sync, now| sync.on_list(known, now));
             }
-            // The engine did it after all, only too late: the next look at its list tells.
-            ExtensionEvent::Listed(..) | ExtensionEvent::Stepped(..) => {}
+            ExtensionEvent::Stepped(asked, step, ok) => {
+                self.on_sync_answer(asked, |sync, now| sync.on_step(step, ok, now));
+            }
+            ExtensionEvent::ForgetsLater(ok) => self.clear_step_done(ok),
             ExtensionEvent::Found(prepared) => self.on_extension_update(*prepared),
             ExtensionEvent::Checked(answered) => self.on_extensions_checked(answered),
             ExtensionEvent::Popup(popup, signal) if popup == self.extensions.popup => self.on_extension_popup(signal),
@@ -417,7 +372,7 @@ impl Browser {
     fn add_store_extension(&mut self, item: StoreItem) {
         if self.is_private() {
             self.set_review(Review::Failed("private"));
-        } else if self.extensions_need_restart() && self.shared().store.get(&item.id).is_some_and(|e| e.enabled) {
+        } else if self.extensions_need_restart() && self.shared().sync.store.get(&item.id).is_some_and(|e| e.enabled) {
             // It is there already, and only waits for the restart.
             self.set_review(Review::Added(item.id));
         } else {
@@ -435,7 +390,7 @@ impl Browser {
         ) {
             return;
         }
-        let known = self.shared().store.get(&item.id).is_some();
+        let known = self.shared().sync.store.get(&item.id).is_some();
         if remove && known {
             self.set_review(Review::Removing(item.id));
         } else if !remove {
@@ -500,28 +455,35 @@ impl Browser {
             return;
         }
         self.extensions.review = Some(match result {
-            Ok(prepared) => {
-                let (known, is_full) = {
-                    let shared = self.shared();
-                    (shared.store.get(&prepared.id).is_some(), shared.store.is_full())
-                };
-                if is_full && !known {
+            Ok(prepared) => match self.place_for(&prepared.id) {
+                Ok(installed) => Review::Asking(Box::new(prepared), installed),
+                Err(full) => {
                     prepared.discard();
-                    Review::Failed("full")
-                } else {
-                    Review::Asking(Box::new(prepared), known)
+                    full
                 }
-            }
+            },
             Err(e) => Review::Failed(e.key()),
         });
         self.show_review();
+    }
+
+    /// The folder of the extension with this id that is there now, if any. An error when there is no room for a
+    /// new one.
+    fn place_for(&self, id: &str) -> Result<Option<PathBuf>, Review> {
+        let shared = self.shared();
+        match shared.sync.store.get(id) {
+            Some(installed) => Ok(Some(installed.dir.clone())),
+            None if shared.sync.store.is_full() => Err(Review::Failed("full")),
+            None => Ok(None),
+        }
     }
 
     /// Show the question about a new version that may do more.
     pub(super) fn review_extension_update(&mut self, id: &str) {
         let waiting = self.shared_mut().waiting.remove(id);
         let Some(prepared) = waiting else { return };
-        self.set_review(Review::Asking(Box::new(prepared), true));
+        let installed = self.shared().sync.store.get(id).map(|e| e.dir.clone());
+        self.set_review(Review::Asking(Box::new(prepared), installed));
         self.extensions_changed();
     }
 
@@ -537,15 +499,26 @@ impl Browser {
         }
         // Only a question that is on screen can be answered.
         match self.extensions.review.take() {
-            Some(Review::Asking(prepared, _)) => {
+            Some(Review::Asking(prepared, shown)) => {
+                // Another window can have added or changed one while this question was on the screen.
+                let installed = match self.place_for(&prepared.id) {
+                    Ok(installed) => installed,
+                    Err(full) => {
+                        prepared.discard();
+                        self.set_review(full);
+                        return;
+                    }
+                };
+                if installed != shown {
+                    // The answer was about something else: the person sees first whose place it takes.
+                    self.extensions.review = Some(Review::Asking(prepared, installed));
+                    self.show_review();
+                    return;
+                }
                 let (id, dir) = (prepared.id.clone(), prepared.dir.clone());
                 self.put_extension(*prepared);
-                if let Some(e) = self.shared_mut().store.get_mut(&id) {
-                    e.enabled = true;
-                }
-                self.save_extensions();
-                let runs = self.engine_switches.extensions;
-                self.extensions.review = Some(if runs { Review::Adding(id, dir) } else { Review::Added(id) });
+                self.shared_mut().sync.enable(&id, true);
+                self.extensions.review = Some(Review::Adding(id, dir));
                 self.show_review();
                 self.sync_extensions();
             }
@@ -558,37 +531,16 @@ impl Browser {
         }
     }
 
+    /// `sync_extensions` comes after it.
     fn put_extension(&mut self, prepared: Prepared) {
-        let unused = {
+        {
             let mut shared = self.shared_mut();
-            let (id, dir) = (prepared.id.clone(), prepared.dir.clone());
-            shared.refused.remove(&id);
-            shared.failed.remove(&id);
-            if let Some(older) = shared.waiting.remove(&id) {
+            if let Some(older) = shared.waiting.remove(&prepared.id) {
                 older.discard();
             }
-            let old = shared.store.put(prepared);
+            shared.sync.put(prepared);
             shared.plan_check(Instant::now());
-            match old {
-                // The engine has this one, and not a newer one that it never got to read.
-                Some(old) if old.is_in_engine() && !shared.before.contains_key(&id) => {
-                    shared.before.insert(id, old);
-                    None
-                }
-                old => {
-                    let old = old.and_then(|old| old.own_folder().map(PathBuf::from)).filter(|old| *old != dir);
-                    if shared.syncing.is_some() {
-                        // The engine may be reading it right now.
-                        shared.gone.extend(old.map(|old| (id, old)));
-                        None
-                    } else {
-                        old
-                    }
-                }
-            }
-        };
-        self.remove_folders(unused);
-        self.save_extensions();
+        }
         self.extensions_changed();
     }
 
@@ -596,213 +548,103 @@ impl Browser {
     // The engine
     // ------------------------------------------------------------------
 
-    /// Make the engine match the list. It answers through [`ExtensionEvent`].
+    /// Make the engine match the list ([`EngineSync`]). It answers through [`ExtensionEvent`].
     fn sync_extensions(&mut self) {
-        if !self.engine_switches.extensions {
-            // Nothing holds the files, and the next start reads the list anyway.
-            let unused: Vec<PathBuf> = {
-                let shared = &mut *self.shared_mut();
-                let before = shared.before.drain().filter_map(|(_, old)| old.own_folder().map(PathBuf::from));
-                let unused = shared.gone.drain(..).map(|(_, dir)| dir).chain(before).collect::<Vec<_>>();
-                unused.into_iter().filter(|dir| shared.store.extensions.iter().all(|e| e.dir != *dir)).collect()
-            };
-            self.remove_folders(unused);
-            return;
-        }
-        {
-            let mut shared = self.shared_mut();
-            if shared.syncing.is_some() {
-                shared.sync_again = true;
-                return;
-            }
-            shared.rounds = 0;
-        }
-        self.ask_engine_for_extensions();
+        let todo = self.shared_mut().sync.start(self.number, Instant::now());
+        self.carry_out(todo);
     }
 
     /// A website opens: see once whether the engine still has what it should.
     pub(super) fn check_extensions_once(&mut self) {
-        if self.engine_switches.extensions && !self.shared().synced {
+        if self.engine_switches.extensions && self.shared().sync.is_unasked() {
             self.sync_extensions();
         }
     }
 
-    /// The number of the next question to the engine, which has to answer within `limit`.
-    fn next_question(&self, limit: Duration) -> u64 {
-        let mut shared = self.shared_mut();
-        shared.syncing = Some(self.number);
-        shared.answer_by = Some(Instant::now() + limit);
-        shared.asked += 1;
-        shared.asked
-    }
-
-    fn is_last_question(&self, asked: u64) -> bool {
-        let shared = self.shared();
-        shared.asked == asked && shared.syncing == Some(self.number)
-    }
-
-    fn ask_engine_for_extensions(&mut self) {
-        let asked = self.next_question(LIST_LIMIT);
-        {
-            let mut shared = self.shared_mut();
-            shared.synced = true;
-            shared.rounds += 1;
+    /// The answer to question `asked`. One that comes too late says nothing: the engine did it after all, and the
+    /// next look at its list tells.
+    fn on_sync_answer(&mut self, asked: u64, answer: impl FnOnce(&mut EngineSync, Instant) -> Todo) {
+        let todo = {
+            let sync = &mut self.shared_mut().sync;
+            sync.is_open(asked, self.number).then(|| answer(sync, Instant::now()))
+        };
+        if let Some(todo) = todo {
+            self.carry_out(todo);
         }
+    }
+
+    fn carry_out(&mut self, todo: Todo) {
+        if todo.save {
+            self.save_extensions();
+        }
+        self.remove_folders(todo.folders);
+        if let Some((asked, question)) = todo.ask {
+            self.ask_for_sync(asked, question);
+        }
+        if todo.is_over {
+            self.on_sync_over();
+        }
+    }
+
+    fn ask_for_sync(&mut self, asked: u64, question: Question) {
         let send = self.extension_events();
-        match self.views.site_profile() {
-            Ok(view) => platform::list_extensions(view, move |known| send(ExtensionEvent::Listed(asked, known))),
+        if question == Question::Saved {
+            self.ask_disk(move |ok| send(ExtensionEvent::Saved(asked, ok)));
+            return;
+        }
+        let view = match self.views.site_profile() {
+            Ok(view) => view,
             Err(e) => {
                 tracing::error!("the extensions can't be reached: {e}");
-                self.finish_sync();
+                let todo = self.shared_mut().sync.on_unreachable(Instant::now());
+                self.carry_out(todo);
+                return;
+            }
+        };
+        match question {
+            Question::Saved => {}
+            Question::List => {
+                platform::list_extensions(view, move |known| send(ExtensionEvent::Listed(asked, known)));
+            }
+            Question::Step(step) => {
+                platform::change_extension(view, step.clone(), move |ok| {
+                    send(ExtensionEvent::Stepped(asked, step, ok));
+                });
             }
         }
     }
 
-    fn on_extensions_listed(&mut self, known: Option<Vec<(String, bool)>>) {
-        let Some(known) = known else {
-            self.finish_sync();
-            return;
-        };
-        let (left, nothing_to_do) = {
-            let shared = &mut *self.shared_mut();
-            let has = |id: &str| known.iter().any(|(known, _)| known == id);
-            shared.store.removed.retain(|id| has(id));
-            let of_list = known.iter().filter(|(id, _)| shared.store.get(id).is_some());
-            shared.runs = of_list.cloned().collect();
-            let let_go: Vec<String> = shared.gone.iter().map(|(id, _)| id.clone()).filter(|id| !has(id)).collect();
-            let left: Vec<PathBuf> = let_go.iter().flat_map(|id| shared.let_go(id)).collect();
-            shared.steps = shared.store.plan(&known).into();
-            (left, shared.steps.is_empty())
-        };
-        self.remove_folders(left);
-        if nothing_to_do {
-            self.finish_sync();
-        } else {
-            self.next_extension_step();
-        }
+    /// The engine and the list are as equal as they get now.
+    fn on_sync_over(&mut self) {
+        self.tell_review();
+        self.extensions_changed();
+        self.tell_reset();
     }
 
-    fn next_extension_step(&mut self) {
-        let next = self.shared_mut().steps.pop_front();
-        let Some(step) = next else {
-            let rounds = self.shared().rounds;
-            if rounds < MAX_ROUNDS {
-                // The engine keeps an extension off that was off before it got a new version.
-                self.ask_engine_for_extensions();
-            } else {
-                self.finish_sync();
-            }
-            return;
-        };
-        if let EngineStep::Add { id, .. } = &step {
-            // On the disk before the engine has it: an end right after that must not leave one behind
-            // that the list doesn't know.
-            let is_new =
-                self.shared_mut().store.get_mut(id).is_some_and(|e| !std::mem::replace(&mut e.in_engine, true));
-            if is_new {
-                self.save_extensions();
-            }
-        }
-        let (asked, send) = (self.next_question(STEP_LIMIT), self.extension_events());
-        match self.views.site_profile() {
-            Ok(view) => {
-                platform::change_extension(view, step.clone(), move |ok| send(ExtensionEvent::Stepped(asked, step, ok)))
-            }
-            Err(e) => {
-                tracing::error!("the extensions can't be reached: {e}");
-                self.finish_sync();
-            }
-        }
-    }
-
-    fn on_extension_step(&mut self, step: EngineStep, ok: bool) {
-        let left: Vec<PathBuf> = {
-            let shared = &mut *self.shared_mut();
-            match step {
-                EngineStep::Add { id, dir } => {
-                    // It may have been changed again while the engine was reading it.
-                    let is_this = shared.store.get(&id).is_some_and(|e| e.dir == dir);
-                    match shared.store.get_mut(&id).filter(|_| is_this) {
-                        Some(e) if ok => {
-                            e.loaded = Some(e.version.clone());
-                            shared.let_go(&id)
-                        }
-                        Some(_) if shared.before.contains_key(&id) => {
-                            tracing::warn!("the engine keeps the version before of {id}");
-                            shared.take_back(&id).into_iter().collect()
-                        }
-                        Some(e) => {
-                            e.enabled = false;
-                            shared.refused.insert(id);
-                            Vec::new()
-                        }
-                        None => Vec::new(),
-                    }
-                }
-                EngineStep::Remove { id } if ok => {
-                    shared.store.removed.retain(|r| *r != id);
-                    shared.let_go(&id)
-                }
-                EngineStep::Enable { id, on } if ok => {
-                    shared.runs.insert(id, on);
-                    Vec::new()
-                }
-                // The list of the engine still says how it is: see `is_stuck`.
-                EngineStep::Remove { .. } | EngineStep::Enable { .. } => Vec::new(),
-            }
-        };
-        self.remove_folders(left);
-        self.next_extension_step();
-    }
-
-    fn finish_sync(&mut self) {
-        let again = {
-            let mut shared = self.shared_mut();
-            (shared.syncing, shared.answer_by) = (None, None);
-            shared.steps.clear();
-            std::mem::take(&mut shared.sync_again)
-        };
-        if again {
-            self.sync_extensions();
+    /// What waits here for the engine goes on, also when another window asked it: the page of a store, and the
+    /// panel that says how it went.
+    fn tell_review(&mut self) {
+        if !self.shared().sync.is_idle() {
             return;
         }
-        let is_done = !self.shared().store.is_out_of_date();
-        if is_done {
-            self.shared_mut().given_up = 0;
-            self.remove_leftovers();
-        }
-        self.save_extensions();
         if let Some(tab) = self.extensions.store_tab.take()
             && self.tabs.get(tab).is_some_and(|t| extensions::store_item(&t.url).is_some())
         {
             self.reload_view(tab);
         }
-        if let Some(Review::Adding(id, dir)) = &self.extensions.review {
-            let is_there = {
-                let shared = self.shared();
-                shared.store.get(id).is_some_and(|e| e.enabled && e.loaded.is_some() && e.dir == *dir)
-            };
-            self.extensions.review = Some(if is_there { Review::Added(id.clone()) } else { Review::Failed("refused") });
-            self.show_review();
-        }
-        self.extensions_changed();
-        self.tell_reset();
-    }
-
-    /// The engine never answered the last question. The next one goes through a view that is there now.
-    fn give_up_answer(&mut self) {
-        let again = {
-            let mut shared = self.shared_mut();
-            (shared.syncing, shared.answer_by) = (None, None);
-            shared.given_up += 1;
-            shared.given_up <= ENGINE_TRIES
+        let Some(Review::Adding(id, dir)) = &self.extensions.review else { return };
+        let review = {
+            let sync = &self.shared().sync;
+            // Without an engine for them it waits for the restart.
+            let is_ready = |e: &Extension| e.enabled && e.dir == *dir && !(e.is_due() && sync.has_engine());
+            match (sync.store.get(id).is_some_and(is_ready), sync.has_disk_failed()) {
+                (true, _) => Review::Added(id.clone()),
+                (false, true) => Review::Failed("disk"),
+                (false, false) => Review::Failed("refused"),
+            }
         };
-        tracing::warn!("the engine doesn't answer about the extensions");
-        if again {
-            self.sync_extensions();
-        } else {
-            self.finish_sync();
-        }
+        self.extensions.review = Some(review);
+        self.show_review();
     }
 
     /// Only what lies in our own folder: the list is a file that somebody can change.
@@ -811,16 +653,11 @@ impl Browser {
         folders.into_iter().filter(|dir| dir.parent() == Some(&root)).for_each(install::remove_folder);
     }
 
-    fn remove_leftovers(&mut self) {
-        let left = std::mem::take(&mut self.shared_mut().leftovers);
-        self.remove_folders(left);
-    }
-
     /// The factory reset goes on when the engine forgot the extensions, or can't.
     fn tell_reset(&mut self) {
         let (is_over, ok) = {
-            let shared = self.shared();
-            (shared.syncing.is_none() && !shared.sync_again, shared.store.removed.is_empty())
+            let sync = &self.shared().sync;
+            (sync.is_idle(), sync.store.removed.is_empty())
         };
         if is_over && std::mem::take(&mut self.extensions.reset_waits) {
             self.clear_step_done(ok);
@@ -834,20 +671,23 @@ impl Browser {
     pub(super) fn set_extension_enabled(&mut self, id: &str, enabled: bool) {
         {
             let mut shared = self.shared_mut();
-            let Some(e) = shared.store.get_mut(id) else { return };
-            e.enabled = enabled;
-            shared.refused.remove(id);
+            if !shared.sync.enable(id, enabled) {
+                return;
+            }
+            if enabled {
+                // It missed the newer versions while it was off.
+                shared.sync.store.last_check = 0;
+            }
             shared.plan_check(Instant::now());
         }
         self.close_lost_extension_pages();
-        self.save_extensions();
         self.sync_extensions();
         self.extensions_changed();
     }
 
     /// The pages of an extension go with it.
     fn close_lost_extension_pages(&mut self) {
-        let is_on = |id: &str| self.shared().store.get(id).is_some_and(|e| e.enabled);
+        let is_on = |id: &str| self.shared().sync.store.get(id).is_some_and(|e| e.enabled);
         let is_lost = |url: &str| extensions::id_in_url(url).is_some_and(|id| !is_on(id));
         let open: Vec<TabId> = self.tabs.tabs().iter().filter(|t| is_lost(&t.url)).map(|t| t.id).collect();
         for tab in open {
@@ -868,46 +708,45 @@ impl Browser {
         {
             let shared = &mut *self.shared_mut();
             for id in ids {
-                let dir = shared.store.remove(id);
-                shared.gone.extend(dir.map(|dir| (id.clone(), dir)));
+                shared.sync.remove(id);
                 if let Some(waiting) = shared.waiting.remove(id) {
                     waiting.discard();
                 }
-                shared.refused.remove(id);
-                shared.failed.remove(id);
-                shared.runs.remove(id);
             }
             shared.plan_check(Instant::now());
         }
         self.close_lost_extension_pages();
-        self.save_extensions();
         self.sync_extensions();
         self.extensions_changed();
     }
 
-    /// The browser is reset to how it came. Returns whether that worked, or `None` while the engine still
-    /// has to forget something: [`clear_step_done`](Self::clear_step_done) hears of the end.
-    pub(super) fn remove_all_extensions(&mut self) -> Option<bool> {
-        let ids: Vec<String> = self.shared().store.extensions.iter().map(|e| e.id.clone()).collect();
+    /// The browser is reset to how it came.
+    pub(super) fn remove_all_extensions(&mut self) -> Forgets {
+        let ids: Vec<String> = self.shared().sync.store.extensions.iter().map(|e| e.id.clone()).collect();
         {
-            let store = &mut self.shared_mut().store;
+            let store = &mut self.shared_mut().sync.store;
             (store.auto_update, store.last_check) = (true, 0);
         }
         self.take_out(&ids);
-        if !self.engine_switches.extensions {
-            // The engine runs none, and forgets what it knows of them at the next start.
-            return Some(true);
-        }
-        let (waits, ok) = {
-            let shared = self.shared();
-            (shared.syncing.is_some(), shared.store.removed.is_empty())
+        let (has_engine, is_idle, is_forgotten) = {
+            let sync = &self.shared().sync;
+            (sync.has_engine(), sync.is_idle(), sync.store.removed.is_empty())
         };
-        self.extensions.reset_waits = waits;
-        (!waits).then_some(ok)
+        if has_engine {
+            self.extensions.reset_waits = !is_idle;
+            return if is_idle { Forgets::Now(is_forgotten) } else { Forgets::Soon };
+        }
+        if is_forgotten {
+            return Forgets::Now(true);
+        }
+        // The engine runs without extensions, so it can't be told to forget what they saved.
+        let send = self.extension_events();
+        self.ask_disk(move |ok| send(ExtensionEvent::ForgetsLater(ok)));
+        Forgets::Later
     }
 
     pub(super) fn open_extension_options(&mut self, id: &str) {
-        let url = self.shared().store.get(id).and_then(|e| Some(e.page_url(e.options.as_deref()?)));
+        let url = self.shared().sync.store.get(id).and_then(|e| Some(e.page_url(e.options.as_deref()?)));
         let Some(url) = url else { return };
         self.hide_overlay();
         self.open_extension_page(&url);
@@ -916,7 +755,7 @@ impl Browser {
     /// Show a page of an extension in a tab, the same one if it is open already.
     fn open_extension_page(&mut self, url: &str) {
         let id = extensions::id_in_url(url);
-        let is_on = id.is_some_and(|id| self.shared().store.get(id).is_some_and(|e| e.enabled));
+        let is_on = id.is_some_and(|id| self.shared().sync.store.get(id).is_some_and(|e| e.enabled));
         if !is_on || !self.engine_switches.extensions {
             return;
         }
@@ -931,7 +770,7 @@ impl Browser {
 
     /// Something in the engine wants a tab with an address of an extension.
     pub(super) fn on_extension_page_wanted(&mut self, url: &str, source: &str, by_person: bool) {
-        let wanted = self.shared().store.tab_to_open(url, source, by_person);
+        let wanted = self.shared().sync.store.tab_to_open(url, source, by_person);
         let Some(tab) = wanted.filter(|_| self.engine_switches.extensions) else { return };
         match tab.place {
             TabPlace::Behind => self.open_behind(self.tabs.active_id(), &tab.url, Placement::AfterActive),
@@ -956,7 +795,7 @@ impl Browser {
     pub(super) fn send_pinned_extensions(&mut self) {
         let pinned: Vec<serde_json::Value> = {
             let shared = self.shared();
-            let shown = shared.store.extensions.iter().filter(|e| e.enabled && e.pinned);
+            let shown = shared.sync.store.extensions.iter().filter(|e| e.enabled && e.pinned);
             shown.map(|e| json!({ "id": e.id, "name": e.name, "icon": e.icon })).collect()
         };
         let is_shown = self.chrome_ready && self.shows_extensions();
@@ -969,7 +808,7 @@ impl Browser {
     pub(super) fn pin_extension(&mut self, id: &str, pinned: bool) {
         {
             let mut shared = self.shared_mut();
-            let Some(e) = shared.store.get_mut(id) else { return };
+            let Some(e) = shared.sync.store.get_mut(id) else { return };
             e.pinned = pinned;
         }
         self.save_extensions();
@@ -981,7 +820,7 @@ impl Browser {
     }
 
     pub(super) fn show_extension_menu(&mut self, id: &str, x: f64, y: f64) {
-        let Some(e) = self.shared().store.get(id).cloned() else { return };
+        let Some(e) = self.shared().sync.store.get(id).cloned() else { return };
         let text = |key: &str| i18n::t(&self.config.language, key);
         let mut rows = vec![json!({ "label": e.name, "icon": "puzzle", "disabled": true })];
         rows.push(json!({ "type": "separator" }));
@@ -1007,7 +846,7 @@ impl Browser {
             "extensionOptions" => self.open_extension_options(id),
             "pinExtension" => self.pin_extension(id, true),
             "unpinExtension" => self.pin_extension(id, false),
-            "removeExtension" if self.shared().store.get(id).is_some() => {
+            "removeExtension" if self.shared().sync.store.get(id).is_some() => {
                 self.set_review(Review::Removing(id.to_string()));
             }
             "manageExtensions" => self.open_internal_with_hash(InternalPage::Settings, "extensions"),
@@ -1028,7 +867,7 @@ impl Browser {
     /// The person used an extension: in the list, or with its button in the toolbar at `at` (right edge,
     /// bottom).
     pub(super) fn run_extension(&mut self, id: &str, at: Option<(f64, f64)>) {
-        let on = self.shared().store.get(id).filter(|e| e.enabled).cloned();
+        let on = self.shared().sync.store.get(id).filter(|e| e.enabled).cloned();
         let Some(e) = on else { return };
         if !self.engine_switches.extensions {
             // The list says that it waits for a restart.
@@ -1129,7 +968,7 @@ impl Browser {
     pub(super) fn set_extension_auto_update(&mut self, on: bool) {
         {
             let mut shared = self.shared_mut();
-            shared.store.auto_update = on;
+            shared.sync.store.auto_update = on;
             shared.plan_check(Instant::now());
         }
         self.save_extensions();
@@ -1145,12 +984,13 @@ impl Browser {
             shared.checking = Some(self.number);
             shared.next_check = None;
             // A version that waits for an answer, or that the engine refused, is not fetched again.
-            let version = |e: &Extension| match (shared.waiting.get(&e.id), shared.failed.get(&e.id)) {
+            let version = |e: &Extension| match (shared.waiting.get(&e.id), shared.sync.failed_version(&e.id)) {
                 (Some(new), _) => new.details.version.clone(),
-                (None, Some(failed)) => failed.clone(),
+                (None, Some(failed)) => failed.to_string(),
                 (None, None) => e.version.clone(),
             };
-            let from_stores = shared.store.extensions.iter().filter(|e| e.origin.is_store());
+            // One that is off waits until it is on again: the engine wouldn't take a new version of it.
+            let from_stores = shared.sync.store.extensions.iter().filter(|e| e.enabled && e.origin.is_store());
             from_stores.map(|e| (e.id.clone(), e.origin, version(e))).collect()
         };
         self.extensions_changed();
@@ -1171,7 +1011,7 @@ impl Browser {
         let asks_for_more = {
             let shared = self.shared();
             // The person can have put a file or a folder in its place while this one was on its way.
-            let old = shared.store.get(&new.id).filter(|e| e.origin == new.origin);
+            let old = shared.sync.store.get(&new.id).filter(|e| e.origin == new.origin);
             let old = old.filter(|e| manifest::is_newer(&new.details.version, &e.version));
             old.map(|old| !manifest::new_rights(&old.rights, &new.details.rights).is_empty())
         };
@@ -1196,10 +1036,10 @@ impl Browser {
             let mut shared = self.shared_mut();
             shared.checking = None;
             if answered {
-                shared.store.last_check = unix_now();
+                shared.sync.store.last_check = unix_now();
                 shared.plan_check(Instant::now());
             } else {
-                shared.next_check = shared.store.auto_update.then(|| Instant::now() + RETRY_CHECK);
+                shared.next_check = shared.sync.store.auto_update.then(|| Instant::now() + RETRY_CHECK);
             }
         }
         if answered {
@@ -1228,11 +1068,13 @@ impl Browser {
     pub(super) fn tick_extensions(&mut self, now: Instant) -> Option<Instant> {
         let (is_late, is_due) = {
             let shared = self.shared();
-            let mine = shared.answer_by.filter(|_| shared.syncing == Some(self.number));
-            (mine.is_some_and(|at| now >= at), shared.next_check.is_some_and(|at| now >= at))
+            let answer_by = shared.sync.deadline(self.number);
+            (answer_by.is_some_and(|at| now >= at), shared.next_check.is_some_and(|at| now >= at))
         };
         if is_late {
-            self.give_up_answer();
+            tracing::warn!("the engine doesn't answer about the extensions");
+            let todo = self.shared_mut().sync.give_up(now);
+            self.carry_out(todo);
         }
         if is_due {
             self.update_extensions();
@@ -1243,7 +1085,7 @@ impl Browser {
         let popup = self.views.drop_closed_extension_popup(now);
         let (next_check, answer_by) = {
             let shared = self.shared();
-            (shared.next_check, shared.answer_by.filter(|_| shared.syncing == Some(self.number)))
+            (shared.next_check, shared.sync.deadline(self.number))
         };
         // The answer would go with the view through which the engine was asked.
         let helper = if answer_by.is_none() { self.views.drop_idle_site_helper(now) } else { None };
@@ -1299,25 +1141,31 @@ impl Browser {
     fn review_content(&self) -> Option<serde_json::Value> {
         let shared = self.shared();
         let known = |id: &str| {
-            let e = shared.store.get(id)?;
+            let e = shared.sync.store.get(id)?;
             Some(json!({ "id": e.id, "name": e.name, "icon": e.icon, "hasPopup": e.button, "pinned": e.pinned }))
         };
         let (state, mut content) = match self.extensions.review.as_ref()? {
             Review::Loading => ("loading", json!({})),
-            Review::Asking(prepared, update) => {
+            Review::Asking(prepared, _) => {
                 let d = &prepared.details;
-                // What the version from before could not do is said first.
-                let old = shared.store.get(&prepared.id);
-                let added = old.map(|old| manifest::grants(&manifest::new_rights(&old.rights, &d.rights), false));
+                let old = shared.sync.store.get(&prepared.id);
+                // A signature, or the same folder: else it only has the id or the name of the one that is there.
+                let is_same = |old: &Extension| prepared.is_signed || old.dir == prepared.dir;
                 let content = json!({
                     "name": d.name,
                     "version": d.version,
                     "icon": d.icon,
                     "grants": d.grants,
-                    "added": added.unwrap_or_default(),
+                    // What the version from before could not do is said first.
+                    "added": old.map(|old| manifest::new_grants(&old.rights, &d.rights)).unwrap_or_default(),
                     "notes": d.notes,
                     "origin": prepared.origin,
-                    "update": update,
+                    "installed": old.map(|old| json!({
+                        "name": old.name,
+                        "version": old.version,
+                        "origin": old.origin,
+                        "isSame": is_same(old),
+                    })),
                 });
                 ("asking", content)
             }
@@ -1336,7 +1184,7 @@ impl Browser {
     /// Data of the list under the button in the toolbar.
     pub(super) fn extensions_content(&self) -> serde_json::Value {
         let shared = self.shared();
-        let on = shared.store.extensions.iter().filter(|e| e.enabled);
+        let on = shared.sync.store.extensions.iter().filter(|e| e.enabled);
         let items: Vec<serde_json::Value> = on
             .map(|e| {
                 json!({
@@ -1353,7 +1201,7 @@ impl Browser {
             "panel": "extensions",
             "appearance": self.appearance_payload(),
             "items": items,
-            "isEmpty": shared.store.is_empty(),
+            "isEmpty": shared.sync.store.is_empty(),
             "restart": self.extensions_need_restart(),
             "interrupts": self.restart_interrupts(),
         })
@@ -1362,7 +1210,7 @@ impl Browser {
     pub(super) fn send_extensions(&self, tab: TabId, cap: Capability) {
         let shared = self.shared();
         let item = |e: &Extension| {
-            let is_stuck = self.engine_switches.extensions && shared.is_stuck(e);
+            let is_stuck = shared.sync.is_stuck(e);
             json!({
                 "id": e.id,
                 "name": e.name,
@@ -1376,16 +1224,16 @@ impl Browser {
                 "grants": e.grants,
                 "options": e.enabled && self.engine_switches.extensions && e.options.is_some(),
                 "waiting": shared.waiting.contains_key(&e.id),
-                "refused": shared.refused.contains(&e.id),
+                "refused": shared.sync.is_refused(&e.id),
             })
         };
         let state = json!({
             "type": "extensions",
-            "items": shared.store.extensions.iter().map(item).collect::<Vec<_>>(),
+            "items": shared.sync.store.extensions.iter().map(item).collect::<Vec<_>>(),
             "restart": self.extensions_need_restart(),
             "interrupts": self.restart_interrupts(),
             "checking": shared.checking.is_some(),
-            "autoUpdate": shared.store.auto_update,
+            "autoUpdate": shared.sync.store.auto_update,
         });
         self.send_to_page(tab, cap, &state);
     }
@@ -1393,7 +1241,7 @@ impl Browser {
     /// The open page is about an extension that the browser does not have yet.
     pub(super) fn offers_extension(&self, url: &str) -> bool {
         self.shows_extensions()
-            && extensions::store_item(url).is_some_and(|item| self.shared().store.get(&item.id).is_none())
+            && extensions::store_item(url).is_some_and(|item| self.shared().sync.store.get(&item.id).is_none())
     }
 }
 
@@ -1431,72 +1279,6 @@ mod tests {
         assert_eq!(tree.commands(), [2, 4, 5]);
     }
 
-    /// A list with one extension that the engine has, and a newer version of it.
-    fn shared_with_update() -> Shared {
-        let made = |version: &str| Prepared {
-            id: "a".repeat(32),
-            origin: Origin::ChromeStore,
-            dir: PathBuf::from(version),
-            details: manifest::Details { version: version.into(), ..Default::default() },
-            compat_file: None,
-            mark: String::new(),
-        };
-        let mut shared = Shared::default();
-        shared.store.put(made("1"));
-        let e = &mut shared.store.extensions[0];
-        (e.loaded, e.in_engine, e.pinned) = (Some("1".into()), true, true);
-        let old = shared.store.put(made("2")).unwrap();
-        shared.before.insert(old.id.clone(), old);
-        shared
-    }
-
-    #[test]
-    fn a_version_that_the_engine_refuses_leaves_the_one_before() {
-        let id = "a".repeat(32);
-        let mut shared = shared_with_update();
-        shared.store.extensions[0].enabled = false; // the person's choice from meanwhile
-        assert_eq!(shared.take_back(&id), Some("2".into()), "its files go");
-        let e = shared.store.get(&id).unwrap();
-        assert_eq!((e.version.as_str(), e.dir.clone(), e.loaded.as_deref()), ("1", "1".into(), Some("1")));
-        assert!(e.pinned && !e.enabled && !shared.store.is_out_of_date());
-        assert_eq!(shared.failed.get(&id).map(String::as_str), Some("2"), "it is not fetched every day");
-        assert_eq!(shared.take_back(&id), None, "there is only one");
-    }
-
-    #[test]
-    fn files_stay_until_the_engine_has_left_them() {
-        let id = "a".repeat(32);
-        let mut shared = shared_with_update();
-        shared.gone.push(("b".repeat(32), "other".into()));
-        assert_eq!(shared.let_go(&id), [PathBuf::from("1")]);
-        assert_eq!((shared.let_go(&id).len(), shared.gone.len()), (0, 1), "the other one is still there");
-        // A newer one came while the engine was reading "2": it may have that, so "1" is read again.
-        let mut shared = shared_with_update();
-        shared.gone.push((id.clone(), "between".into()));
-        shared.take_back(&id);
-        assert!(shared.store.is_out_of_date());
-        assert_eq!(shared.let_go(&id), [PathBuf::from("between")]);
-        // Added again before the engine let it go: the folder in use stays.
-        let dir = shared.store.remove(&id).unwrap();
-        shared.gone.extend([(id.clone(), dir.clone()), (id.clone(), "2-again".into())]);
-        shared.store.extensions.push(Extension { id: id.clone(), dir: "2-again".into(), ..Default::default() });
-        assert_eq!(shared.let_go(&id), [dir]);
-    }
-
-    #[test]
-    fn a_choice_that_did_not_reach_the_engine_is_said() {
-        let mut shared = shared_with_update();
-        let e = Extension { enabled: false, ..shared.store.extensions[0].clone() };
-        assert!(!shared.is_stuck(&e), "the engine has said nothing yet");
-        shared.runs.insert(e.id.clone(), true);
-        assert!(shared.is_stuck(&e), "it runs on");
-        shared.syncing = Some(1);
-        assert!(!shared.is_stuck(&e), "the change is on its way");
-        shared.syncing = None;
-        shared.runs.insert(e.id.clone(), false);
-        assert!(!shared.is_stuck(&e));
-    }
-
     #[test]
     fn newer_versions_are_looked_for_once_a_day() {
         let now = Instant::now();
@@ -1510,7 +1292,7 @@ mod tests {
             origin: Origin::ChromeStore,
             ..Default::default()
         });
-        state.store = store;
+        state.sync.store = store;
         state.plan_check(now);
         let wait = state.next_check.unwrap() - now;
         assert!(
@@ -1518,19 +1300,19 @@ mod tests {
             "never at the start: {wait:?}"
         );
 
-        state.store.last_check = unix_now();
+        state.sync.store.last_check = unix_now();
         state.plan_check(now);
         assert!(state.next_check.unwrap() - now > Duration::from_secs(23 * 3600));
         // A clock that was wrong must not stop it for good.
-        state.store.last_check = i64::MAX;
+        state.sync.store.last_check = i64::MAX;
         state.plan_check(now);
         assert!(state.next_check.unwrap() - now <= Duration::from_secs(24 * 3600));
 
         let changes: [fn(&mut ExtensionStore); 3] =
             [|s| s.auto_update = false, |s| s.extensions[0].enabled = false, |s| s.extensions[0].origin = Origin::File];
         for change in changes {
-            let mut other = Shared { store: state.store.clone(), ..Default::default() };
-            change(&mut other.store);
+            let mut other = Shared { sync: EngineSync::new(state.sync.store.clone()), ..Default::default() };
+            change(&mut other.sync.store);
             other.plan_check(now);
             assert_eq!(other.next_check, None);
         }

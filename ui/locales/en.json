@@ -558,6 +558,7 @@
       "eraseNote": "These can't be undone. You'll be asked to confirm first.",
       "bookmarksDeleted": "Bookmarks deleted",
       "profileErased": "Profile erased",
+      "profileErasedLater": "Profile erased. {app} deletes the data of your extensions at its next start.",
       "clearSnapshots": "Time Machine snapshots"
     },
     "adblock": {
@@ -1947,12 +1948,16 @@
     "loading": "Getting the extension…",
     "askTitle": "Add {name}?",
     "askUpdateTitle": "Update {name}?",
+    "askReplaceTitle": "Replace {name}?",
+    "installedNow": "Installed now: version {version} · {origin}",
+    "notProven": "It has the name or the ID of the one you have, but nothing proves that both are from the same developer. If you replace it, this one also gets everything that it saved. To keep them apart, cancel and remove the old one first.",
     "can": "It can:",
     "canNew": "New in this version:",
     "canNothing": "It asks for no special access.",
     "unchecked": "This comes from your computer, not from a store. Add it only if you trust where you got it.",
     "addIt": "Add extension",
     "updateIt": "Update",
+    "replaceIt": "Replace",
     "cancel": "Cancel",
     "adding": "Adding {name}…",
     "added": "{name} is ready",
@@ -1963,6 +1968,7 @@
     "grant": {
       "allSites": "Read and change everything on all websites, also what you type there",
       "hosts": "Read and change your data on {hosts}",
+      "background": "Read and change your data on the websites it works on, also when they aren't open",
       "debugger": "Control the pages you open, as developer tools do",
       "programs": "Talk to other programs on this computer",
       "past": "See which pages you opened before",

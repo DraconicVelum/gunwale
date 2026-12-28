@@ -558,6 +558,7 @@
       "eraseNote": "Ces actions sont irréversibles. Une confirmation vous sera demandée.",
       "bookmarksDeleted": "Favoris supprimés",
       "profileErased": "Profil effacé",
+      "profileErasedLater": "Profil effacé. {app} supprimera les données de vos extensions à son prochain démarrage.",
       "clearSnapshots": "Captures de la machine à remonter le temps"
     },
     "adblock": {
@@ -1947,12 +1948,16 @@
     "loading": "Récupération de l'extension…",
     "askTitle": "Ajouter {name} ?",
     "askUpdateTitle": "Mettre à jour {name} ?",
+    "askReplaceTitle": "Remplacer {name} ?",
+    "installedNow": "Installée actuellement : version {version} · {origin}",
+    "notProven": "Elle porte le nom ou l'identifiant de celle que vous avez, mais rien ne prouve que les deux viennent du même développeur. Si vous la remplacez, celle-ci reçoit aussi tout ce que l'autre a enregistré. Pour les garder séparées, annulez et supprimez d'abord l'ancienne.",
     "can": "Elle peut :",
     "canNew": "Nouveau dans cette version :",
     "canNothing": "Elle ne demande aucun accès particulier.",
     "unchecked": "Elle vient de votre ordinateur, pas d'une boutique. Ajoutez-la seulement si vous faites confiance à sa provenance.",
     "addIt": "Ajouter l'extension",
     "updateIt": "Mettre à jour",
+    "replaceIt": "Remplacer",
     "cancel": "Annuler",
     "adding": "Ajout de {name}…",
     "added": "{name} est prête",
@@ -1963,6 +1968,7 @@
     "grant": {
       "allSites": "Lire et modifier tout sur tous les sites, y compris ce que vous y tapez",
       "hosts": "Lire et modifier vos données sur {hosts}",
+      "background": "Lire et modifier vos données sur les sites où elle fonctionne, même quand ils ne sont pas ouverts",
       "debugger": "Contrôler les pages que vous ouvrez, comme les outils de développement",
       "programs": "Communiquer avec d'autres programmes de cet ordinateur",
       "past": "Voir quelles pages vous avez ouvertes auparavant",

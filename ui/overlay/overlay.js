@@ -1526,11 +1526,24 @@
     }
 
     if (content.state === "asking") {
-      title = MB.t(content.update ? "extensions.askUpdateTitle" : "extensions.askTitle", { name: name });
+      // Whose place it takes, and whether it is known to be the next version of that one.
+      var there = content.installed;
+      var isOther = !!there && !there.isSame;
+      title = MB.t("extensions." + (!there ? "askTitle" : isOther ? "askReplaceTitle" : "askUpdateTitle"), {
+        name: isOther ? there.name : name,
+      });
       glyph = extensionIcon(content);
-      var origin = { chromeStore: "fromChrome", edgeStore: "fromEdge", file: "fromFileOrigin", folder: "fromFolderOrigin" };
-      body.appendChild(el("p", "note", MB.t("extensions." + (origin[content.origin] || "fromFileOrigin")) + " · " +
+      var origins = { chromeStore: "fromChrome", edgeStore: "fromEdge", file: "fromFileOrigin", folder: "fromFolderOrigin" };
+      var originOf = function (item) { return MB.t("extensions." + (origins[item.origin] || "fromFileOrigin")); };
+      body.appendChild(el("p", "note", originOf(content) + " · " +
         MB.t("extensions.version", { version: content.version || "" })));
+      if (there) {
+        body.appendChild(el("p", "note", MB.t("extensions.installedNow", {
+          version: there.version || "",
+          origin: originOf(there),
+        })));
+      }
+      if (isOther) body.appendChild(el("p", "note warn", MB.t("extensions.notProven")));
       var said = function (heading, texts) {
         if (!texts.length) return;
         body.appendChild(el("h3", "section-title", MB.t(heading)));
@@ -1539,7 +1552,7 @@
         body.appendChild(list);
       };
       var texts = grantTexts(content.grants);
-      if (content.update) said("extensions.canNew", grantTexts(content.added));
+      if (there) said("extensions.canNew", grantTexts(content.added));
       said("extensions.can", texts);
       if (!texts.length) body.appendChild(el("p", "note", MB.t("extensions.canNothing")));
       (content.notes || []).forEach(function (note) {
@@ -1550,7 +1563,7 @@
       }
       actions.append(
         button("btn", MB.t("extensions.cancel"), answer(false)),
-        yes(content.update ? "extensions.updateIt" : "extensions.addIt")
+        yes("extensions." + (!there ? "addIt" : isOther ? "replaceIt" : "updateIt"))
       );
     } else if (content.state === "added") {
       title = MB.t("extensions.added", { name: name });

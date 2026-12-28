@@ -527,6 +527,8 @@ struct ClearJob {
     reply: Option<(TabId, Capability)>,
     pending: u8,
     ok: bool,
+    /// A part of it is only done at the next start.
+    later: bool,
     is_factory_reset: bool,
 }
 

@@ -102,6 +102,25 @@ fn a_tab_keeps_its_place_whatever_is_looked_for() {
 }
 
 #[test]
+fn a_new_tab_page_is_the_active_tab_and_the_first_one() {
+    run(
+        &background_script("m4rk"),
+        // No website is open.
+        r#"
+        open.length = 0;
+        var place = function (tabs) { return tabs.map(function (t) { return t.id + "@" + t.index + t.url; }).join(); };
+        keep("active", chrome.tabs.query({ active: true, currentWindow: true }).then(place));
+        keep("first", chrome.tabs.query({ active: true, index: 0 }).then(place));
+        keep("second", chrome.tabs.query({ active: true, index: 1 }).then(place));
+        keep("behind", chrome.tabs.query({ active: false }).then(place));
+        keep("site", chrome.tabs.query({ active: true, url: "https://a.example/" }).then(place));
+        "#,
+        r#"JSON.stringify([answers.active, answers.first, answers.second, answers.behind, answers.site])"#,
+        r#"["-1@0chrome://newtab/","-1@0chrome://newtab/","","",""]"#,
+    );
+}
+
+#[test]
 fn the_background_says_who_it_is_when_it_opens_a_tab() {
     run(
         &background_script("m4rk"),

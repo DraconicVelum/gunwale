@@ -243,8 +243,9 @@ function (popup, mark) {
       t.active = t.highlighted = t.id === now.id;
       if (now.id >= 0) t.windowId = now.windowId;
     });
+    // Without a website on screen the active tab is one that the engine doesn't have.
+    if (active === true && now.id < 0 && !Object.keys(rest).length) all = [Object.assign({}, now)];
     if (typeof wanted.index === "number") all = all.filter(function (t) { return t.index === wanted.index; });
-    if (active === true && now.id < 0 && !Object.keys(rest).length) return [Object.assign({}, now)];
     return typeof active === "boolean" ? all.filter(function (t) { return t.active === active; }) : all;
   }
 

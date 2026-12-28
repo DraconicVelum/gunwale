@@ -105,6 +105,9 @@ pub struct Prepared {
     pub compat_file: Option<String>,
     /// See [`super::Extension::mark`].
     pub mark: String,
+    /// The owner of the key that makes the id signed it. Without that anybody can use the id or the name of
+    /// another extension.
+    pub is_signed: bool,
 }
 
 impl Prepared {
@@ -160,7 +163,7 @@ fn prepare(source: &Source, root: &Path, language: &str) -> Result<Prepared, Ins
             let details = manifest::details(dir, &manifest, language);
             // The files of a developer are theirs: nothing is written there.
             let (dir, mark) = (dir.clone(), String::new());
-            Ok(Prepared { id, origin: Origin::Folder, dir, details, compat_file: None, mark })
+            Ok(Prepared { id, origin: Origin::Folder, dir, details, compat_file: None, mark, is_signed: false })
         }
         Source::File(path) => {
             if fs::metadata(path)?.len() > MAX_PACKAGE {
@@ -213,7 +216,8 @@ fn unpack(
     let written = write_files(&archive, &dir).and_then(|()| finish(&dir, key, &mark));
     let result = written.map(|(id, manifest, compat_file)| {
         let details = manifest::details(&dir, &manifest, language);
-        Prepared { id, origin, dir: dir.clone(), details, compat_file, mark }
+        // Nothing gets here with a signature that is wrong.
+        Prepared { id, origin, dir: dir.clone(), details, compat_file, mark, is_signed: package.is_some() }
     });
     if result.is_err() {
         let _ = fs::remove_dir_all(&dir);

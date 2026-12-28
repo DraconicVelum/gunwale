@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
+use super::extensions::Forgets;
 use super::windows::News;
 use super::{
     Browser, ClearJob, DownloadNotice, KeyringRequest, MigrationPayload, PendingDownload, QueryTarget,
@@ -1287,7 +1288,7 @@ impl Browser {
             }
             return;
         }
-        self.clearing = Some(ClearJob { reply, pending, ok: true, is_factory_reset: false });
+        self.clearing = Some(ClearJob { reply, pending, ok: true, later: false, is_factory_reset: false });
         if db_pending {
             let tag = self.new_tag(QueryTarget::Clear);
             let what = ClearSelection {
@@ -1467,9 +1468,11 @@ impl Browser {
         self.stats.take_delta();
         self.storage.send(Job::ResetStats);
 
-        let pending = 2 + u8::from(self.clear_machine(None)) + u8::from(extensions.is_none());
-        let ok = vault.is_ok() && extensions != Some(false);
-        self.clearing = Some(ClearJob { reply, pending, ok, is_factory_reset: true });
+        let waits = matches!(extensions, Forgets::Soon | Forgets::Later);
+        let pending = 2 + u8::from(self.clear_machine(None)) + u8::from(waits);
+        let ok = vault.is_ok() && extensions != Forgets::Now(false);
+        let later = extensions == Forgets::Later;
+        self.clearing = Some(ClearJob { reply, pending, ok, later, is_factory_reset: true });
         let tag = self.new_tag(QueryTarget::Clear);
         self.storage.send(Job::Clear {
             tag,
@@ -1495,7 +1498,7 @@ impl Browser {
         let Some(job) = self.clearing.take() else { return };
         if let Some((tab, cap)) = job.reply {
             if job.is_factory_reset {
-                self.send_to_page(tab, cap, &json!({ "type": "factoryResetDone", "ok": job.ok }));
+                self.send_to_page(tab, cap, &json!({ "type": "factoryResetDone", "ok": job.ok, "later": job.later }));
                 self.send_page_state(tab, cap);
                 self.send_userscripts(tab, cap);
             } else {
