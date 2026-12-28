@@ -256,6 +256,7 @@ Address-bar suggestions, find in page, the bookmark editor, the blocker shield a
 
 - Internal pages are served with a strict CSP: **no inline `<script>`**, no inline event handlers, no remote assets. Scripts are separate files loaded with `src`. Inline `style` attributes are tolerated by the CSP but should be avoided; prefer classes.
 - Do not add libraries, frameworks, web fonts or icon packs.
+- A tab answers in the whole height of its row, up to the edge of the screen, and the first one in the corner too (`.tab::after`). The empty part of the row moves the window.
 - Keep the top bar cheap: update DOM nodes in place (as `ui/chrome/app.js` does) instead of re-rendering the whole tab strip, and push state from Rust at most once per event-loop iteration.
 - New UI must work with zero network access.
 - A page that needs a new privileged action must go through the capability table in `src/ipc.rs` (see `CLAUDE.md`).

@@ -431,8 +431,52 @@ button.pill:hover {
   display: none;
 }
 
+/* A tab answers in the whole height of its row, up to the edge of the screen, and halfway to the next one
+   (`.tab::after`, which draws nothing). The strip cuts off what is too much of that area above it. */
+:root:not([data-layout="sidebarLeft"]):not([data-layout="sidebarRight"]) #tabs {
+  align-self: stretch;
+}
+
+:root[data-layout="standard"] #tabs {
+  margin: -4px 0 0 calc(-1 * var(--pad-x));
+  padding: 4px 0 0 var(--pad-x);
+}
+
+:root[data-layout="standard"][data-tab-style="attached"] #tabs {
+  align-items: flex-end;
+}
+
+.tab::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -20px -2px calc((var(--tab-h) + 4px - var(--tab-row-h)) / 2 - 1px);
+}
+
+:root[data-layout="compact"] .tab::after {
+  bottom: calc((var(--tab-h) - var(--single-row-h)) / 2);
+}
+
+:root[data-tab-style="attached"] .tab::after {
+  bottom: -1px;
+}
+
+.tab:first-child::after {
+  left: -20px;
+}
+
+/* More would be something to scroll to. */
+.tab:last-child::after {
+  right: -1px;
+}
+
+#sidebar .tab::after {
+  content: none;
+}
+
 .tab {
   position: relative;
+  isolation: isolate;
   height: var(--tab-h);
   width: 200px;
   flex: 0 1 auto;
@@ -718,8 +762,8 @@ button.pill:hover {
 /* Crisp drag-and-drop insertion indicator inside #tabs (zero reflow) */
 .tab-drop-line {
   position: absolute;
-  top: 3px;
-  bottom: 3px;
+  top: 9px;
+  bottom: 6px;
   left: 0;
   width: 2px;
   border-radius: 2px;

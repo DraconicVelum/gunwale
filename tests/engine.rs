@@ -54,6 +54,7 @@ fn steps() -> Vec<Step> {
         step("the person's styles get past the security policy of a site", |_, v| strict_site(v), &styled(), "[0,1,2]"),
         step("and its sizes grow with the fonts instead of being replaced", |_, _| {}, &sized(20, 14), "[12.5,14,20]"),
         step("until the person takes that back", |_, _| {}, &sized(16, 0), "[10,8,16]"),
+        step("a tab answers in the whole height of its row, up to the edge", |_, v| tab_strip(v), MISSED_CLICKS, "\"\""),
     ];
     // On macOS it depends on the mouse and on a setting of the system.
     if !cfg!(target_os = "macos") {
@@ -61,6 +62,42 @@ fn steps() -> Vec<Step> {
     }
     steps
 }
+
+/// The tabs of the top bar, with its own styles.
+fn tab_strip(view: &WebView) {
+    let html = include_str!("../ui/chrome/index.html");
+    let row = html.find("<body>").zip(html.find("<div class=\"row\" id=\"tool-row\"")).map(|(from, to)| &html[from..to]);
+    let tab = "<div class=tab><span class=tab-icon></span><span class=tab-title>Tab</span><button class=tab-close>x</button></div>";
+    let row = row.expect("the row of the tabs").replace("role=\"tablist\">", &format!("role=tablist>{}", tab.repeat(3)));
+    let styles = [include_str!("../ui/shared/tokens.css"), include_str!("../ui/chrome/styles.css")].concat();
+    view.load_html(&format!("<!doctype html><style>{styles}</style>{row}")).expect("the page loads");
+}
+
+/// Where a click misses the tab that is drawn there or beside it, in every look of the strip. The empty
+/// part of the row still has to be free: it moves the window.
+const MISSED_CLICKS: &str = r#"(function () {
+  var root = document.documentElement, tabs = document.querySelectorAll(".tab"), missed = [];
+  var at = function (x, y) { var e = document.elementFromPoint(x, y); return e && e.closest(".tab, button"); };
+  [["standard", 40, 34, 46], ["compact", 43, 37, 49]].forEach(function (layout) {
+    ["comfortable", "compact", "spacious"].forEach(function (density, i) {
+      ["pills", "attached", "underline"].forEach(function (style) {
+        // `app.js` sets the height that Rust says.
+        root.style.setProperty("--chrome-h", layout[i + 1] + (layout[0] === "standard" ? 48 : 1) + "px");
+        Object.assign(root.dataset, { layout: layout[0], density: density, tabStyle: style });
+        var middle = tabs[1].getBoundingClientRect(), close = tabs[1].lastChild.getBoundingClientRect();
+        var name = [layout[0], density, style].join(" ");
+        for (var y = 0; y < layout[i + 1]; y++) {
+          if (at(middle.left + 20, y) !== tabs[1]) missed.push(name + " y=" + y);
+          if (at(tabs[2].getBoundingClientRect().right + 150, y)) missed.push(name + " empty y=" + y);
+        }
+        if (at(0, 0) !== tabs[0] && layout[0] === "standard") missed.push(name + " corner");
+        if (at(close.left + 5, close.top + 5) !== tabs[1].lastChild) missed.push(name + " close");
+        if (document.getElementById("tabs").scrollHeight > document.getElementById("tabs").clientHeight) missed.push(name + " scrolls");
+      });
+    });
+  });
+  return missed.join(", ");
+})()"#;
 
 /// From now on the page lets no style element in, and it counts its sizes from 10 px.
 fn strict_site(view: &WebView) {
