@@ -1340,14 +1340,14 @@ impl Browser {
     }
 
     /// The end is told as [`UserEvent::DataCleared`].
-    fn clear_engine(&self, kinds: ClearKinds) {
+    fn clear_engine(&mut self, kinds: ClearKinds) {
         let (proxy, window) = (self.proxy.clone(), self.views.window_id());
         let done = move |ok| drop(proxy.send_event(UserEvent::DataCleared { window, ok }));
         self.views.clear_data(kinds, Box::new(done));
     }
 
     /// The engine forgets what was typed in the forms of every website.
-    pub fn forget_forms(&self) {
+    pub fn forget_forms(&mut self) {
         self.views.clear_data(ClearKinds { forms: true, ..Default::default() }, Box::new(|_| {}));
     }
 
@@ -1445,6 +1445,7 @@ impl Browser {
         let _ = std::fs::remove_file(self.paths.workspaces_file());
         super::webapps::forget_all(&self.paths);
         self.workspace = None;
+        self.remove_all_extensions();
         self.paths.wallpaper().remove();
         self.notes_text.clear();
         // After the last words that may still wait to be saved.

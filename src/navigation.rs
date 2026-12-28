@@ -211,6 +211,8 @@ pub fn can_open(url: &str) -> bool {
         || is("http:")
         || is("https:")
         || is("file:")
+        // Only the browser itself opens these: `is_refused` keeps what is typed away.
+        || (crate::platform::EXTENSIONS && crate::extensions::id_in_url(url).is_some())
         || (is(PROTOCOL_SCHEME) && url[PROTOCOL_SCHEME.len()..].starts_with(':'))
 }
 
