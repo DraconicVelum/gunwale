@@ -79,6 +79,13 @@ jobs:
           python packaging/windows/test_installer.py $makensis target/debug/gunwale.exe
           exit $LASTEXITCODE
 
+      # With no tab open the engine has the processes that an empty program needs, and no other one.
+      - name: Processes and memory with no tab open
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
+        shell: pwsh
+        run: benchmarks/idle.ps1 -Binary target/debug/gunwale.exe
+
       # Opens a window with the engine of the system. Its result is for reading: it depends on
       # the desktop and the engine version of the runner, so it does not decide the build.
       - name: Engine checks (scroll bars, theme, clipboard, page menu)

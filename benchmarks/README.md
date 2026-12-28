@@ -57,7 +57,8 @@ Useful switches of `bench.py`: `--hwaccel on|off`, `--adblock on|off`,
 more builds in alternating rounds: idle, with tabs awake and with them asleep.
 
 Windows: `benchmarks/run_bench.ps1` (see the header of the script for what it
-measures and how it differs).
+measures and how it differs). `benchmarks/idle.ps1` lists the processes and their memory
+with no tab open; the build on GitHub runs it too.
 
 Each run uses a throw-away profile directory (`HOME`/`XDG_*` point to a temp
 folder), so results never depend on cached data from earlier runs. The Windows
