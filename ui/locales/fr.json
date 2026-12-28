@@ -763,6 +763,10 @@
       "systemGroup": "Ordinateur",
       "startWithOs": "Ouvrir {app} au démarrage de l’ordinateur",
       "startWithOsBlocked": "{app} est désactivé dans les applications de démarrage de Windows. Activez-le dans Paramètres Windows, Applications, Démarrage.",
+      "defaultBrowser": "Navigateur par défaut",
+      "defaultBrowserHint": "Les liens des autres applications s’ouvrent ici. Les paramètres du système s’ouvrent pour que vous puissiez confirmer.",
+      "openDefaultApps": "Ouvrir les applications par défaut",
+      "notListed": "Windows ne propose que les navigateurs installés. Installez {app} avec son programme d’installation pour le choisir.",
       "openGroup": "À l’ouverture de {app}",
       "removePage": "Retirer la page"
     },

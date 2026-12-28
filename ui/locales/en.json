@@ -763,6 +763,10 @@
       "systemGroup": "Computer",
       "startWithOs": "Open {app} when your computer starts",
       "startWithOsBlocked": "{app} is turned off in the Windows startup apps. Turn it on in Windows Settings, Apps, Startup.",
+      "defaultBrowser": "Default browser",
+      "defaultBrowserHint": "Links from other apps open here. Your system settings open so you can confirm.",
+      "openDefaultApps": "Open default apps",
+      "notListed": "Windows only lists installed browsers. Install {app} with its installer to choose it.",
       "openGroup": "When {app} opens",
       "removePage": "Remove page"
     },

@@ -1726,6 +1726,7 @@
     autostart.addEventListener("change", function () {
       MB.send({ cmd: "setAutostart", enabled: autostart.checked });
     });
+    onClick("default-browser", function () { MB.send({ cmd: "openDefaultApps" }); });
 
     function render() {
       var mode = choosingPages ? "pages" : config.startupBehavior;
@@ -1755,6 +1756,10 @@
     rerender("startup");
     if (msg.ok) toast(MB.t("settings.saved"));
     else if (msg.error) toast(String(msg.error));
+  };
+
+  handlers.defaultAppsOpened = function (msg) {
+    setStatus($("default-browser-hint"), msg.listed ? "" : MB.t("settings.startup.notListed"));
   };
 
   // ------------------------------------------------------------------

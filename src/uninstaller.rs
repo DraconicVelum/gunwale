@@ -550,6 +550,16 @@ mod tests {
     }
 
     #[test]
+    fn windows_can_always_choose_this_browser() {
+        let script = include_str!("../packaging/windows/installer.nsi");
+        let listed = script.find(r#"WriteRegStr SHCTX "Software\RegisteredApplications""#).expect("the installer lists it");
+        let section = script[..listed].rfind("\nSection ").map(|start| script[start..].trim_start());
+        // A hidden section: there is no box to leave it out with.
+        assert!(section.is_some_and(|section| section.starts_with(r#"Section "-"#)));
+        assert!(script.contains(r#"DeleteRegValue SHCTX "Software\RegisteredApplications""#), "it goes when removed");
+    }
+
+    #[test]
     fn only_the_name_of_a_package_reaches_the_package_manager() {
         assert_eq!(package_in("gunwale: /usr/bin/gunwale\n").as_deref(), Some("gunwale"));
         assert_eq!(package_in("gunwale:amd64: /usr/bin/gunwale\n").as_deref(), Some("gunwale:amd64"));

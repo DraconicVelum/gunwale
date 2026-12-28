@@ -978,13 +978,22 @@ pub fn is_window_maximized(window: &Window) -> bool {
     unsafe { IsZoomed(hwnd).as_bool() }
 }
 
-/// Open Windows Settings to the Default Apps page (`ms-settings:defaultapps`).
+/// Open the settings of Windows where the default browser is chosen: Windows 11 goes straight to this
+/// program (<https://learn.microsoft.com/windows/apps/develop/launch/launch-default-apps-settings>), an
+/// older one shows the whole list. False when this copy is not in it: only the installer writes that.
 pub fn open_default_apps_settings() -> bool {
-    let op = HSTRING::from("open");
-    let target = HSTRING::from("ms-settings:defaultapps");
-    // SAFETY: static valid UTF-16 strings passed to `ShellExecuteW`.
-    let res = unsafe { ShellExecuteW(None, &op, &target, None, None, SW_SHOWNORMAL) };
-    (res.0 as isize) > 32
+    let program = std::env::current_exe().ok();
+    let everyone = program.as_deref().and_then(Path::parent).and_then(crate::uninstaller::installed_for_everyone);
+    let target = match everyone {
+        Some(everyone) => {
+            let whose = if everyone { "registeredAppMachine" } else { "registeredAppUser" };
+            format!("ms-settings:defaultapps?{whose}={}", crate::branding::APP_NAME)
+        }
+        None => "ms-settings:defaultapps".to_string(),
+    };
+    // SAFETY: valid UTF-16 strings that live through the call.
+    unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(target), None, None, SW_SHOWNORMAL) };
+    everyone.is_some() || crate::branding::FROM_STORE
 }
 
 /// Set the default background colour painted by WebView2 behind page content.

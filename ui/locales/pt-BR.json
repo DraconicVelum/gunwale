@@ -763,6 +763,10 @@
       "systemGroup": "Computador",
       "startWithOs": "Abrir o {app} ao ligar o computador",
       "startWithOsBlocked": "O {app} está desativado nos aplicativos de inicialização do Windows. Ative em Configurações do Windows, Aplicativos, Inicialização.",
+      "defaultBrowser": "Navegador padrão",
+      "defaultBrowserHint": "Links de outros aplicativos são abertos aqui. As configurações do sistema abrem para você confirmar.",
+      "openDefaultApps": "Abrir aplicativos padrão",
+      "notListed": "O Windows só lista navegadores instalados. Instale o {app} pelo instalador para poder escolhê-lo.",
       "openGroup": "Quando o {app} abrir",
       "removePage": "Remover página"
     },

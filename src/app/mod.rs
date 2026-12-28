@@ -4380,9 +4380,9 @@ impl Browser {
             }
             IpcMessage::UpdateAdblockLists => self.check_lists(true),
             IpcMessage::OpenDefaultApps => {
-                let ok = platform::open_default_apps_settings();
+                let listed = platform::open_default_apps_settings();
                 if let Some(id) = source_tab {
-                    self.send_to_page(id, cap, &serde_json::json!({ "type": "defaultAppsOpened", "ok": ok }));
+                    self.send_to_page(id, cap, &serde_json::json!({ "type": "defaultAppsOpened", "listed": listed }));
                 }
             }
             IpcMessage::CompleteOnboarding => {
