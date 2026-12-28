@@ -1403,6 +1403,8 @@
     "httpBody": "{host} a répondu par une erreur et n’a envoyé aucune page.",
     "crashedTitle": "Cette page a cessé de fonctionner",
     "crashedBody": "La page de {host} s’est fermée de façon inattendue. Vos autres onglets vont bien. Si tous les sites font de même, désactivez l’accélération matérielle dans les Paramètres.",
+    "httpBlockedTitle": "macOS a bloqué cette page",
+    "httpBlockedBody": "{host} a été ouvert en HTTP, qui n’est pas chiffré. macOS ne l’autorise que pour les adresses de votre propre réseau, rien n’a donc été envoyé.",
     "memoryTitle": "Cette page a utilisé trop de mémoire",
     "memoryBody": "{host} avait besoin de plus de mémoire qu’une page ne peut en utiliser, la page a donc été fermée. Vos autres onglets vont bien.",
     "schemeTitle": "Impossible d’ouvrir cette adresse",

@@ -183,6 +183,8 @@ pub fn wkwebview_error_code(domain: &str, code: isize) -> Option<&'static str> {
         ("NSURLErrorDomain", -1005) => "ERR_CONNECTION_RESET",
         ("NSURLErrorDomain", -1007) => "ERR_TOO_MANY_REDIRECTS",
         ("NSURLErrorDomain", -1009) => "ERR_INTERNET_DISCONNECTED",
+        // Never sent: macOS lets the app open http only in a network of one's own (Info.plist).
+        ("NSURLErrorDomain", -1022) => "ERR_HTTP_BLOCKED_BY_SYSTEM",
         ("NSURLErrorDomain", -1200) => "ERR_SSL_PROTOCOL_ERROR",
         ("NSURLErrorDomain", -1201 | -1204) => "ERR_CERT_DATE_INVALID",
         ("NSURLErrorDomain", -1202 | -1203) => "ERR_CERT_AUTHORITY_INVALID",
@@ -373,6 +375,7 @@ mod tests {
         assert_eq!(url(-1006), Some("ERR_NAME_NOT_RESOLVED"));
         assert_eq!(url(-1007), Some("ERR_TOO_MANY_REDIRECTS"));
         assert_eq!(url(-1009), Some("ERR_INTERNET_DISCONNECTED"));
+        assert_eq!(url(-1022), Some("ERR_HTTP_BLOCKED_BY_SYSTEM"), "the server was never asked");
         assert_eq!(url(-1201), Some("ERR_CERT_DATE_INVALID"));
         assert_eq!(url(-1200), Some("ERR_SSL_PROTOCOL_ERROR"), "also a server without TLS");
         assert_eq!([-1202, -1203].map(url), [Some("ERR_CERT_AUTHORITY_INVALID"); 2]);

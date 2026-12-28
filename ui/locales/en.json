@@ -1403,6 +1403,8 @@
     "httpBody": "{host} answered with an error and didn’t send a page.",
     "crashedTitle": "This page stopped working",
     "crashedBody": "The page of {host} closed unexpectedly. Your other tabs are fine. If every site does this, turn off hardware acceleration in Settings.",
+    "httpBlockedTitle": "macOS blocked this page",
+    "httpBlockedBody": "{host} was opened over HTTP, which isn’t encrypted. macOS allows that only for addresses on your own network, so nothing was sent.",
     "memoryTitle": "This page used too much memory",
     "memoryBody": "{host} needed more memory than one page may use, so the page was closed. Your other tabs are fine.",
     "schemeTitle": "This address can’t be opened",

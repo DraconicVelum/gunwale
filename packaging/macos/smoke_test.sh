@@ -63,6 +63,33 @@ cat > "$WORK/smoke.html" <<'HTML'
 <div style="background:#229954;height:300px"></div>
 HTML
 
+# Plain http (#45). The page asks this computer for a picture under several names: macOS has to let the
+# ones of a network of one's own through, and nothing else. The names go to the hosts file, so only on GitHub.
+NAMES=(smoke smoke.lan smoke.home.arpa smoke.internal smoke.local)
+STOPPED=smoke.example
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+  echo "127.0.0.1 ${NAMES[*]} ${STOPPED}" | sudo -n tee -a /etc/hosts >/dev/null || fail "no names in the hosts file"
+  python3 - "$WORK/port" >"$OUT/http.log" 2>&1 <<'PY' &
+import http.server, sys
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(204)
+        self.end_headers()
+    def log_message(self, form, *args):
+        print("asked", self.headers.get("Host").rsplit(":", 1)[0], flush=True)
+server = http.server.ThreadingHTTPServer(("", 0), Handler)
+open(sys.argv[1], "w").write(str(server.server_port))
+server.serve_forever()
+PY
+  HTTP_PID=$!
+  trap 'kill "$HTTP_PID"; rm -rf "$WORK"' EXIT
+  while [ ! -s "$WORK/port" ]; do sleep 0.2; done
+  ADDRESS="$(ipconfig getifaddr en0 || ipconfig getifaddr en1)"
+  for name in "${NAMES[@]}" 127.0.0.1 ${ADDRESS} "${STOPPED}"; do
+    echo "<img src='http://${name}:$(cat "$WORK/port")/x.png'>" >>"$WORK/smoke.html"
+  done
+fi
+
 attempt() {
   local n="$1"
   local profile="$WORK/profile-$n"
@@ -146,6 +173,15 @@ PY
   else
     note "sips could not convert the screenshot (evidence only, window check already passed)"
   fi
+fi
+
+if [ -n "${HTTP_PID:-}" ]; then
+  sort -u "$OUT/http.log"
+  for name in "${NAMES[@]}" 127.0.0.1 ${ADDRESS}; do
+    grep -qx "asked ${name}" "$OUT/http.log" && note "http://${name} opens" || LOST="${LOST:-} ${name}"
+  done
+  [ -z "${LOST:-}" ] || fail "macOS stopped http for:${LOST}"
+  ! grep -qx "asked ${STOPPED}" "$OUT/http.log" || fail "http://${STOPPED} opens too, and it is no name of a local network"
 fi
 
 # Crash reports from this run are a failure even if a retry passed.
