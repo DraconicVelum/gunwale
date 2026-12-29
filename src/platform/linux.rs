@@ -774,6 +774,16 @@ fn png_of(pixels: &image::RgbImage) -> Option<Vec<u8>> {
     Some(file.into_inner())
 }
 
+/// What a view shows until its first website is there. A white one flashed between two dark pages.
+pub fn before_website(theme: wry::RGBA) -> wry::RGBA {
+    theme
+}
+
+/// Websites expect a white canvas: many name no colour of their own.
+pub fn website_canvas(view: &WebView) -> wry::Result<()> {
+    view.set_background_color((255, 255, 255, 255))
+}
+
 /// Ask for the first page of a view again.
 pub fn load_again(view: &WebView, url: &str) -> wry::Result<()> {
     view.load_url(url)

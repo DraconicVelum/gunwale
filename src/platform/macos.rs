@@ -633,6 +633,23 @@ pub fn let_go(view: WebView) {
     drop(view);
 }
 
+/// What a view shows until its first website is there. `wry` lets the window through, which has the same colour.
+pub fn before_website(theme: wry::RGBA) -> wry::RGBA {
+    theme
+}
+
+/// Websites expect a white canvas: many name no colour of their own. `wry` only gives the colour beyond the end
+/// of a page and leaves the page itself see-through.
+pub fn website_canvas(view: &WebView) -> wry::Result<()> {
+    view.set_background_color((255, 255, 255, 255))?;
+    let page = view.webview();
+    // SAFETY: a live view on the main thread, and the name that `wry` itself uses.
+    unsafe {
+        let _: () = objc2::msg_send![&*page, setValue: &*NSNumber::new_bool(true), forKey: &*NSString::from_str("drawsBackground")];
+    }
+    Ok(())
+}
+
 /// Ask for the first page of a view again.
 pub fn load_again(view: &WebView, url: &str) -> wry::Result<()> {
     view.load_url(url)

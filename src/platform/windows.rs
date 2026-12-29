@@ -1586,6 +1586,17 @@ pub fn let_go(view: WebView) {
     drop(view);
 }
 
+/// What a view shows until its first website is there. The engine fills one for dark pages with a grey of its
+/// own, whatever colour it is given, and that flashed between two black pages. So it lets through what is behind.
+pub fn before_website(_theme: wry::RGBA) -> wry::RGBA {
+    (0, 0, 0, 0)
+}
+
+/// Websites expect a white canvas: many name no colour of their own.
+pub fn website_canvas(view: &WebView) -> wry::Result<()> {
+    view.set_background_color((255, 255, 255, 255))
+}
+
 /// Ask for the first page of a view again. The engine ignores that while it asks for the same address.
 pub fn load_again(view: &WebView, url: &str) -> wry::Result<()> {
     stop_loading(view);

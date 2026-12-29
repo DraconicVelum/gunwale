@@ -3169,7 +3169,9 @@ impl Browser {
         if has_page && !is_error_page {
             self.show_address(tab, &display);
             if !finished {
-                self.blank_views.remove(&tab);
+                if self.blank_views.remove(&tab) {
+                    self.views.website_arrived(tab);
+                }
                 if let Some(t) = self.tabs.get_mut(tab) {
                     t.load_pending = false;
                 }

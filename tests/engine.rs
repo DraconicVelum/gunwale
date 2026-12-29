@@ -1735,8 +1735,8 @@ fn color_at(window: &Window, x: f64) -> [u8; 3] {
     picture.get(start..start + 3).filter(|_| start > 0).map_or([1, 2, 3], |point| [point[2], point[1], point[0]])
 }
 
-/// Before the first page of a view arrives it has the colour of the theme: another one flashed between two
-/// dark pages. A website that names no colour has to be white all the same.
+/// Before the first website of a view is there, the view has the colour of the theme or lets through what is
+/// behind: another colour flashed between two dark pages. A website that names no colour has to be white.
 fn canvas(
     host: &WebViewHost,
     window: &Window,
@@ -1746,14 +1746,14 @@ fn canvas(
 ) {
     // Green, so that a view that lets it through is known.
     behind.evaluate_script("document.body.style.background = '#0f0'").expect("the page runs scripts");
-    let page = |color, options| {
+    let page = |options| {
         let (tell, told) = std::sync::mpsc::channel();
         let builder = WebViewBuilder::new()
             .with_bounds(wry::Rect {
                 position: tao::dpi::LogicalPosition::new(0, 0).into(),
                 size: LogicalSize::new(800, 600).into(),
             })
-            .with_background_color(color)
+            .with_background_color(platform::before_website((90, 0, 0, 255)))
             .with_url(app_page().replace("/one", "/no-colour"))
             .with_on_page_load_handler(move |event, _| {
                 if matches!(event, wry::PageLoadEvent::Finished) {
@@ -1769,16 +1769,16 @@ fn canvas(
         [240..=255, 240..=255, 240..=255] => "white".to_string(),
         other => format!("{other:?}"),
     };
-    #[cfg(windows)]
-    for (kind, color, dark_pages) in [("light pages", (90, 0, 0, 255), false), ("see-through", (0, 0, 0, 0), true)] {
-        let empty = page(color, EngineOptions { dark_pages, ..options });
-        println!("engine: note - an empty view, {kind}: {}", name(color_at(window, 600.0)));
+    let shown = |color| if cfg!(target_os = "linux") { name(color) } else { format!("{color:?}") };
+    let want = if cfg!(target_os = "linux") { "the theme" } else { "[0, 255, 0]" };
+    for (kind, dark_pages) in [("light", false), ("dark", true)] {
+        let empty = page(EngineOptions { dark_pages, ..options });
+        check(&format!("a view for {kind} pages has no colour of its own yet"), &shown(color_at(window, 600.0)), want);
         drop(empty);
     }
-    let (page, told) = page((90, 0, 0, 255), options);
-    check("a view without a page yet has the colour of the theme", &name(color_at(window, 600.0)), "the theme");
+    let (page, told) = page(options);
     wait_for(Duration::from_secs(10), || told.try_recv().is_ok());
-    page.set_background_color((255, 255, 255, 255)).expect("the engine takes a colour");
+    platform::website_canvas(&page).expect("the engine takes a colour");
     wait_for(Duration::from_millis(700), || false);
     check("a page that names no colour is white", &name(color_at(window, 600.0)), "white");
     behind.evaluate_script("document.body.style.background = ''").expect("the page runs scripts");

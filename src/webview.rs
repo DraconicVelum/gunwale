@@ -1004,9 +1004,6 @@ impl Views {
         let context = Rc::clone(&self.context);
         let mut context = context.borrow_mut();
         let builder = WebViewBuilder::new_with_web_context(&mut context);
-        // External websites use the standard white canvas (#FFFFFF) so pages
-        // without an explicit body background-color never become unreadable on dark chrome.
-        let view_bg = if kind == ViewKind::Internal { self.bg_rgba } else { (255, 255, 255, 255) };
         let mut builder = with_protocol(
             builder,
             Arc::clone(&self.language),
@@ -1020,7 +1017,11 @@ impl Views {
             .with_bounds(bounds)
             .with_visible(visible)
             .with_focused(visible)
-            .with_background_color(view_bg)
+            .with_background_color(match kind {
+                ViewKind::Web => platform::before_website(self.bg_rgba),
+                ViewKind::Internal => self.bg_rgba,
+                ViewKind::Extension => (255, 255, 255, 255),
+            })
             // A site asks before it reads what was copied. (It can always write there after a click.)
             .with_clipboard(kind != ViewKind::Web)
             .with_ipc_handler(move |req| {
@@ -1382,6 +1383,15 @@ impl Views {
                 None => platform::raise(view),
             }
             above = Some(view);
+        }
+    }
+
+    /// The first website of a view is there.
+    pub fn website_arrived(&self, id: TabId) {
+        if let Some(t) = self.tabs.get(&id)
+            && let Err(e) = platform::website_canvas(&t.view)
+        {
+            tracing::debug!("tab {id} has no white canvas: {e}");
         }
     }
 
