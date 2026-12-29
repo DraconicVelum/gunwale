@@ -57,8 +57,6 @@ pub enum ExtensionEvent {
     /// The extensions that the engine has (id, on).
     Listed(u64, Option<Vec<(String, bool)>>),
     Stepped(u64, EngineStep, bool),
-    /// Whether the list says that the engine has to forget them all at its next start.
-    ForgetsLater(bool),
     /// A newer version is ready.
     Found(Box<Prepared>),
     /// The look for newer versions is over; whether every store answered.
@@ -77,12 +75,7 @@ impl ExtensionEvent {
                 }
             }
             Self::Found(prepared) => prepared.discard(),
-            Self::Saved(..)
-            | Self::Listed(..)
-            | Self::Stepped(..)
-            | Self::ForgetsLater(_)
-            | Self::Checked(_)
-            | Self::Popup(..) => {}
+            Self::Saved(..) | Self::Listed(..) | Self::Stepped(..) | Self::Checked(_) | Self::Popup(..) => {}
         }
     }
 }
@@ -137,15 +130,15 @@ pub(super) fn menu_row(item: &ExtensionMenuItem) -> serde_json::Value {
     top
 }
 
-/// What the engine does with the extensions after a factory reset.
+/// What becomes of the extensions after a factory reset. The list on the disk has to know of it in any case:
+/// one that is still in there would come back with the next start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Forgets {
-    /// It has nothing of them any more, or can't be asked (false).
-    Now(bool),
-    /// It is at it: [`Browser::clear_step_done`] hears of the end.
+    /// There can be none here.
+    Never,
+    /// They are on their way out: [`Browser::clear_step_done`] hears whether that worked.
     Soon,
-    /// It runs none of them now, and forgets them at its next start. `clear_step_done` hears whether that is
-    /// written down.
+    /// The same, but the engine runs none of them now, and forgets what they saved at its next start.
     Later,
 }
 
@@ -325,7 +318,7 @@ impl Browser {
     /// Whether the list is on the disk as it is now, once what was sent there before is done.
     fn ask_disk(&self, told: impl FnOnce(bool) + Send + 'static) {
         let (path, wanted) = (self.paths.extensions_file(), self.list_for_disk());
-        self.storage.send(Job::ReadFile { path, respond: Box::new(move |found| told(found == wanted)) });
+        self.storage.send(Job::CheckFile { path, wanted, respond: Box::new(told) });
     }
 
     fn extension_events(&self) -> impl Fn(ExtensionEvent) + Clone + Send + use<> {
@@ -345,7 +338,6 @@ impl Browser {
             ExtensionEvent::Stepped(asked, step, ok) => {
                 self.on_sync_answer(asked, |sync, now| sync.on_step(step, ok, now));
             }
-            ExtensionEvent::ForgetsLater(ok) => self.clear_step_done(ok),
             ExtensionEvent::Found(prepared) => self.on_extension_update(*prepared),
             ExtensionEvent::Checked(answered) => self.on_extensions_checked(answered),
             ExtensionEvent::Popup(popup, signal) if popup == self.extensions.popup => self.on_extension_popup(signal),
@@ -637,10 +629,12 @@ impl Browser {
             let sync = &self.shared().sync;
             // Without an engine for them it waits for the restart.
             let is_ready = |e: &Extension| e.enabled && e.dir == *dir && !(e.is_due() && sync.has_engine());
-            match (sync.store.get(id).is_some_and(is_ready), sync.has_disk_failed()) {
-                (true, _) => Review::Added(id.clone()),
-                (false, true) => Review::Failed("disk"),
-                (false, false) => Review::Failed("refused"),
+            match sync.store.get(id).is_some_and(is_ready) {
+                true => Review::Added(id.clone()),
+                false if sync.has_disk_failed() => Review::Failed("disk"),
+                // The one from before is still there. The next start tries again.
+                false if sync.has_engine() && sync.is_removing(id) => Review::Failed("busy"),
+                false => Review::Failed("refused"),
             }
         };
         self.extensions.review = Some(review);
@@ -653,11 +647,12 @@ impl Browser {
         folders.into_iter().filter(|dir| dir.parent() == Some(&root)).for_each(install::remove_folder);
     }
 
-    /// The factory reset goes on when the engine forgot the extensions, or can't.
+    /// The factory reset goes on when the extensions are gone, or can't go. An engine that runs none of them
+    /// forgets them at its next start: then the list only has to say so.
     fn tell_reset(&mut self) {
         let (is_over, ok) = {
             let sync = &self.shared().sync;
-            (sync.is_idle(), sync.store.removed.is_empty())
+            (sync.is_idle(), !sync.has_disk_failed() && (sync.store.removed.is_empty() || !sync.has_engine()))
         };
         if is_over && std::mem::take(&mut self.extensions.reset_waits) {
             self.clear_step_done(ok);
@@ -722,27 +717,20 @@ impl Browser {
 
     /// The browser is reset to how it came.
     pub(super) fn remove_all_extensions(&mut self) -> Forgets {
+        if !self.has_extensions() {
+            return Forgets::Never;
+        }
         let ids: Vec<String> = self.shared().sync.store.extensions.iter().map(|e| e.id.clone()).collect();
         {
-            let store = &mut self.shared_mut().sync.store;
-            (store.auto_update, store.last_check) = (true, 0);
+            let sync = &mut self.shared_mut().sync;
+            (sync.store.auto_update, sync.store.last_check) = (true, 0);
+            sync.touch();
         }
+        // Before the first answer can come.
+        self.extensions.reset_waits = true;
         self.take_out(&ids);
-        let (has_engine, is_idle, is_forgotten) = {
-            let sync = &self.shared().sync;
-            (sync.has_engine(), sync.is_idle(), sync.store.removed.is_empty())
-        };
-        if has_engine {
-            self.extensions.reset_waits = !is_idle;
-            return if is_idle { Forgets::Now(is_forgotten) } else { Forgets::Soon };
-        }
-        if is_forgotten {
-            return Forgets::Now(true);
-        }
-        // The engine runs without extensions, so it can't be told to forget what they saved.
-        let send = self.extension_events();
-        self.ask_disk(move |ok| send(ExtensionEvent::ForgetsLater(ok)));
-        Forgets::Later
+        let sync = &self.shared().sync;
+        if sync.has_engine() || sync.store.removed.is_empty() { Forgets::Soon } else { Forgets::Later }
     }
 
     pub(super) fn open_extension_options(&mut self, id: &str) {

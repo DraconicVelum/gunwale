@@ -1468,9 +1468,9 @@ impl Browser {
         self.stats.take_delta();
         self.storage.send(Job::ResetStats);
 
-        let waits = matches!(extensions, Forgets::Soon | Forgets::Later);
+        let waits = extensions != Forgets::Never;
         let pending = 2 + u8::from(self.clear_machine(None)) + u8::from(waits);
-        let ok = vault.is_ok() && extensions != Forgets::Now(false);
+        let ok = vault.is_ok();
         let later = extensions == Forgets::Later;
         self.clearing = Some(ClearJob { reply, pending, ok, later, is_factory_reset: true });
         let tag = self.new_tag(QueryTarget::Clear);

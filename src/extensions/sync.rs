@@ -179,6 +179,16 @@ impl EngineSync {
         self.unsaved = true;
     }
 
+    /// Something of the list changed that the engine doesn't care for. `start` writes it down.
+    pub fn touch(&mut self) {
+        self.unsaved = true;
+    }
+
+    /// The engine still has one with this id that the person removed.
+    pub fn is_removing(&self, id: &str) -> bool {
+        self.store.removed.iter().any(|removed| removed == id)
+    }
+
     /// Returns whether there is such an extension.
     pub fn enable(&mut self, id: &str, on: bool) -> bool {
         let Some(e) = self.store.get_mut(id) else { return false };
@@ -330,13 +340,9 @@ impl EngineSync {
                 self.store.removed.retain(|r| *r != id);
                 self.let_go(&id);
             }
-            EngineStep::Remove { id } => {
-                if let Some(e) = self.store.get_mut(&id) {
-                    // The new one takes its place in the engine, and what it saved with it. It may still run.
-                    (e.in_engine, e.runs) = (true, true);
-                    self.store.removed.retain(|r| *r != id);
-                }
-            }
+            // It stays among the removed ones, and is asked for again. A new one with its id waits for that: it
+            // would get what the person was told is deleted.
+            EngineStep::Remove { .. } => {}
             EngineStep::Enable { id, on } if ok => {
                 if let Some(e) = self.store.get_mut(&id) {
                     e.runs = on;
@@ -403,8 +409,7 @@ impl EngineSync {
 
     /// Whether the step still is what the person wants. The queue is as old as the last list of the engine.
     fn is_wanted(&self, step: &EngineStep) -> bool {
-        let is_removed = |id: &str| self.store.removed.iter().any(|r| r == id);
-        let of_list = |id: &str| self.store.get(id).filter(|_| !is_removed(id));
+        let of_list = |id: &str| self.store.get(id).filter(|_| !self.is_removing(id));
         match step {
             EngineStep::Add { id, dir } => {
                 let is_saved = !self.disk_failed && !self.fresh.contains(id);
@@ -414,7 +419,7 @@ impl EngineSync {
                 !self.disk_failed && of_list(id).is_some_and(|e| e.enabled && e.runs)
             }
             EngineStep::Enable { id, on: false } => of_list(id).is_some_and(|e| !e.enabled),
-            EngineStep::Remove { id } => is_removed(id),
+            EngineStep::Remove { id } => self.is_removing(id),
         }
     }
 
@@ -440,6 +445,10 @@ impl EngineSync {
     pub fn give_up(&mut self, now: Instant) -> Todo {
         let window = self.close();
         if std::mem::take(&mut self.ending) {
+            if self.again {
+                // Something new came meanwhile. It has its own tries.
+                return self.begin(window, now);
+            }
             // Everything else is done, and the disk says nothing: asking again and again would never end.
             self.disk_failed = true;
             return Todo { is_over: true, ..Todo::default() };
@@ -529,6 +538,8 @@ mod tests {
         asked: Option<(u64, Question)>,
         /// The person's last word: the versions since it was added, and whether it is on.
         wish: BTreeMap<String, (Vec<u32>, bool)>,
+        /// Removed by the person, while the engine still has what they saved.
+        stale: BTreeSet<String>,
         disk_is_full: bool,
         /// The disk was full once: then a new version can be missing.
         lost: bool,
@@ -554,6 +565,7 @@ mod tests {
                 bad: BTreeSet::new(),
                 asked: None,
                 wish: [(IDS[2].to_string(), (vec![0], true))].into(),
+                stale: BTreeSet::new(),
                 disk_is_full: false,
                 lost: false,
                 calm: false,
@@ -645,6 +657,13 @@ mod tests {
                             if !saved.get(id).is_some_and(knows) && !saved.removed.contains(id) {
                                 self.fail("the engine gets one that the saved list doesn't know");
                             }
+                            // Not one that was on its way when it was removed: the engine is told right after.
+                            let is_of_now = |(versions, _): &(Vec<u32>, bool)| {
+                                versions.iter().any(|v| dir.as_os_str() == format!("{}{v}", &id[..1]).as_str())
+                            };
+                            if self.stale.contains(id) && self.wish.get(id).is_some_and(is_of_now) {
+                                self.fail("a new one gets what the removed one had saved");
+                            }
                             let is_good = !self.bad.contains(dir);
                             if is_good {
                                 let on = self.engine.get(id).is_none_or(|(_, on)| *on);
@@ -652,7 +671,13 @@ mod tests {
                             }
                             is_good
                         }
-                        EngineStep::Remove { id } => !fails && self.engine.remove(id).is_some(),
+                        EngineStep::Remove { id } => {
+                            let ok = !fails && self.engine.remove(id).is_some();
+                            if ok {
+                                self.stale.remove(id);
+                            }
+                            ok
+                        }
                         EngineStep::Enable { id, on } => {
                             !fails && self.engine.get_mut(id).map(|(_, runs)| *runs = *on).is_some()
                         }
@@ -688,6 +713,9 @@ mod tests {
                 4..6 => {
                     self.say(format!("removes {id}"));
                     self.wish.remove(id);
+                    if self.engine.contains_key(id) {
+                        self.stale.insert(id.into());
+                    }
                     self.sync.remove(id);
                 }
                 _ => {
@@ -761,10 +789,15 @@ mod tests {
             if saved != self.sync.store {
                 self.lost = true;
             }
+            // One that is in the list as before was never removed.
+            self.stale.retain(|id| saved.removed.contains(id) || saved.get(id).is_none());
         }
 
         /// What holds at every moment.
         fn look(&mut self) {
+            if !self.sync.is_idle() && self.sync.deadline(self.window).is_none() {
+                self.fail("something waits, and nobody comes back for it");
+            }
             for (id, (dir, _)) in &self.engine {
                 if !self.folders.contains(dir) {
                     self.fail(&format!("{dir:?} is gone, and the engine has it"));
