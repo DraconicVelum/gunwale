@@ -3137,7 +3137,11 @@ impl Browser {
         if self.replaced_loads.remove(&tab) && finished {
             return;
         }
-        let display = protocol::to_display_url(&navigation::without_credentials(url));
+        let mut display = protocol::to_display_url(&navigation::without_credentials(url));
+        // The engine leaves out that it shows the source: it would go to the history as a visit.
+        if is_web(&display) && self.tabs.get(tab).is_some_and(|t| navigation::shows_source_of(&t.url).is_some()) {
+            display.insert_str(0, navigation::SOURCE_OF);
+        }
         let is_error_page =
             protocol::page_of(&display) == Some(InternalPage::Error) && self.tab_errors.contains_key(&tab);
         // The view with the failed load is gone, but its last events can still arrive (with the
@@ -4921,7 +4925,7 @@ impl Browser {
         let tab_url = tab.url.clone();
         let can_back = tab.can_go_back || !tab.back_stack.is_empty();
         let can_forward = tab.can_go_forward || !tab.forward_stack.is_empty();
-        let is_web_page = is_web(&tab_url);
+        let is_web_page = is_web(&tab_url) && !self.tab_errors.contains_key(&tab_id);
 
         let mut items: Vec<serde_json::Value> = Vec::new();
         if let Some(link) = info.link_url.as_deref().filter(|u| !u.is_empty()) {
@@ -5423,8 +5427,7 @@ impl Browser {
             "viewSource" => {
                 let target = url.or_else(|| self.tabs.active().map(|t| t.url.clone()));
                 if let Some(target_url) = target.filter(|u| is_web(u)) {
-                    let vs = format!("view-source:{target_url}");
-                    self.open_tab(&vs, Placement::AfterActive);
+                    self.open_tab(&format!("{}{target_url}", navigation::SOURCE_OF), Placement::AfterActive);
                 }
             }
             "inspect" => {
