@@ -362,11 +362,13 @@ mod tests {
     fn only_the_language_in_use_stays_in_memory() {
         // Other tests may ask for a language at the same time, so compare what was dropped.
         let french = Arc::downgrade(&locale("fr"));
-        for _ in 0..100 {
+        for _ in 0..1000 {
             locale("ru");
             if french.upgrade().is_none() {
                 return;
             }
+            // One that holds it needs some milliseconds, and a hundred rounds without a break took less.
+            std::thread::sleep(std::time::Duration::from_millis(2));
         }
         panic!("the previous language is still there");
     }
