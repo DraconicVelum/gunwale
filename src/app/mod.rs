@@ -2134,6 +2134,7 @@ impl Browser {
 
     /// The active tab says that it drew a frame.
     fn on_tab_drawn(&mut self, id: TabId) {
+        self.views.website_arrived(id);
         if self.tabs.active_id() == Some(id) {
             self.leaving.hurry(Instant::now() + FRAME_ON_SCREEN);
         }
@@ -3304,8 +3305,11 @@ impl Browser {
         }
         if has_page && !is_error_page {
             self.show_address(tab, &display);
-            if !finished {
-                if self.blank_views.remove(&tab) {
+            if finished {
+                // It has no scripts, or nobody sees it.
+                self.views.website_arrived(tab);
+            } else {
+                if self.blank_views.remove(&tab) && !platform::SHOWS_BEFORE_DRAWING {
                     self.views.website_arrived(tab);
                 }
                 if let Some(t) = self.tabs.get_mut(tab) {

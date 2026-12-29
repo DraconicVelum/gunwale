@@ -251,6 +251,8 @@ struct TabView {
     bounds: Cell<Rect>,
     /// What is left out of it under the open sidebar.
     cut: Cell<platform::Cut>,
+    /// Whether it has the canvas of websites: [`Views::website_arrived`].
+    white: Cell<bool>,
     /// Whether it has [`crate::video_ads::script`].
     has_video_script: bool,
     gestures: Rc<Gestures>,
@@ -1202,6 +1204,7 @@ impl Views {
                 loads,
                 shown: Cell::new(visible),
                 cut: Cell::default(),
+                white: Cell::new(false),
                 bounds: Cell::new(bounds),
                 has_video_script: !video_script.is_empty(),
                 gestures,
@@ -1475,9 +1478,10 @@ impl Views {
         }
     }
 
-    /// The first website of a view is there.
+    /// The first website of a view is there, and gets the white canvas that it expects. Where a view shows it
+    /// before the page has drawn, this has to wait for that: a dark site was white for 66 ms, once in a while.
     pub fn website_arrived(&self, id: TabId) {
-        if let Some(t) = self.tabs.get(&id)
+        if let Some(t) = self.tabs.get(&id).filter(|t| t.kind == ViewKind::Web && !t.white.replace(true))
             && let Err(e) = platform::website_canvas(&t.view)
         {
             tracing::debug!("tab {id} has no white canvas: {e}");
