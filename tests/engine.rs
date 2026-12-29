@@ -419,7 +419,7 @@ fn main() {
                             host.build(&window, platform::configure_builder(builder, options)).expect("a page")
                         };
                         passkeys(&window, &mut page, &mut check);
-                        pictures_without_avif(&page(page_scripts::PICTURES_WITHOUT_AVIF), &mut check);
+                        pictures_without_avif(&mut page, &mut check);
                     }
                     #[cfg(target_os = "linux")]
                     wheel_at_the_edge(&view, &mut check);
@@ -2044,9 +2044,9 @@ fn all_processes(view: &WebView, check: &mut dyn FnMut(&str, &str, &str) -> i32)
 /// A shop named AVIF first and a JPEG after it in each `<img>`, and an engine without AVIF showed neither
 /// (macOS 12, and WebKitGTK as Ubuntu builds it). One that reads it is left alone.
 #[cfg(not(windows))]
-fn pictures_without_avif(page: &WebView, check: &mut dyn FnMut(&str, &str, &str) -> i32) {
+fn pictures_without_avif(mut page: impl FnMut(&str) -> WebView, check: &mut dyn FnMut(&str, &str, &str) -> i32) {
     const SHOW: &str = "(function () {
-        var avif = /avif[^\"]*/.exec(OURS)[0], good = 'data:image/' + avif, bad = 'data:image/avif;base64,AAAA', gif = GIF;
+        var good = 'data:image/avif;base64,GOOD', bad = 'data:image/avif;base64,AAAA', gif = GIF;
         window.told = [0, 0, 0, 0];
         var img = function (i, names) { return '<img onerror=\"told[' + i + ']++\" ' + names + '>'; };
         document.body.innerHTML = img(0, 'srcset=\"' + good + ' 1x\" src=\"' + gif + '\"')
@@ -2055,23 +2055,25 @@ fn pictures_without_avif(page: &WebView, check: &mut dyn FnMut(&str, &str, &str)
             + img(3, 'srcset=\"' + bad + ' 1x, ' + gif + ' 0.5x\" src=\"' + bad + '\"');
         var test = new Image; test.onload = test.onerror = function (e) { window.reads = e.type; }; test.src = good;
     })()";
-    wait_for(Duration::from_secs(10), || ask(page, "document.title") == "\"app\"");
-    let show = SHOW.replace("OURS", &format!("{:?}", page_scripts::PICTURES_WITHOUT_AVIF)).replace("GIF", &format!("{IMAGE:?}"));
-    page.evaluate_script(&show).expect("the page runs scripts");
-    wait_for(Duration::from_secs(10), || ask(page, "window.reads || ''").len() > 2);
-    wait_for(Duration::from_secs(1), || false);
-    let reads = ask(page, "window.reads") == "\"load\"";
+    let script = page_scripts::PICTURES_WITHOUT_AVIF;
+    let pixel = script.split("image/avif;base64,").nth(1).and_then(|rest| rest.split('"').next()).expect("the pixel is in it");
+    let mut shown = |script: &str, good: &str| {
+        let page = page(script);
+        wait_for(Duration::from_secs(10), || ask(&page, "document.title") == "\"app\"");
+        page.evaluate_script(&SHOW.replace("GOOD", good).replace("GIF", &format!("{IMAGE:?}"))).expect("the page runs scripts");
+        wait_for(Duration::from_secs(10), || ask(&page, "window.reads || ''").len() > 2);
+        wait_for(Duration::from_secs(1), || false);
+        let seen = "[...document.images].map((i, n) => (i.naturalWidth ? /gif|avif/.exec(i.currentSrc)[0] : 'none') + told[n]).join(' ')";
+        (ask(&page, "window.reads") == "\"load\"", ask(&page, seen))
+    };
+    let next = "\"gif0 gif0 none1 gif0\"";
+    let (reads, seen) = shown(script, pixel);
     println!("engine: note - this engine reads AVIF: {reads}");
-    // TRY: which small AVIF does macOS read?
-    page.evaluate_script(r#"window.tried=[];[['1px 4:4:4','AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUEAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAJAAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAAQAAAAEAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBIAAAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAALG1kYXQSAAoHOAAG0BDQaTIXGUJjBMAANAAAAJBAyRxhSgsK1nXHyJo='],['2px 4:2:0','AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAJgAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAAgAAAAIAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAALm1kYXQSAAoIGAA2yAhoNCAyGBlHh4YhgABoAAAAkEDJHGFKCcGOBM0RjA=='],['16px 4:2:0','AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAKAAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAEAAAABAAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAMG1kYXQSAAoJGAz/2yAhoNCAMhkZR4eGIYAAaAAAAHWGTdrmXR+3AtAr9E7A'],['64px 4:2:0','AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAKAAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAQAAAAEAAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAMG1kYXQSAAoJGBV//bICGg0IMhkZR4eGIYAAaAAAAJfK4KrZvbhGZ8QrAufg']].forEach(function(t){var i=new Image;i.onload=i.onerror=function(e){tried.push(t[0]+' '+e.type)};i.src='data:image/avif;base64,'+t[1]})"#).unwrap_or_default();
-    wait_for(Duration::from_secs(2), || false);
-    println!("engine: note - tried: {}", ask(page, "tried.join(', ')"));
-    let seen = "[...document.images].map((i, n) => (i.naturalWidth ? /gif|avif/.exec(i.currentSrc)[0] : 'none') + told[n]).join(' ')";
-    // What the last one, with two names, came to: GitHub's Mac ended it without a picture.
-    let last = "(i => [i.complete, i.srcset.replace(/base64,\\S*/g, ''), i.getAttribute('src').slice(0, 16), i.currentSrc.slice(0, 16)].join(' | '))(document.images[3])";
-    println!("engine: note - the picture with two names: {}", ask(page, last));
-    let right = if reads { "\"avif0 avif0 avif0 none1\"" } else { "\"gif0 gif0 none1 gif0\"" };
-    check("a picture that the engine can't read gives way to the next of its names", &ask(page, seen), right);
+    let right = if reads { "\"avif0 avif0 avif0 none1\"" } else { next };
+    check("a picture that the engine can't read gives way to the next of its names", &seen, right);
+    // An engine that reads AVIF stands in for one that doesn't: none of these pictures can be read.
+    let (_, seen) = shown(&script.replace(pixel, "AAAA"), "AAAA");
+    check("also in an engine that has never read one", &seen, next);
 }
 
 /// The tabs of a private window are one session, that no other window has. Each had one of its own until
