@@ -8,8 +8,9 @@ use gtk::glib;
 
 /// They end within 150 ms, but not a page in an endless loop, and a service worker takes 10 s.
 const PAGES_END_WITHIN: Duration = Duration::from_millis(600);
-/// The network process ends once no page is left, unless it downloads something.
-const ALL_END_WITHIN: Duration = Duration::from_secs(1);
+/// The network process ends once no page is left, unless it downloads something. It writes the cookies
+/// and what sites keep, so it gets more time.
+const ALL_END_WITHIN: Duration = Duration::from_secs(2);
 
 /// Run the GTK loop for a moment and say whether every engine process has ended, or `None` when
 /// the system can't tell. Those that take too long are killed; `waited` is the time since the
@@ -58,7 +59,7 @@ fn engine_processes() -> Option<Vec<(i32, String)>> {
 }
 
 /// From `/proc/<pid>/stat`: `7 (name) S 1 ...`. The name can have brackets and spaces of its own.
-fn name_and_parent(stat: &str) -> Option<(&str, i32)> {
+pub(super) fn name_and_parent(stat: &str) -> Option<(&str, i32)> {
     let (start, end) = stat.rsplit_once(')')?;
     let (_, name) = start.split_once('(')?;
     Some((name, end.split_whitespace().nth(1)?.parse().ok()?))

@@ -115,6 +115,14 @@ jobs:
         shell: bash
         run: python benchmarks/move_tabs.py target/debug/gunwale.exe
 
+      # Closes a tab, a window and the program, and looks for processes of the engine that stay.
+      - name: Nothing stays after the browser
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: bash
+        run: python benchmarks/leftovers.py target/debug/gunwale.exe
+
       # Opens a window with the engine of the system. Its result is for reading: it depends on
       # the desktop and the engine version of the runner, so it does not decide the build.
       - name: Engine checks (scroll bars, theme, clipboard, page menu)
@@ -147,7 +155,9 @@ jobs:
         continue-on-error: true
         timeout-minutes: 6
         run: |
-          sudo apt-get install -y --no-install-recommends xvfb dbus-x11 xclip
+          sudo apt-get install -y --no-install-recommends xvfb dbus-x11 xclip xdotool
+          cargo build
+          GDK_BACKEND=x11 dbus-run-session -- xvfb-run -a -s "-screen 0 1300x900x24" python3 benchmarks/leftovers.py target/debug/gunwale || true
           MB_ENGINE_TESTS=1 dbus-run-session -- xvfb-run -a -s "-screen 0 1280x900x24" cargo test --test engine
 
       - name: Verify every locale against en.json
