@@ -93,7 +93,8 @@ let bar = drag(from: CGPoint(x: 104, y: 60), by: CGPoint(x: -60, y: 50))
 print("\(Int(small.width))x\(Int(small.height)) after its corner; by the row of tabs: asked for 120,120 and went "
     + "\(Int(free.x)),\(Int(free.y)); asked for 80,-60 and went \(Int(tabs.x)),\(Int(tabs.y)); "
     + "beside the address: asked for -60,50 and went \(Int(bar.x)),\(Int(bar.y))")
-exit(abs(tabs.x - 80) <= 10 && abs(tabs.y + 60) <= 10 ? 0 : 1)
+let follows = abs(tabs.x - 80) <= 10 && abs(tabs.y + 60) <= 10 && abs(bar.x + 60) <= 10 && abs(bar.y - 50) <= 10
+exit(follows ? 0 : 1)
 SWIFT
 swiftc -O -o "$WORK/drag" "$WORK/drag.swift" 2>>"$OUT/smoke.log" \
   || fail "could not build the helper that drags the window"

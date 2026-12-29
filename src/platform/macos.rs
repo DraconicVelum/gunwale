@@ -391,8 +391,8 @@ fn watch_input(mtm: MainThreadMarker) {
     }
 }
 
-/// AppKit moves a window well only when it is asked while the press is on its way. The page would ask some
-/// moves of the mouse later, so it says beforehand where the empty part of the row of tabs is.
+/// The page says beforehand where the empty part of the row of tabs is: a drag from there begins with the
+/// press itself and doesn't wait for the page.
 pub fn set_titlebar_metrics(window: &Window, metrics: TitlebarMetrics) {
     let ptr = window.ns_window() as *const NSWindow;
     if ptr.is_null() {
