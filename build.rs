@@ -159,6 +159,7 @@ mod asset_minify {
         "ui/pages/downloads.js",
         "ui/pages/settings.js",
         "ui/pages/settings_search.js",
+        "ui/pages/default_browser.js",
         "ui/pages/about.js",
         "ui/pages/notfound.js",
         "ui/pages/https_warning.js",

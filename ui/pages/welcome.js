@@ -627,7 +627,7 @@
   $("w-next").addEventListener("click", function () { setStep(step + 1); });
   $("welcome-skip").addEventListener("click", function () { MB.send({ cmd: "completeOnboarding" }); });
   $("w-finish").addEventListener("click", function () { MB.send({ cmd: "completeOnboarding" }); });
-  $("w-open-default-apps").addEventListener("click", function () { MB.send({ cmd: "openDefaultApps" }); });
+  var defaultBrowser = MB.defaultBrowser($("default-browser-state"), $("default-browser"));
 
   // ------------------------------------------------------------------
   // Locale & IPC
@@ -698,6 +698,11 @@
         previewWarning = msg.warning || "";
         renderPreview();
       });
+      return;
+    }
+
+    if (msg.type === "defaultBrowser") {
+      defaultBrowser.receive(msg);
       return;
     }
 

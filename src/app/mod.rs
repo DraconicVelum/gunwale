@@ -66,6 +66,7 @@ use crate::i18n;
 use crate::import_preview;
 use crate::ipc::{self, Capability, DragStep, HttpsWarningAction, IpcMessage, Shortcut, Source, TabAction};
 use crate::keys::{self, Combo, Pressed};
+use crate::default_browser::Standing;
 use crate::launch::LaunchRequest;
 use crate::link_preview;
 use crate::loads::{LoadId, LoadSeq};
@@ -473,6 +474,21 @@ pub enum UserEvent {
         cap: Capability,
         stage: String,
         percent: u8,
+    },
+    /// The system was asked to make this the default browser, and is ready.
+    DefaultBrowserAsked {
+        window: WindowId,
+        tab: TabId,
+        cap: Capability,
+        done: bool,
+    },
+    DefaultBrowser {
+        window: WindowId,
+        tab: TabId,
+        cap: Capability,
+        standing: Standing,
+        /// The system kept another one, although it was asked.
+        unchanged: bool,
     },
     MigrationPreview {
         window: WindowId,
@@ -1499,9 +1515,24 @@ impl Browser {
         }
     }
 
+    fn ask_default_browser(&self, tab: TabId, cap: Capability, unchanged: bool) {
+        let (proxy, window) = (self.proxy.clone(), self.views.window_id());
+        platform::default_browser(move |standing| {
+            let _ = proxy.send_event(UserEvent::DefaultBrowser { window, tab, cap, standing, unchanged });
+        });
+    }
+
     /// Open pages requested by another program, each in its own tab. Of a long list only the last ones
-    /// load, and the others wait for a click.
+    /// load, and the others wait for a click. A window with nothing but an empty New Tab page takes the first
+    /// one there: macOS tells the link that it was started for only after that window is open.
     pub fn open_links(&mut self, urls: &[String]) {
+        let mut urls = urls;
+        if let Some((first, rest)) = urls.split_first()
+            && let Some(empty) = only_empty_tab(&self.tabs)
+        {
+            self.load_in_tab(Some(empty), first);
+            urls = rest;
+        }
         let (asleep, awake) = urls.split_at(urls.len().saturating_sub(LINKS_AT_ONCE));
         for url in asleep {
             self.tabs.open(url, "", Placement::End, false, true, Instant::now());
@@ -3098,6 +3129,11 @@ impl Browser {
             UserEvent::MigrationProgress { tab, cap, stage, percent, .. } => {
                 self.on_migration_progress(tab, cap, &stage, percent);
             }
+            UserEvent::DefaultBrowserAsked { tab, cap, done, .. } => self.ask_default_browser(tab, cap, !done),
+            UserEvent::DefaultBrowser { tab, cap, standing, unchanged, .. } => {
+                let answer = serde_json::json!({ "type": "defaultBrowser", "standing": standing, "unchanged": unchanged });
+                self.send_to_page(tab, cap, &answer);
+            }
             UserEvent::MigrationPreview { tab, cap, preview, .. } => {
                 self.on_migration_preview(tab, cap, preview);
             }
@@ -4557,10 +4593,17 @@ impl Browser {
                 }
             }
             IpcMessage::UpdateAdblockLists => self.check_lists(true),
-            IpcMessage::OpenDefaultApps => {
-                let listed = platform::open_default_apps_settings();
+            IpcMessage::GetDefaultBrowser => {
                 if let Some(id) = source_tab {
-                    self.send_to_page(id, cap, &serde_json::json!({ "type": "defaultAppsOpened", "listed": listed }));
+                    self.ask_default_browser(id, cap, false);
+                }
+            }
+            IpcMessage::MakeDefaultBrowser => {
+                if let Some(tab) = source_tab {
+                    let (proxy, window) = (self.proxy.clone(), self.views.window_id());
+                    platform::make_default_browser(move |done| {
+                        let _ = proxy.send_event(UserEvent::DefaultBrowserAsked { window, tab, cap, done });
+                    });
                 }
             }
             IpcMessage::CompleteOnboarding => {
@@ -6464,6 +6507,13 @@ pub fn new_tab_session(config: &Config) -> Session {
     Session { tabs: vec![tab], wanted: true, ..Default::default() }
 }
 
+/// The New Tab page that is all there is in a window, with nothing typed in it.
+fn only_empty_tab(tabs: &TabManager) -> Option<TabId> {
+    let [tab] = tabs.tabs() else { return None };
+    let empty = is_new_tab(&tab.url) && tab.omnibox_draft.is_none() && tab.search_draft.is_none() && !tab.pinned;
+    empty.then_some(tab.id)
+}
+
 /// Whether the saved tabs open again: the preference, or an update that restarted the browser.
 fn restores_tabs(config: &Config, session: &Session) -> bool {
     session.restart
@@ -6748,6 +6798,24 @@ mod tests {
         let mut tabs = TabManager::new();
         assert!(reopen_tabs(&mut tabs, &session, Instant::now()).is_some());
         assert_eq!(tabs.tabs().iter().map(|t| t.url.as_str()).collect::<Vec<_>>(), [config.new_tab_url()]);
+    }
+
+    #[test]
+    fn a_link_takes_the_place_of_a_new_tab_page_only_when_nothing_else_is_there() {
+        let now = Instant::now();
+        let blank = Config::default().new_tab_url();
+        let mut tabs = TabManager::new();
+        assert_eq!(only_empty_tab(&tabs), None);
+        let first = tabs.open(&blank, "", Placement::End, false, true, now);
+        assert_eq!(only_empty_tab(&tabs), Some(first));
+        tabs.set_draft(first, DraftField::Search, Some("boats"));
+        assert_eq!(only_empty_tab(&tabs), None, "what was typed stays");
+        tabs.clear_drafts(first);
+        tabs.open("https://a.test/", "", Placement::End, false, true, now);
+        assert_eq!(only_empty_tab(&tabs), None);
+        let mut site = TabManager::new();
+        site.open("https://a.test/", "", Placement::End, false, true, now);
+        assert_eq!(only_empty_tab(&site), None);
     }
 
     #[test]

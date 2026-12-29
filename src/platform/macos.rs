@@ -518,18 +518,6 @@ pub fn is_window_maximized(window: &Window) -> bool {
     window.is_maximized()
 }
 
-/// Open the system's settings where the default web browser is chosen: Desktop & Dock since macOS 13,
-/// General before (<https://support.apple.com/102362>). A name that the system doesn't know opens
-/// its settings at their first page.
-pub fn open_default_apps_settings() -> bool {
-    let pane = if objc2::available!(macos = 13.0) {
-        "x-apple.systempreferences:com.apple.Desktop-Settings.extension"
-    } else {
-        "x-apple.systempreferences:com.apple.preference.general"
-    };
-    std::process::Command::new("/usr/bin/open").arg(pane).spawn().is_ok()
-}
-
 /// From now on `script` runs at the start of every document and frame of the view, after those that
 /// it has.
 pub fn run_at_start(view: &WebView, script: &str) {

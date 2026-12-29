@@ -85,7 +85,7 @@ use windows::Win32::UI::Shell::{
     ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAR, APPBARDATA, FILEOPENDIALOGOPTIONS, FOS_FILEMUSTEXIST,
     FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog, IFileOpenDialog,
     IFileSaveDialog, IShellItem,
-    IVirtualDesktopManager, SHAppBarMessage, SHCreateItemFromParsingName, SHCreateMemStream, SIGDN_FILESYSPATH, ShellExecuteW,
+    IVirtualDesktopManager, SHAppBarMessage, SHCreateItemFromParsingName, SHCreateMemStream, SIGDN_FILESYSPATH,
     VirtualDesktopManager,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -93,7 +93,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetAncestor, GetClientRect, GetCursorPos, GetForegroundWindow, GetWindowLongW, GetWindowPlacement, GetWindowThreadProcessId, HTBOTTOM, HTBOTTOMLEFT,
     HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, HWND_TOP, IsIconic, IsWindowVisible, IsZoomed, MINMAXINFO,
     NCCALCSIZE_PARAMS, PostMessageW, SIZE_MAXIMIZED, SIZE_RESTORED, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYSIZEFRAME,
-    SW_SHOWNORMAL, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
     SendMessageW, SetWindowLongPtrW, SetWindowLongW, SetWindowPos, WA_ACTIVE, WA_CLICKACTIVE, DEVICE_NOTIFY_WINDOW_HANDLE, PBT_APMPOWERSTATUSCHANGE, PBT_APMRESUMEAUTOMATIC,
     PBT_POWERSETTINGCHANGE, SC_KEYMENU, WM_ACTIVATE, WM_POWERBROADCAST, WM_SETTINGCHANGE,
     WM_APPCOMMAND, WM_CLOSE, WM_GETMINMAXINFO, WM_KEYDOWN, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDOWN,
@@ -1056,24 +1056,6 @@ pub fn is_window_maximized(window: &Window) -> bool {
     let hwnd = HWND(window.hwnd() as _);
     // SAFETY: `hwnd` is our live top-level window.
     unsafe { IsZoomed(hwnd).as_bool() }
-}
-
-/// Open the settings of Windows where the default browser is chosen: Windows 11 goes straight to this
-/// program (<https://learn.microsoft.com/windows/apps/develop/launch/launch-default-apps-settings>), an
-/// older one shows the whole list. False when this copy is not in it: only the installer writes that.
-pub fn open_default_apps_settings() -> bool {
-    let program = std::env::current_exe().ok();
-    let everyone = program.as_deref().and_then(Path::parent).and_then(crate::uninstaller::installed_for_everyone);
-    let target = match everyone {
-        Some(everyone) => {
-            let whose = if everyone { "registeredAppMachine" } else { "registeredAppUser" };
-            format!("ms-settings:defaultapps?{whose}={}", crate::branding::APP_NAME)
-        }
-        None => "ms-settings:defaultapps".to_string(),
-    };
-    // SAFETY: valid UTF-16 strings that live through the call.
-    unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(target), None, None, SW_SHOWNORMAL) };
-    everyone.is_some() || crate::branding::FROM_STORE
 }
 
 /// Theme the native title bar via DWM. On Windows 11 the caption, border and

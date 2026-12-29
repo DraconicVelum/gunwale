@@ -21,7 +21,7 @@
 //!   mouse back/forward buttons, native shortcuts, maximize/activate signals.
 //! * [`minimize_window`], [`toggle_maximize_window`], [`close_window`],
 //!   [`start_drag_window`], [`is_window_maximized`] — custom window controls.
-//! * [`open_default_apps_settings`] — open OS default browser settings.
+//! * [`default_browser`], [`make_default_browser`] — what the system says about it, and the way to change it.
 //! * [`release_freed_memory`] — what this process freed goes back to the system.
 //! * [`give_memory_back`] — the same for what the engine has for the whole browser, when nobody uses it.
 //! * [`is_profile_busy`] — the engine of a copy that just closed still has the profile.
@@ -90,6 +90,10 @@ mod linux_chooser;
 #[cfg(target_os = "linux")]
 mod linux_copy;
 #[cfg(target_os = "linux")]
+mod linux_default;
+#[cfg(target_os = "linux")]
+pub use linux_default::{default_browser, make_default_browser};
+#[cfg(target_os = "linux")]
 mod linux_egl;
 #[cfg(target_os = "linux")]
 mod linux_engine_end;
@@ -120,6 +124,10 @@ pub use windows_downloads::{
 };
 #[cfg(target_os = "windows")]
 pub use windows_edge::DrawerEdge;
+#[cfg(target_os = "windows")]
+mod windows_default;
+#[cfg(target_os = "windows")]
+pub use windows_default::{default_browser, make_default_browser};
 #[cfg(target_os = "windows")]
 mod windows_plate;
 #[cfg(target_os = "windows")]
@@ -232,6 +240,10 @@ pub use no_offers::*;
 
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "macos")]
+mod macos_default;
+#[cfg(target_os = "macos")]
+pub use macos_default::{default_browser, make_default_browser};
 #[cfg(target_os = "macos")]
 mod macos_loads;
 #[cfg(target_os = "macos")]

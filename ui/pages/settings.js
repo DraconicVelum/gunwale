@@ -1632,7 +1632,8 @@
     autostart.addEventListener("change", function () {
       MB.send({ cmd: "setAutostart", enabled: autostart.checked });
     });
-    onClick("default-browser", function () { MB.send({ cmd: "openDefaultApps" }); });
+    var defaultBrowser = MB.defaultBrowser($("default-browser-state"), $("default-browser"));
+    handlers.defaultBrowser = defaultBrowser.receive;
 
     function render() {
       var mode = choosingPages ? "pages" : config.startupBehavior;
@@ -1651,6 +1652,7 @@
 
       autostart.checked = state.autostartEnabled && !state.autostartBlocked;
       setStatus($("start-with-os-hint"), state.autostartBlocked ? MB.t("settings.startup.startWithOsBlocked") : "");
+      defaultBrowser.render();
     }
 
     return { render: render };
@@ -1662,10 +1664,6 @@
     rerender("startup");
     if (msg.ok) toast(MB.t("settings.saved"));
     else if (msg.error) toast(String(msg.error));
-  };
-
-  handlers.defaultAppsOpened = function (msg) {
-    setStatus($("default-browser-hint"), msg.listed ? "" : MB.t("settings.startup.notListed"));
   };
 
   // ------------------------------------------------------------------
@@ -1780,9 +1778,9 @@
   };
 
   SECTIONS.privacy = function () {
-    var listWait = MB.steady();
     var rules = $("adblock-custom-rules");
     var clearError = false;
+    var listWait = MB.steady();
     var listResult = ""; // of the last check: "" | updated | upToDate | updatedPartly | updateError
     var ours = null; // what was decided for each site, and what the engine keeps itself (Windows)
     var engines = [];
@@ -2800,9 +2798,9 @@
     onClick("extension-file", MB.single(function () { act("getFile"); }));
     onClick("extension-folder", MB.single(function () { act("getFolder"); }));
     onClick("extension-update", MB.single(function () { act("update"); }));
-    var updateWait = MB.steady();
     onClick("extensions-restart", MB.single(function () { act("restart"); }));
 
+    var updateWait = MB.steady();
     handlers.extensions = function (msg) {
       settle(updateWait, msg.extensions && msg.extensions.checking, function () {
         known = msg.extensions;
@@ -2947,9 +2945,9 @@
     var scanned = false;
     var preview = null;
     var previewWarning = "";
-    var scanWait = MB.steady(), previewWait = MB.steady(), importWait = MB.steady();
     var saysLoading = false;
     var importing = false;
+    var scanWait = MB.steady(), previewWait = MB.steady(), importWait = MB.steady();
     var pendingFile = null; // "html" | "json"
     var undoArmed = null;
 
@@ -3019,9 +3017,9 @@
     function selected() {
       return browsers.filter(function (b) { return b.id === selectedId; })[0] || null;
     }
-      if (scanning) return;
 
     function scan() {
+      if (scanning) return;
       scanned = scanning = true;
       scanWait.wait(function () {
         saysScanning = true;
@@ -3106,9 +3104,9 @@
       var engineName = preview && preview.detectedDefaultSearch && preview.detectedDefaultSearch.name;
       if (preview && previewWarning) setStatus($("wiz-preview-hint"), previewWarning, "error");
       else setStatus($("wiz-preview-hint"), saysLoading
-      $("wiz-preview-hint").hidden = false; // its place stays
         ? MB.t("settings.migration.previewLoading")
         : engineName ? MB.t("settings.migration.previewEngine", { name: engineName }) : "");
+      $("wiz-preview-hint").hidden = false; // its place stays
       $("import-kinds").querySelectorAll("[data-count]").forEach(function (node) {
         setText(node, preview ? (preview[node.dataset.count] || 0).toLocaleString(MB.meta.language || undefined) : "");
       });

@@ -42,6 +42,7 @@ fn run(scenario: &str) {
             ("dom.js", include_str!("top_bar/dom.js")),
             ("page", page),
             ("common.js", include_str!("../ui/shared/common.js")),
+            ("default_browser.js", include_str!("../ui/pages/default_browser.js")),
             ("welcome.js", include_str!("../ui/pages/welcome.js")),
             ("helpers", HELPERS),
             ("scenario", scenario),
@@ -133,6 +134,40 @@ fn no_text_is_gone_before_it_can_be_read() {
         same(texts(record(bar, [function () { el("w-import-btn").click(); }].concat(stages, [90, done, 2000]))), [true], "a quick one shows no bar");
         var long = record(bar, [function () { el("w-import-btn").click(); }, 500].concat(stages, [done, 2000]));
         same([texts(long), long[1][1] >= 1000], [[true, false, true], true], "a long one does, and doesn't blink");
+    "#);
+}
+
+/// The row says only what the system answered, and the button never asks twice for one wait.
+#[test]
+fn the_default_browser_is_what_the_system_says() {
+    run(r#"
+        var place = el("default-browser-state"), button = el("default-browser");
+        var said = function (links, way, more) {
+          var standing = Object.assign({ links: links, files: links, way: way }, more);
+          mbReceive({ type: "defaultBrowser", standing: standing, unchanged: !!standing.unchanged });
+          return [place.textContent, button.hidden];
+        };
+        var t = function () { return Array.from(arguments).map(function (key) { return text("settings.startup." + key); }).join(" "); };
+        same(messages("getDefaultBrowser").length, 1, "the system is asked");
+        same(place.textContent, "", "and nothing is claimed before it answers");
+        same(said(false, "settings"), [t("isNotDefault", "defaultInSettings"), false], "Windows, installed");
+        same(button.textContent, t("openSystemSettings"), "the button says where it goes");
+
+        button.click(); button.click(); button.click();
+        same(messages("makeDefaultBrowser").length, 1, "one request for many clicks");
+        same([place.textContent, button.hidden], [t("isNotDefault", "defaultInSettings"), false], "nothing changes on a click");
+        fire(window, "focus");
+        same(messages("getDefaultBrowser").length, 2, "back from the settings of the system: asked again");
+        same(said(true, "settings"), [t("isDefault"), true], "it was chosen");
+        same(said(false, "settings"), [t("isNotDefault", "defaultInSettings"), false], "and taken back outside");
+
+        same(said(false, "installed"), [t("isNotDefault", "notListed"), true], "a copy that Windows doesn't list has no button that pretends");
+        same(said(false, "asks", { unchanged: true }), [t("isNotDefault", "defaultUnchanged"), false], "the person kept the other one");
+        same(said(false, "repairs"), [t("isNotDefault", "defaultMoved"), false], "an AppImage that was moved");
+        same(said(true, "sets", { files: false }), [t("isDefault", "defaultFilesElsewhere"), false], "links but not files");
+        same(said(true, "asks", { files: null }), [t("isDefault"), true], "a system that says nothing of files");
+        same(said(null, "settings")[0], t("defaultUnknown", "defaultInSettings"), "no answer is no yes");
+        same(messages("makeDefaultBrowser").length, 1, "nothing is changed by itself");
     "#);
 }
 

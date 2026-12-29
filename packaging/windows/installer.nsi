@@ -519,7 +519,7 @@ Section "-Browser"
   WriteRegStr SHCTX "Software\Classes\${PROGID}\Application" "ApplicationDescription" "${APP_DESC}"
   WriteRegStr SHCTX "Software\Classes\${PROGID}\Application" "ApplicationIcon" "$INSTDIR\${APP_EXE},0"
   WriteRegStr SHCTX "Software\Classes\${PROGID}\DefaultIcon" "" "$INSTDIR\${APP_EXE},0"
-  WriteRegStr SHCTX "Software\Classes\${PROGID}\shell\open\command" "" '"$INSTDIR\${APP_EXE}" "%1"'
+  WriteRegStr SHCTX "Software\Classes\${PROGID}\shell\open\command" "" '"$INSTDIR\${APP_EXE}" -- "%1"'
 
   ; OpenWithProgids entries (adds Gunwale to "Open with" without overriding existing defaults)
   WriteRegNone SHCTX "Software\Classes\.htm\OpenWithProgids" "${PROGID}"

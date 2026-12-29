@@ -113,6 +113,18 @@ SWIFT
 swiftc -O -o "$WORK/quit" "$WORK/quit.swift" 2>>"$OUT/smoke.log" \
   || fail "could not build the quit helper"
 
+# The programs that macOS offers for a website, and the one that opens it now.
+cat > "$WORK/opens.swift" <<'SWIFT'
+import AppKit
+let app = URL(fileURLWithPath: CommandLine.arguments[1]).standardizedFileURL.path
+let site = URL(string: "https://example.com/")!
+let offered = NSWorkspace.shared.urlsForApplications(toOpen: site).map { $0.standardizedFileURL.path }
+print("offered: \(offered); now: \(NSWorkspace.shared.urlForApplication(toOpen: site)?.path ?? "none")")
+exit(offered.contains(app) ? 0 : 1)
+SWIFT
+swiftc -O -o "$WORK/opens" "$WORK/opens.swift" 2>>"$OUT/smoke.log" \
+  || fail "could not build the helper that asks for the programs of a website"
+
 # A local page with colour, so a blank render cannot pass as a new tab.
 cat > "$WORK/smoke.html" <<'HTML'
 <!doctype html><title>Gunwale smoke</title>
@@ -136,6 +148,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
     def log_message(self, form, *args):
         print("asked", self.headers.get("Host").rsplit(":", 1)[0], flush=True)
+        if self.path.startswith("/link"):
+            print("link", self.path, flush=True)
 server = http.server.ThreadingHTTPServer(("", 0), Handler)
 open(sys.argv[1], "w").write(str(server.server_port))
 server.serve_forever()
@@ -261,6 +275,23 @@ if [ -n "${HTTP_PID:-}" ]; then
   done
   [ -z "${LOST:-}" ] || fail "macOS stopped http for:${LOST}"
   ! grep -qx "asked ${STOPPED}" "$OUT/http.log" || fail "http://${STOPPED} opens too, and it is no name of a local network"
+
+  # A link of another program while the browser is closed: it comes whole, and in the only tab.
+  OFFERED="$("$WORK/opens" "$APP")" || fail "macOS does not offer the app for websites: $OFFERED"
+  note "$OFFERED"
+  LINK='/link?a=1&b=2%20c&d=(x)*;%2F'
+  mkdir -p "$WORK/profile-link/config"
+  cp "$WORK"/profile-1/config/config.json "$WORK/profile-link/config/"
+  open -n -a "$APP" --env "MB_PROFILE_DIR=$WORK/profile-link" "http://smoke.lan:$(cat "$WORK/port")${LINK}#part"
+  for _ in $(seq 30); do grep -qFx "link ${LINK}" "$OUT/http.log" && break; sleep 1; done
+  LINKED="$(pgrep -nf "$BIN")"
+  grep -qFx "link ${LINK}" "$OUT/http.log" || { kill -9 "$LINKED"; fail "a link of another program did not come whole: $(grep '^link' "$OUT/http.log")"; }
+  sleep 3
+  "$WORK/quit" "$LINKED" >>"$OUT/smoke.log" 2>&1
+  for _ in $(seq 15); do kill -0 "$LINKED" 2>/dev/null || break; sleep 1; done
+  TABS="$(python3 -c 'import json, sys; print(*(t["url"] for t in json.load(open(sys.argv[1]))["tabs"]))' "$WORK/profile-link/config/session.json")"
+  note "tabs after a link of another program: ${TABS}"
+  [ "$TABS" = "http://smoke.lan:$(cat "$WORK/port")${LINK}#part" ] || fail "a link of another program left other tabs"
 fi
 
 # Crash reports from this run are a failure even if a retry passed.

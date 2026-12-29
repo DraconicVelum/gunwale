@@ -811,7 +811,9 @@ pub enum IpcMessage {
         batch_id: String,
     },
     UpdateAdblockLists,
-    OpenDefaultApps,
+    /// Whether links of other programs open here, as the system says now.
+    GetDefaultBrowser,
+    MakeDefaultBrowser,
     CompleteOnboarding,
     /// Export bookmarks as standard Netscape HTML (saved into downloads folder).
     ExportBookmarksHtml,
@@ -1140,6 +1142,7 @@ impl IpcMessage {
                 | Self::GetState
                 | Self::GetStats { .. }
                 | Self::GetPowerStatus
+                | Self::GetDefaultBrowser
                 | Self::GetUserscripts
                 | Self::GetHistory { .. }
                 | Self::GetBookmarks { .. }
@@ -1335,7 +1338,8 @@ impl IpcMessage {
             | Self::VaultList
             | Self::VaultSecret { .. }
             | Self::ExportTheme { .. }
-            | Self::OpenDefaultApps
+            | Self::GetDefaultBrowser
+            | Self::MakeDefaultBrowser
             | Self::CheckForUpdates
             | Self::ShowUpdate
             | Self::OpenUpdateRelease => true,
@@ -1601,7 +1605,8 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
                 | M::GetUserscripts
                 | M::SaveUserscripts { .. }
                 | M::UpdateAdblockLists
-                | M::OpenDefaultApps
+                | M::GetDefaultBrowser
+                | M::MakeDefaultBrowser
                 | M::CheckForUpdates
                 | M::CheckUpdatesChannel { .. }
                 | M::SkipUpdateVersion { .. }
@@ -1688,7 +1693,8 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
                 | M::GetLatestImportBatch
                 | M::UndoImportBatch { .. }
                 | M::CompleteOnboarding
-                | M::OpenDefaultApps
+                | M::GetDefaultBrowser
+                | M::MakeDefaultBrowser
                 | M::OpenPage { .. }
                 | M::GetPowerStatus
         ),
@@ -2091,7 +2097,8 @@ mod tests {
             r#"{"cmd":"getLatestImportBatch"}"#,
             r#"{"cmd":"undoImportBatch","batchId":"b1"}"#,
             r#"{"cmd":"updateAdblockLists"}"#,
-            r#"{"cmd":"openDefaultApps"}"#,
+            r#"{"cmd":"getDefaultBrowser"}"#,
+            r#"{"cmd":"makeDefaultBrowser"}"#,
             r#"{"cmd":"completeOnboarding"}"#,
             r#"{"cmd":"getBookmarkFolders"}"#,
             r#"{"cmd":"createBookmarkFolder","name":"Work"}"#,

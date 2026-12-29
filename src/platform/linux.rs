@@ -593,11 +593,6 @@ pub fn is_window_maximized(window: &Window) -> bool {
     window.is_maximized()
 }
 
-/// Linux desktops do not share a single default-apps settings URI.
-pub fn open_default_apps_settings() -> bool {
-    false
-}
-
 /// From now on `script` runs at the start of every document and frame of the view, after those that
 /// it has.
 pub fn run_at_start(view: &WebView, script: &str) {

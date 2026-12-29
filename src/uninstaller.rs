@@ -318,8 +318,9 @@ fn unix_script(cleanup: &Cleanup) -> Result<String, UninstallError> {
         "  sleep 1".into(),
         "  i=$((i + 1))".into(),
         "done".into(),
-        // Made by the person or by a tool for AppImages.
+        // Made by the person, by a tool for AppImages or when this copy became the default browser.
         format!("rm -f -- \"$HOME/.local/share/applications/{app_id}.desktop\" 2>/dev/null"),
+        format!("rm -f -- \"$HOME/.local/share/icons/hicolor/256x256/apps/{app_id}.png\" 2>/dev/null"),
     ];
     for item in &cleanup.items {
         let (path, remove) = match item {
@@ -391,7 +392,7 @@ pub fn is_safe_removal_path(path: &Path) -> bool {
     true
 }
 
-fn same_path(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_path(a: &Path, b: &Path) -> bool {
     let plain = |path: &Path| {
         let text = path.to_string_lossy();
         text.strip_prefix(r"\\?\").unwrap_or(&text).trim_end_matches(['\\', '/']).to_ascii_lowercase()

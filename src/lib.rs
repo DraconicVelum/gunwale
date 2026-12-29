@@ -12,6 +12,7 @@ pub mod bookmarks_bar;
 pub mod branding;
 pub mod config;
 pub mod customization;
+pub mod default_browser;
 pub mod downloader;
 pub mod dialogs;
 pub mod downloads;
