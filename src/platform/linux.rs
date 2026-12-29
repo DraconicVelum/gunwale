@@ -1619,6 +1619,9 @@ impl Engine {
         draw_when_ready(&wv);
         swipe_when_used(&wv);
         linux_copy::give_pictures(&wv);
+        if std::env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_some() {
+            run_at_start(view, crate::page_scripts::FULL_SCREEN_PICTURE);
+        }
         if let Some(opts) = options
             && let Some(cm) = self.context.as_ref().and_then(|c| c.cookie_manager())
         {

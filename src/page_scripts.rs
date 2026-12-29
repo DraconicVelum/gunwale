@@ -409,6 +409,29 @@ pub fn parse_sleep_probe(json: &str) -> Option<SleepProbe> {
 pub const LEAVE_FULL_SCREEN: &str = "(function(d){if(d.fullscreenElement)d.exitFullscreen().catch(function(){});\
 else if(d.webkitFullscreenElement)d.webkitExitFullscreen()})(document)";
 
+/// WebKit without compositing leaves a `<video>` that fills the screen black: it counts on a layer
+/// that nobody draws then (`RenderVideo::paintReplaced`). An element around a video is drawn, and most
+/// sites use one; the engine's own controls and an address of a video don't. While such a video fills the
+/// screen it is transparent, and its picture is in a canvas under it: the page notices nothing.
+pub const FULL_SCREEN_PICTURE: &str = r#"(function(){"use strict";var video=null,canvas,sheet,root,frames,next;
+function paint(){var w=video.videoWidth,h=video.videoHeight,s=Math.min(1,innerWidth*devicePixelRatio/w);if(!w)return;
+w=Math.round(w*s);h=Math.round(h*s);if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h}
+canvas.getContext("2d").drawImage(video,0,0,w,h)}
+function follow(){var n=video.getVideoPlaybackQuality().totalVideoFrames;if(!n||n!==frames){frames=n;paint()}
+cancelAnimationFrame(next);if(!video.paused)next=requestAnimationFrame(follow)}
+var turns={play:follow,seeked:paint,loadeddata:paint};
+document.addEventListener("fullscreenchange",function(){var on,at=document,k;
+while((on=at.fullscreenElement)&&on.shadowRoot&&on.shadowRoot.fullscreenElement)at=on.shadowRoot;
+if(on===video)return;
+if(video){cancelAnimationFrame(next);for(k in turns)video.removeEventListener(k,turns[k]);canvas.remove();
+root.adoptedStyleSheets=root.adoptedStyleSheets.filter(function(s){return s!==sheet});video=canvas=null}
+if(!(on instanceof HTMLVideoElement))return;
+video=on;root=at;frames=-1;canvas=document.createElement("canvas");
+canvas.style.cssText="all:initial;position:fixed;inset:0;width:100%;height:100%;object-fit:contain;background:#000;z-index:2147483647";
+document.documentElement.appendChild(canvas);sheet=new CSSStyleSheet;
+sheet.replaceSync("video:fullscreen:not(#a#a#a),video:fullscreen:not(#a#a#a)::backdrop{background:none!important}");
+root.adoptedStyleSheets=[].concat(root.adoptedStyleSheets,sheet);for(k in turns)video.addEventListener(k,turns[k]);follow()},true)})()"#;
+
 /// How far down the page is.
 pub const SCROLL_TOP: &str = "window.scrollY||0";
 

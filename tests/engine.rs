@@ -375,6 +375,11 @@ fn main() {
                         |hooks| page_of_a_tab(&engine, &host, &window, &mut context, options, hooks),
                         &mut check,
                     );
+                    #[cfg(target_os = "linux")]
+                    picture_in_full_screen(
+                        &page_of_a_tab(&engine, &host, &window, &mut context, options, failure_hooks(Told::default(), |_| {})),
+                        &mut check,
+                    );
                     #[cfg(windows)]
                     full_screen(target, &mut check);
                     #[cfg(windows)]
@@ -646,6 +651,42 @@ fn video_in_full_screen(page_with: impl FnOnce(TabHooks) -> WebView, check: &mut
     page.evaluate_script(page_scripts::LEAVE_FULL_SCREEN).expect("the page runs scripts");
     wait_for(Duration::from_secs(5), || told.borrow().len() > 1);
     check("and its end too", &format!("{:?}", told.borrow()), "[true, false]");
+}
+
+/// The picture of a film whose own element fills the screen. Without a graphics card it was black, with the
+/// controls over it.
+#[cfg(target_os = "linux")]
+fn picture_in_full_screen(page: &WebView, check: &mut dyn FnMut(&str, &str, &str) -> i32) {
+    use gtk::cairo::{Context, Format, ImageSurface};
+    use gtk::prelude::*;
+    use wry::WebViewExtUnix;
+
+    const FILM: &str = "(function () {
+        var canvas = document.createElement('canvas'), pen = canvas.getContext('2d');
+        canvas.width = canvas.height = 64;
+        setInterval(function () { pen.fillStyle = '#ff0000'; pen.fillRect(0, 0, 64, 64); }, 40);
+        window.film = document.body.appendChild(document.createElement('video'));
+        film.srcObject = canvas.captureStream(25);
+        film.muted = true;
+        film.play().catch(function (e) { document.title = e.name; });
+    })()";
+    page.evaluate_script(FILM).expect("the page runs scripts");
+    wait_for(Duration::from_secs(5), || ask(page, "film.videoWidth") == "64");
+    page.evaluate_script("film.requestFullscreen()").expect("the page runs scripts");
+    let mut middle = String::new();
+    wait_for(Duration::from_secs(5), || {
+        let mut picture = ImageSurface::create(Format::Rgb24, 800, 600).expect("a picture");
+        page.webview().draw(&Context::new(&picture).expect("a pen"));
+        picture.flush();
+        let row = picture.stride() as usize * 300;
+        middle = format!("{:?}", &picture.data().expect("its pixels")[row + 1600..row + 1603]);
+        ask(page, "document.fullscreenElement === film") == "true" && middle == "[0, 0, 255]"
+    });
+    check("a film alone on the screen has its picture", &middle, "[0, 0, 255]");
+    let around = "document.documentElement.children.length + ' ' + document.adoptedStyleSheets.length";
+    page.evaluate_script(page_scripts::LEAVE_FULL_SCREEN).expect("the page runs scripts");
+    wait_for(Duration::from_secs(5), || ask(page, around) == "\"2 0\"");
+    check("and nothing of it stays in the page", &ask(page, around), "\"2 0\"");
 }
 
 /// The window without a title bar of its own fills the monitor, and comes back to where it was, also when
