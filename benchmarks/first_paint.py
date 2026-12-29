@@ -48,6 +48,7 @@ for library, name, result, arguments in [
     (gdi32, "CreateDIBSection", wintypes.HBITMAP,
      [wintypes.HDC, ctypes.c_void_p, wintypes.UINT, ctypes.POINTER(ctypes.c_void_p), wintypes.HANDLE, wintypes.DWORD]),
     (gdi32, "SelectObject", wintypes.HGDIOBJ, [wintypes.HDC, wintypes.HGDIOBJ]),
+    (gdi32, "SetStretchBltMode", ctypes.c_int, [wintypes.HDC, ctypes.c_int]),
     (gdi32, "StretchBlt", wintypes.BOOL,
      [wintypes.HDC] + [ctypes.c_int] * 4 + [wintypes.HDC] + [ctypes.c_int] * 4 + [wintypes.DWORD]),
 ]:
@@ -80,6 +81,8 @@ class Screen:
         self.canvas = gdi32.CreateCompatibleDC(self.screen)
         picture = gdi32.CreateDIBSection(self.canvas, header, 0, ctypes.byref(bits), None, 0)
         gdi32.SelectObject(self.canvas, picture)
+        # One pixel for each part. As it starts, GDI joins all of them bit by bit, which is a colour that nobody sees.
+        gdi32.SetStretchBltMode(self.canvas, 3)
         self.bits, self.length = bits, width * height * 4
 
     def read(self, box):
@@ -129,12 +132,13 @@ def judge(looks, seconds):
     cells = [[(p[i] + 2 * p[i + 1] + p[i + 2]) // 4 for i in range(0, len(p), 4)] for _, p in looks]
     ends = [at for at, _ in looks[1:]] + [seconds]
     usual = [max(first, last) + STEP for first, last in zip(cells[0], cells[-1])]
-    long, share, level = 0, 0, 0
+    long, share, level, before = 0, 0, 0, 0
     for (at, _), end, values in zip(looks, ends, cells):
-        bright = [value for value, most in zip(values, usual) if value > most]
+        bright = [(value, most - STEP) for value, most in zip(values, usual) if value > most]
         if len(bright) > PART * len(values):
             long += end - at
-            share, level = max(share, len(bright) / len(values)), max(level, sorted(bright)[len(bright) // 2])
+            share = max(share, len(bright) / len(values))
+            level, before = max((level, before), sorted(bright)[len(bright) // 2])
     back = 0
     for cell in range(GRID[0] * GRID[1]):
         kept = [(0.0, cells[0][cell])]
@@ -143,7 +147,7 @@ def judge(looks, seconds):
                 kept.append((at, values[cell]))
         back += any(abs(a[1] - c[1]) <= STEP and c[0] - b[0] < 1 for a, b, c in zip(kept, kept[1:], kept[2:]))
     white = sum(value > 200 for value in cells[-1]) / len(cells[-1])
-    return long * 1000, share, level, back, white
+    return long * 1000, share, (level, before), back, white
 
 
 def run(program, server, theme, layout, maximized):
@@ -182,8 +186,8 @@ def run(program, server, theme, layout, maximized):
             started.start()
             looks, count = watch(small, box, seconds)
             started.join()
-            long, share, level, back, white = judge(looks, seconds)
-            print(f"{name:34} brighter {long:5.0f} ms, {share:4.0%}, level {level:3} | back {back:4} | {count / seconds:3.0f} looks/s")
+            long, share, (level, before), back, white = judge(looks, seconds)
+            print(f"{name:34} brighter {long:5.0f} ms, {share:4.0%}, level {level:3} where {before:3} is usual | back {back:4} | {count / seconds:3.0f} looks/s")
             if white_at_the_end:
                 print(f"{'':34} at the end {white:.0%} of the window is white")
                 return 0 if white > 0.5 else 1
