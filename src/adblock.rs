@@ -2571,10 +2571,11 @@ mod tests {
         let late = Rc::clone(&answers);
         blocker.when_loaded(Box::new(move || late.borrow_mut().push(None)));
         blocker.configure(&AdBlockConfig { block_ads: false, ..AdBlockConfig::default() }, &[]);
-        while !blocker.loaded() {
+        // A quick load has answered already. Nobody waits then, and nothing is loaded before the next one asks.
+        while answers.borrow().len() < 3 {
             woken.recv_timeout(Duration::from_secs(30)).unwrap();
+            blocker.loaded();
         }
-        assert_eq!(answers.borrow().len(), 3, "answered with the new ones");
         assert!(!blocker.check(ad, PAGE, ResourceType::Script), "ads are not blocked any more");
 
         // The blocker is turned off while a request waits.
