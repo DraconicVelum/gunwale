@@ -409,6 +409,11 @@ fn main() {
                         &mut check,
                     );
                     #[cfg(target_os = "linux")]
+                    room_for_the_sidebar(
+                        &page_of_a_tab(&engine, &host, &window, &mut context, options, failure_hooks(Told::default(), |_| {})),
+                        &mut check,
+                    );
+                    #[cfg(target_os = "linux")]
                     picture_in_full_screen(
                         &page_of_a_tab(&engine, &host, &window, &mut context, options, failure_hooks(Told::default(), |_| {})),
                         &mut check,
@@ -725,6 +730,27 @@ fn video_in_full_screen(page_with: impl FnOnce(TabHooks) -> WebView, check: &mut
     page.evaluate_script(page_scripts::LEAVE_FULL_SCREEN).expect("the page runs scripts");
     wait_for(Duration::from_secs(5), || told.borrow().len() > 1);
     check("and its end too", &format!("{:?}", told.borrow()), "[true, false]");
+}
+
+/// The open sidebar shows where a page leaves room for it: the page draws nothing there.
+#[cfg(target_os = "linux")]
+fn room_for_the_sidebar(page: &WebView, check: &mut dyn FnMut(&str, &str, &str) -> i32) {
+    use gtk::cairo::{Context, Format, ImageSurface};
+    use gtk::prelude::*;
+    use wry::WebViewExtUnix;
+
+    let drawn = |left: u32| {
+        platform::cut(page, platform::Cut { left, right: 0, width: 800, height: 600 });
+        let mut picture = ImageSurface::create(Format::ARgb32, 800, 600).expect("a picture");
+        page.webview().draw(&Context::new(&picture).expect("a pen"));
+        picture.flush();
+        let row = picture.stride() as usize * 300;
+        let pixels = picture.data().expect("its pixels");
+        [50, 600].map(|x| pixels[row + x * 4 + 3] > 0)
+    };
+    wait_for(Duration::from_secs(5), || drawn(0) == [true, true]);
+    check("the page leaves room for the open sidebar", &format!("{:?}, {:?}", drawn(0), drawn(200)), "[true, true], [false, true]");
+    drawn(0);
 }
 
 /// The picture of a film whose own element fills the screen. Without a graphics card it was black, with the

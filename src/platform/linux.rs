@@ -138,17 +138,20 @@ fn leave_room(wv: &webkit2gtk::WebView) {
     let room = Rc::new(Cell::new((0.0, 0.0)));
     // SAFETY: only this file uses the key, always with this type.
     unsafe { wv.set_data(CUT, Rc::clone(&room)) };
-    let clip = Rc::clone(&room);
-    wv.connect_draw(move |wv, cr| {
+    let (clip, page) = (Rc::clone(&room), wv.downgrade());
+    // Not `connect_draw`: GTK takes back what such a handler changes in `cr`, before the page is drawn.
+    wv.connect_local("draw", false, move |args| {
         let (left, right) = clip.get();
-        if left + right > 0.0 {
+        if left + right > 0.0
+            && let Some(wv) = page.upgrade()
+            && let Some(cr) = args.get(1).and_then(|cr| cr.get::<gtk::cairo::Context>().ok())
+        {
             let (width, height) = (f64::from(wv.allocated_width()), f64::from(wv.allocated_height()));
             cr.rectangle(left, 0.0, (width - left - right).max(0.0), height);
             cr.clip();
         }
-        glib::Propagation::Proceed
+        Some(false.to_value())
     });
-    let wv = wv.clone();
     let weak = wv.downgrade();
     wv.connect_local("draw", true, move |args| {
         let (left, right) = room.get();
