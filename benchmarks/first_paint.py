@@ -1,12 +1,13 @@
-"""What the window shows while a page opens, on Windows: light flashes, and pictures that nobody asked for.
+"""What the window shows while a page opens, on Windows: flashes, and pictures that nobody asked for.
 
     python benchmarks/first_paint.py target/debug/gunwale.exe
 
 Starts the program with a clean profile and a dark theme, opens dark pages of a small server on this computer
 (in a new tab, and from one site to another in the same tab), and reads the window from the screen all the
-time. Such a window has no reason to be light at any moment. For each step it says
+time. Such a window has no reason to get brighter on the way. For each step it says
 
-    light    how long some part of the window was light, and how much of it at most
+    brighter how long some part of the window was brighter than before and after, how much of the window at
+             most, and how bright it got (0 to 255)
     back     parts of the window that changed and were what they had been again, within a second
     pictures how many times the window changed while nobody did anything (steps "at rest")
 
@@ -28,13 +29,14 @@ from ctypes import wintypes
 from pathlib import Path
 
 GRID = (48, 32)
-LIGHT = 140
-# Text, icons and the line of the address bar are light too: a flash is larger.
+# Levels of 255: an empty view of WebView2 is 18, the page of the darkest theme 0.
+STEP = 4
+# Text, icons and the line that says that a page loads are small: a flash is larger.
 PART = 0.05
 PAGES = {
-    "dark": "<body style='background:#0d0f12;color:#9aa'>a dark page",
+    "dark": "<body style='background:#000;color:#9aa'>a dark page",
     "plain": "a page without a colour",
-    "move": "<body style='background:#0d0f12;color:#9aa'>on the way"
+    "move": "<body style='background:#000;color:#9aa'>on the way"
     "<script>setTimeout(() => { location = location.search.slice(1); }, 1500)</script>",
 }
 
@@ -123,20 +125,25 @@ def watch(screen, box, seconds):
 
 
 def judge(looks, seconds):
-    """How long the window was light, how much of it, and how many of its parts went back to what they were."""
+    """How long and how much of the window was too bright, and how many of its parts went back to what they were."""
     cells = [[(p[i] + 2 * p[i + 1] + p[i + 2]) // 4 for i in range(0, len(p), 4)] for _, p in looks]
     ends = [at for at, _ in looks[1:]] + [seconds]
-    shares = [sum(value > LIGHT for value in cell) / len(cell) for cell in cells]
-    before = shares[0]
-    light = sum(end - at for (at, _), end, share in zip(looks, ends, shares) if share - before > PART)
+    usual = [max(first, last) + STEP for first, last in zip(cells[0], cells[-1])]
+    long, share, level = 0, 0, 0
+    for (at, _), end, values in zip(looks, ends, cells):
+        bright = [value for value, most in zip(values, usual) if value > most]
+        if len(bright) > PART * len(values):
+            long += end - at
+            share, level = max(share, len(bright) / len(values)), max(level, sorted(bright)[len(bright) // 2])
     back = 0
     for cell in range(GRID[0] * GRID[1]):
         kept = [(0.0, cells[0][cell])]
         for (at, _), values in zip(looks[1:], cells[1:]):
-            if abs(values[cell] - kept[-1][1]) > 40:
+            if abs(values[cell] - kept[-1][1]) > STEP:
                 kept.append((at, values[cell]))
-        back += any(abs(a[1] - c[1]) < 12 and c[0] - b[0] < 1 for a, b, c in zip(kept, kept[1:], kept[2:]))
-    return light * 1000, max(shares) - before, back, shares[-1]
+        back += any(abs(a[1] - c[1]) <= STEP and c[0] - b[0] < 1 for a, b, c in zip(kept, kept[1:], kept[2:]))
+    white = sum(value > 200 for value in cells[-1]) / len(cells[-1])
+    return long * 1000, share, level, back, white
 
 
 def run(program, server, theme, layout, maximized):
@@ -170,17 +177,17 @@ def run(program, server, theme, layout, maximized):
             looks, count = watch(whole, box, 5)
             print(f"{name:34} pictures {len(looks) - 1:3} in 5 s ({count} looks)")
 
-        def step(name, address, seconds=3.0, expected_light=False):
+        def step(name, address, seconds=3.0, white_at_the_end=False):
             started = threading.Thread(target=lambda: subprocess.run([program, address], env=environment, timeout=30))
             started.start()
             looks, count = watch(small, box, seconds)
             started.join()
-            light, most, back, end = judge(looks, seconds)
-            print(f"{name:34} light {light:5.0f} ms, up to {most:4.0%} | back {back:4} | {count / seconds:3.0f} looks/s")
-            if expected_light:
-                print(f"{'':34} at the end {end:.0%} of the window is light")
-                return 0 if end > 0.5 else 1
-            return light > 0
+            long, share, level, back, white = judge(looks, seconds)
+            print(f"{name:34} brighter {long:5.0f} ms, {share:4.0%}, level {level:3} | back {back:4} | {count / seconds:3.0f} looks/s")
+            if white_at_the_end:
+                print(f"{'':34} at the end {white:.0%} of the window is white")
+                return 0 if white > 0.5 else 1
+            return long > 0
 
         here, other = (f"http://{host}:{server.server_port}" for host in ("127.0.0.1", "localhost"))
         rest("New Tab page at rest")
@@ -189,7 +196,7 @@ def run(program, server, theme, layout, maximized):
             flashes += step(f"new tab, quick site ({turn + 1})", f"{other}/dark/0?{turn}")
         flashes += step("from site to site, slow", f"{here}/move/0?{other}/dark/600", 4.5)
         rest("dark site at rest")
-        flashes += step("a page without a colour", f"{here}/plain/0", expected_light=True)
+        flashes += step("a page without a colour", f"{here}/plain/0", white_at_the_end=True)
     finally:
         subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True)
     return flashes
