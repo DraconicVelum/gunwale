@@ -10,7 +10,7 @@ const MARK: &str = "0123456789abcdef0123456789abcdef";
 /// As the engine sees it: each page is the one tab of a window of the type "popup". The panel is window 9,
 /// the page behind it window 7, another page window 5.
 const CHROME: &str = r#"
-    var self = this, name = "", sent = [], made = [], listeners = [], clicks = [], created = [];
+    var self = this, navigator = {}, name = "", sent = [], made = [], listeners = [], clicks = [], created = [], removed = [];
     var setTimeout = function () {}, clearTimeout = function () {};
     function URL(address) { this.href = address; }
     var pages = [{ id: 50, windowId: 5 }, { id: 70, windowId: 7 }, { id: 90, windowId: 9 }], focused = 7;
@@ -32,7 +32,7 @@ const CHROME: &str = r#"
         runtime: {
             id: "x", getURL: function (path) { return "x://" + path; }, onMessage: event(listeners),
             sendMessage: function (message) { sent.push(message); return Promise.resolve(); },
-            getManifest: function () { return { options_page: "o.html" }; }, openOptionsPage: function () {},
+            getManifest: function () { return { options_page: "o.html", permissions: ["tabs", "storage"], host_permissions: ["https://a.test/*"] }; }, openOptionsPage: function () {},
         },
         tabs: {
             query: function (info) { return Promise.resolve(tabs(info)); },
@@ -46,7 +46,17 @@ const CHROME: &str = r#"
         },
         extension: { getViews: function () { return []; } },
         action: { onClicked: event([]) },
+        permissions: {
+            contains: function (info) { return Promise.resolve(info.permissions.join() === "tabs"); },
+            request: function () { throw "the engine asks in a window of its own"; },
+            getAll: function () {
+                return Promise.resolve({ permissions: ["tabs", "privacy"], origins: ["https://a.test/*", "https://old.test/*"] });
+            },
+            remove: function (info) { removed.push((info.permissions || info.origins).join()); return (info.permissions || [])[0] === "tabs" ? Promise.reject("required") : Promise.resolve(true); },
+        },
+        management: { uninstallSelf: function () { throw "engine"; }, uninstall: function () { throw "engine"; } },
     };
+    function what() { return made.map(function (address) { return address.split('#')[1].replace(/"n":"[a-z0-9]+"/, '"n":1'); }); }
     var got = [];
     function ids(info) { chrome.tabs.query(info).then(function (found) { got.push(found.map(function (t) { return t.id; }).join()); }); }
 "#;
@@ -111,4 +121,43 @@ fn a_use_of_the_button_reaches_the_background_part_with_the_page() {
     assert_eq!(run(false, &[&note, "got = clicks"]), "[70]");
     let other = "listeners[0]({ other: { click: true } }); listeners[0]('x'); got = clicks";
     assert_eq!(run(false, &[other]), "[]");
+}
+
+/// The engine never hears of it: it would open a white window of its own.
+#[test]
+fn the_browser_asks_for_more_rights_and_not_the_engine() {
+    let ask = "chrome.permissions.request({ permissions: ['privacy'] }).then(function (yes) { got.push(yes); })";
+    let steps = [
+        ask,
+        "chrome.permissions.request({ permissions: ['tabs'] }, function (yes) { got.push(yes); })",
+        "got.push(what()); var number = /\"n\":\"(\\w+)\"/.exec(made[0])[1]",
+        &format!("self['{MARK}'].no('other'); self['{MARK}'].no('toString')"),
+        "got.push('waits')",
+        &format!("self['{MARK}'].no(number); self['{MARK}'].no(number)"),
+    ];
+    for panel in [true, false] {
+        assert_eq!(run(panel, &steps), r##"[true,["?{\"permissions\":[\"privacy\"],\"origins\":[],\"n\":1}"],"waits",false]"##);
+    }
+    // Without a click of the person there is no question, as in the engine.
+    let idle = "self.navigator = { userActivation: { isActive: false } }; got.push(made.length)";
+    let refused = "chrome.permissions.request({ permissions: ['privacy'] }).catch(function (e) { got.push(e.message, made.length); })";
+    assert_eq!(run(false, &[idle, refused]), r#"[0,"This function must be called during a user gesture",0]"#);
+}
+
+#[test]
+fn an_extension_gives_rights_back_and_asks_before_it_goes() {
+    let steps = [
+        "chrome.permissions.remove({ permissions: ['x'] }).then(function (done) { got.push(done); })",
+        "chrome.permissions.remove({ permissions: ['tabs'] }).then(function (done) { got.push(done); })",
+        "chrome.management.uninstallSelf()",
+        "chrome.management.uninstall('another').catch(function () { got.push('refused'); })",
+        "got.push(what())",
+    ];
+    assert_eq!(run(false, &steps), r##"[true,false,"refused",["!{\"permissions\":[\"tabs\"]}","x{\"n\":1}"]]"##);
+}
+
+/// Seen in WebView2 159: a right that was taken back came back with the next start of the extension.
+#[test]
+fn the_engine_forgets_what_the_person_took_back() {
+    assert_eq!(run(false, &["got = removed"]), r#"["privacy","https://old.test/*"]"#);
 }

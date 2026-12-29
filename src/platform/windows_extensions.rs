@@ -5,6 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use serde_json::{Value, json};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
@@ -227,25 +228,51 @@ pub fn extensions_memory(view: &WebView, done: impl FnOnce(HashMap<String, f32>,
     });
 }
 
-/// The memory of the scripts of one target, which it is let go of then.
-fn heap_of(engine: &ICoreWebView2, session: &str, done: impl FnOnce(Option<f32>) + 'static) {
+/// Run a script in every part of an extension: its pages, and what works in the background. `needed` is let
+/// go of when that is over: the view has to last until then.
+pub fn tell_extension(view: &WebView, id: &str, script: &str, needed: Arc<()>) {
+    let engine = view.webview();
+    let (id, what) = (id.to_string(), json!({ "expression": script }));
+    devtools(&engine.clone(), "Target.getTargets", &json!({}), move |answer| {
+        for target in json_of(answer)["targetInfos"].as_array().into_iter().flatten() {
+            if target["url"].as_str().and_then(id_of_address) != Some(&id) {
+                continue;
+            }
+            let (session_of, what, needed) = (engine.clone(), what.clone(), Arc::clone(&needed));
+            devtools(&engine, "Target.attachToTarget", &json!({ "targetId": target["targetId"], "flatten": true }), move |answer| {
+                if let Some(session) = json_of(answer)["sessionId"].as_str() {
+                    in_session(&session_of, session, "Runtime.evaluate", &what, move |_| drop(needed));
+                }
+            });
+        }
+    });
+}
+
+/// Ask one target something, and let go of it.
+fn in_session(engine: &ICoreWebView2, session: &str, method: &str, params: &Value, done: impl FnOnce(Value) + 'static) {
     let (again, name) = (engine.clone(), session.to_string());
     let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, answer| {
-        let usage = json_of(result.is_ok().then_some(answer));
-        let bytes = ["usedSize", "embedderHeapUsedSize", "backingStorageSize"].iter().filter_map(|part| usage[*part].as_f64());
-        done(usage["usedSize"].is_number().then(|| (bytes.sum::<f64>() / 1_048_576.0) as f32));
+        done(json_of(result.is_ok().then_some(answer)));
         devtools(&again, "Target.detachFromTarget", &json!({ "sessionId": name }), |_| {});
         Ok(())
     }));
     let asked = engine.cast::<ICoreWebView2_11>().and_then(|engine| unsafe {
         engine.CallDevToolsProtocolMethodForSession(
             &HSTRING::from(session),
-            &HSTRING::from("Runtime.getHeapUsage"),
-            &HSTRING::from("{}"),
+            &HSTRING::from(method),
+            &HSTRING::from(params.to_string()),
             &handler,
         )
     });
-    log("memory", &asked);
+    log(method, &asked);
+}
+
+/// The memory of the scripts of one target.
+fn heap_of(engine: &ICoreWebView2, session: &str, done: impl FnOnce(Option<f32>) + 'static) {
+    in_session(engine, session, "Runtime.getHeapUsage", &json!({}), move |usage| {
+        let bytes = ["usedSize", "embedderHeapUsedSize", "backingStorageSize"].iter().filter_map(|part| usage[*part].as_f64());
+        done(usage["usedSize"].is_number().then(|| (bytes.sum::<f64>() / 1_048_576.0) as f32));
+    });
 }
 
 /// The private bytes of the processes where only extensions run.

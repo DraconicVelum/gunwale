@@ -1,8 +1,10 @@
 // What the engine has no answer for, because it knows no window with tabs: the page on the screen, and
-// new tabs. Runs before the scripts of the extension, in its background part and in its pages.
+// new tabs. And what it would ask the person in a window of its own: more rights. Runs before the scripts
+// of the extension, in its background part and in its pages.
 //
-// `{mark}` is a random name that only this extension and the browser know. A new tab is asked for with
-// the address `{mark}.html#<+ or -><address>`, so the browser knows who asks: a website can't.
+// `{mark}` is a random name that only this extension and the browser know. The browser is asked with the
+// address `{mark}.html#<what>` of a new tab, so it knows who asks: a website can't. `what` is `+` or `-` and
+// an address (`Extensions::asked` has the others).
 (function () {
   "use strict";
   var MARK = "{mark}";
@@ -54,15 +56,61 @@
     });
   }
 
-  // The browser calls it in `{mark}.html`. `site`: an extension that may only work on the page where its
-  // button is used is allowed there by a question of the engine, once for each site.
-  function click(site, popup) {
-    var asked = site ? c.permissions.request({ origins: [site + "/*"] }).catch(function () {}) : null;
-    Promise.all([windows, asked]).then(function (found) {
-      if (popup) self.location.replace(c.runtime.getURL(popup));
-      else tell({ windows: found[0], click: true }).then(function () { self.close(); });
+  // The browser calls it in `{mark}.html`: the button of an extension without a panel was used.
+  function click() {
+    windows.then(function (both) {
+      tell({ windows: both, click: true }).then(function () { self.close(); });
     });
   }
+
+  function send(what) { return create({ url: PAGE + "#" + encodeURIComponent(what) }); }
+
+  // Questions to the person, by number. The browser calls `no` in every part of the extension. After a
+  // "yes" it starts the extension again with the new right, so nobody is left to wait for that.
+  var asked = {};
+  function ask(what, request) {
+    var n = Math.random().toString(36).slice(2);
+    return new Promise(function (resolve) {
+      asked[n] = resolve;
+      send(what + JSON.stringify(Object.assign({}, request, { n: n })));
+    });
+  }
+  click.no = function (n) {
+    if (asked[n]) asked[n](false);
+    delete asked[n];
+  };
+
+  function refuse(why) { return Promise.reject(new Error(why)); }
+
+  replace(c.permissions, "request", function (info) {
+    // The engine wants this as well: no question out of nowhere.
+    var used = self.navigator.userActivation;
+    if (used && !used.isActive) return refuse("This function must be called during a user gesture");
+    var wants = { permissions: (info && info.permissions) || [], origins: (info && info.origins) || [] };
+    return c.permissions.contains(wants).then(function (has) { return has || ask("?", wants); });
+  });
+  // For the engine it has from the start what the person allowed: the browser takes that back.
+  var remove = c.permissions && c.permissions.remove.bind(c.permissions);
+  replace(c.permissions, "remove", function (info) {
+    return remove(info).catch(function () {
+      send("!" + JSON.stringify(info));
+      return false;
+    });
+  });
+  // The engine remembers what it had once, also after the person took it back. Whatever the manifest
+  // doesn't give is not on the list of the browser.
+  if (c.permissions) c.permissions.getAll().then(function (has) {
+    var m = c.runtime.getManifest(), gives = [].concat(m.permissions || [], m.host_permissions || []);
+    (m.content_scripts || []).forEach(function (script) { gives = gives.concat(script.matches || []); });
+    function over(name) { return gives.indexOf(name) < 0; }
+    has.permissions.filter(over).forEach(function (name) { remove({ permissions: [name] }).catch(function () {}); });
+    has.origins.filter(over).forEach(function (site) { remove({ origins: [site] }).catch(function () {}); });
+  });
+  // The list of the browser says which there are.
+  var own = c.runtime.id, others = "Extensions can't change each other in this browser";
+  replace(c.management, "uninstallSelf", function () { return ask("x", {}).then(function () {}); });
+  replace(c.management, "uninstall", function (id) { return id === own ? ask("x", {}).then(function () {}) : refuse(others); });
+  replace(c.management, "setEnabled", function () { return refuse(others); });
 
   replace(c.tabs, "query", function (info) {
     var asks = Object.assign({}, info);
@@ -91,7 +139,7 @@
         resolve(tab);
       }
       c.tabs.onCreated.addListener(end);
-      create({ url: PAGE + "#" + encodeURIComponent((active === false ? "-" : "+") + address) });
+      send((active === false ? "-" : "+") + address);
     });
   }
   replace(c.tabs, "create", function (info) { return open(info && info.url, info && info.active); });

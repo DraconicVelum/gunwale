@@ -720,11 +720,12 @@
       "listGroup": "Suas extensões",
       "empty": "Nenhuma extensão ainda.",
       "what": "O que ela pode fazer",
+      "granted": "Você também permitiu:",
+      "takeBack": "Retirar",
       "options": "Opções",
       "remove": "Remover",
       "removeTitle": "Remover {name}?",
       "removeDesc": "As configurações e os dados dela são apagados junto.",
-      "fromOwn": "Não vem de uma loja",
       "disk": "{mb} MB no disco",
       "memory": "{mb} MB de memória em segundo plano",
       "memoryAll": "Todas as extensões juntas usam {mb} MB de memória agora.",
@@ -2031,6 +2032,12 @@
     "getting": "Buscando a extensão…",
     "reviewAdd": "Adicionar {name}?",
     "reviewUpdate": "{name} pede mais acesso",
+    "wants": "{name} pede mais acesso",
+    "wantsTo": "Se você permitir, a extensão vai poder:",
+    "restarts": "Ela reinicia se você permitir, então talvez seja preciso repetir o que você fazia nela. Você pode voltar atrás em Configurações > Extensões.",
+    "leaves": "Remover {name}?",
+    "leavesText": "É a própria extensão que pede isto. As configurações e os dados dela são apagados junto.",
+    "remove": "Remover",
     "version": "Versão {version}",
     "can": "Ela vai poder:",
     "canMore": "A versão {version} também quer:",
@@ -2040,6 +2047,7 @@
     "own": "Ela não vem de uma loja, então ninguém a verificou. Adicione só se confiar em quem a fez.",
     "accept": "Adicionar",
     "allow": "Permitir",
+    "deny": "Negar",
     "keep": "Manter a versão que tenho",
     "cancel": "Cancelar",
     "added": "{name} foi adicionada",
@@ -2065,7 +2073,10 @@
       "requests": "Bloquear e alterar o que as páginas carregam",
       "location": "Saber onde você está",
       "programs": "Trocar dados com outros programas deste computador",
-      "browser": "Alterar as configurações de privacidade e de conexão do navegador",
+      "privacy": "Alterar as configurações de privacidade do navegador, como a oferta de salvar senhas",
+      "siteSettings": "Alterar o que cada site pode fazer, como usar a câmera ou executar scripts",
+      "proxy": "Escolher o servidor por onde passa tudo o que você abre, e assim ver aonde você vai",
+      "extensions": "Ver quais extensões você tem",
       "tools": "Controlar páginas e ver tudo o que elas enviam e recebem",
       "capture": "Gravar abas e a tela",
       "notifications": "Mostrar notificações",
@@ -2079,6 +2090,11 @@
       "tooLarge": "A extensão é grande demais.",
       "noExtension": "Isto não é uma extensão que o {app} consiga executar.",
       "disk": "Não foi possível salvar a extensão. Verifique o espaço livre no disco e tente de novo."
+    },
+    "from": {
+      "chrome": "Da Chrome Web Store",
+      "edge": "Dos Complementos do Edge",
+      "own": "Não vem de uma loja"
     }
   }
 }

@@ -26,7 +26,7 @@
     (q.content || []).forEach(function (part) {
       body.appendChild(typeof part === "string" ? el("p", "note", part) : part);
     });
-    Array.prototype.forEach.call(body.querySelectorAll("p"), function (p, i) {
+    Array.prototype.forEach.call(body.querySelectorAll("p, ul"), function (p, i) {
       p.id = p.id || "question-text-" + i;
       about.push(p.id);
     });

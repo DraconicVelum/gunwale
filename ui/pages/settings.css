@@ -1389,6 +1389,22 @@ a.kv {
   margin-top: 4px;
 }
 
+.granted {
+  margin-top: 8px;
+}
+
+.granted-row {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.granted-row .rights {
+  flex: 1;
+  margin-top: 0;
+}
+
 #extensions-wait {
   margin-bottom: 24px;
 }

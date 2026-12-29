@@ -720,11 +720,12 @@
       "listGroup": "Vos extensions",
       "empty": "Aucune extension pour l’instant.",
       "what": "Ce qu’elle peut faire",
+      "granted": "Vous l’avez aussi autorisée à :",
+      "takeBack": "Retirer",
       "options": "Options",
       "remove": "Supprimer",
       "removeTitle": "Supprimer {name} ?",
       "removeDesc": "Ses réglages et ses données sont supprimés avec elle.",
-      "fromOwn": "Ne vient pas d’une boutique",
       "disk": "{mb} Mo sur le disque",
       "memory": "{mb} Mo de mémoire en arrière-plan",
       "memoryAll": "Toutes les extensions occupent ensemble {mb} Mo de mémoire en ce moment.",
@@ -2031,6 +2032,12 @@
     "getting": "Récupération de l’extension…",
     "reviewAdd": "Ajouter {name} ?",
     "reviewUpdate": "{name} demande plus d’accès",
+    "wants": "{name} demande plus d’accès",
+    "wantsTo": "Si vous l’autorisez, l’extension pourra :",
+    "restarts": "Elle redémarre si vous l’autorisez : il faudra peut-être refaire ce que vous y faisiez. Vous pouvez revenir en arrière dans Paramètres > Extensions.",
+    "leaves": "Supprimer {name} ?",
+    "leavesText": "C’est l’extension elle-même qui le demande. Ses réglages et ses données sont supprimés avec elle.",
+    "remove": "Supprimer",
     "version": "Version {version}",
     "can": "Elle pourra :",
     "canMore": "La version {version} veut aussi :",
@@ -2040,6 +2047,7 @@
     "own": "Elle ne vient pas d’une boutique, donc personne ne l’a vérifiée. Ajoutez-la seulement si vous faites confiance à son auteur.",
     "accept": "Ajouter",
     "allow": "Autoriser",
+    "deny": "Refuser",
     "keep": "Garder ma version",
     "cancel": "Annuler",
     "added": "{name} a été ajoutée",
@@ -2065,7 +2073,10 @@
       "requests": "Bloquer et modifier ce que les pages chargent",
       "location": "Savoir où vous êtes",
       "programs": "Échanger des données avec d’autres programmes de cet ordinateur",
-      "browser": "Modifier les réglages de confidentialité et de connexion du navigateur",
+      "privacy": "Modifier les réglages de confidentialité du navigateur, comme la proposition d’enregistrer les mots de passe",
+      "siteSettings": "Modifier ce que chaque site a le droit de faire, comme utiliser la caméra ou exécuter des scripts",
+      "proxy": "Choisir le serveur par lequel passe tout ce que vous ouvrez, et donc voir où vous allez",
+      "extensions": "Voir quelles extensions vous avez",
       "tools": "Contrôler des pages et voir tout ce qu’elles envoient et reçoivent",
       "capture": "Enregistrer des onglets et l’écran",
       "notifications": "Afficher des notifications",
@@ -2079,6 +2090,11 @@
       "tooLarge": "L’extension est trop volumineuse.",
       "noExtension": "Ce n’est pas une extension que {app} peut exécuter.",
       "disk": "Impossible d’enregistrer l’extension. Vérifiez l’espace libre sur le disque et réessayez."
+    },
+    "from": {
+      "chrome": "De Chrome Web Store",
+      "edge": "Des modules complémentaires Edge",
+      "own": "Ne vient pas d’une boutique"
     }
   }
 }

@@ -180,6 +180,8 @@ mod no_extensions {
         done(None);
     }
     pub fn watch_panel(_view: &WebView, _over: Rc<dyn Fn(bool)>) {}
+    pub fn tell_extension(_view: &WebView, _id: &str, _script: &str, _needed: std::sync::Arc<()>) {}
+
     pub fn extensions_memory(_view: &WebView, done: impl FnOnce(HashMap<String, f32>, Option<f32>) + 'static) {
         done(HashMap::new(), None);
     }

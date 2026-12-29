@@ -11,9 +11,10 @@ use super::windows::News;
 use super::{Browser, Placement, UserEvent, is_web, page_cap, unix_now};
 use crate::config::save_json;
 use crate::extensions::install::{self, Failure, Origin, Place, Ready};
-use crate::extensions::manifest::{added, explain};
-use crate::extensions::{Extension, Extensions, Source, Step, id_of_address, leftover, page_script};
+use crate::extensions::manifest::{self, Right, explain};
+use crate::extensions::{Asked, Extension, Extensions, Refusals, Source, Step, id_of_address, leftover, page_script};
 use crate::ipc::ExtensionAct;
+use crate::prompts::{Ask, OfExtension, Question, hold};
 use crate::protocol::InternalPage;
 use crate::tabs::TabId;
 use crate::webview::{LogicalRect, PanelNews};
@@ -40,6 +41,9 @@ pub(super) struct Shared {
     busy: Option<u32>,
     /// The engine was asked since the start what it has.
     compared: bool,
+    /// Our part of each was compared with that of this version of the browser.
+    is_current: bool,
+    refusals: Refusals,
     /// Packages that are unpacked now, or wait for the answer of the person.
     unpacked: usize,
 }
@@ -77,6 +81,8 @@ pub(super) struct ExtensionPanels {
     /// To run in the panel once its page is there: it can't show anything before.
     first: Option<String>,
     closed: Option<(String, Instant)>,
+    /// It starts again with what the person allowed. `true`: its panel comes back then.
+    restarts: Option<(String, bool)>,
     /// When to ask the stores.
     due: Option<Instant>,
     checking: bool,
@@ -94,6 +100,8 @@ pub enum ExtensionNews {
     There(Option<HashMap<String, bool>>),
     Done(Step, Option<bool>),
     Memory(HashMap<String, f32>, Option<f32>),
+    /// The person answered what an extension asked, under this number, or for its button (none).
+    Decided { id: String, number: Option<String>, rights: Vec<Right>, yes: bool },
 }
 
 impl Browser {
@@ -188,7 +196,12 @@ impl Browser {
         let failed = self.with_extensions(|shared| shared.failed.clone());
         let (mut step, mut same) = (None, false);
         let before = self.with_extensions(|shared| shared.all.clone());
+        let dir = self.paths.extensions_dir();
+        let is_first = self.with_extensions(|shared| !std::mem::replace(&mut shared.is_current, true));
         let saved = self.change_extensions(|all| {
+            if is_first {
+                all.read_again(|version| !manifest::is_current(&dir.join(&version.mark), &version.mark));
+            }
             step = all.next_step(&there, &failed);
             same = *all == before;
             !same
@@ -198,7 +211,14 @@ impl Browser {
             self.show_extensions_again();
             return self.sweep_extensions();
         };
-        let (tell, dir) = (self.send_later(), self.paths.extensions_dir());
+        let tell = self.send_later();
+        if let Step::Add { id, mark } = &step {
+            let granted = self.extension(id, |e| e.granted.clone()).unwrap_or_default();
+            if let Err(e) = manifest::renew(&dir.join(mark), mark, &granted) {
+                tracing::error!("the files of an extension were not made ready: {e}");
+                return tell(ExtensionNews::Done(step, Some(false)));
+            }
+        }
         match self.views.lasting_site_view() {
             Ok((needed, view)) => {
                 let did = step.clone();
@@ -227,6 +247,9 @@ impl Browser {
         });
         if !goes_on {
             self.with_extensions(|shared| shared.failed.insert(step.id().to_string()));
+        }
+        if let Some((id, opens)) = self.extensions.restarts.take_if(|(id, _)| id == step.id()) {
+            self.extension_is_back(&id, opens && ok);
         }
         self.sync_extensions();
     }
@@ -259,6 +282,7 @@ impl Browser {
             ExtensionNews::Done(step, ok) => self.on_extension_step(&step, ok),
             ExtensionNews::Got { asked, result } => self.on_extension_got(asked, result),
             ExtensionNews::Newer { found, whole, by_hand } => self.on_newer_extensions(found, whole, by_hand),
+            ExtensionNews::Decided { id, number, rights, yes } => self.on_extension_decided(&id, number, &rights, yes),
             ExtensionNews::Memory(scripts, total) => {
                 self.extensions.memory = (scripts, total);
                 self.show_extensions_again();
@@ -445,6 +469,74 @@ impl Browser {
     }
 
     // ------------------------------------------------------------------
+    // What an extension asks for while it runs
+    // ------------------------------------------------------------------
+
+    /// Ask the person in the box that sites use too, in the tab `tab`. No rights: it wants to be removed.
+    /// `number` is None when the browser itself asks, for the button of the extension.
+    fn extension_wants(&mut self, tab: TabId, id: &str, number: Option<String>, rights: Vec<Right>) {
+        let dir = self.paths.extensions_dir();
+        let of = self.extension(id, |e| {
+            let new = rights.iter().filter(|right| !e.has(right) && !right.is_harmless());
+            let (may, mark) = (explain(new), &e.now.mark);
+            let can = e.enabled && manifest::may_ask(&dir.join(mark), mark, &rights);
+            let (name, icon) = (e.now.name.clone(), e.now.icon.clone());
+            can.then(|| OfExtension { id: id.to_string(), name, icon, source: e.source, rights: rights.clone(), may })
+        });
+        let is_refused = self.with_extensions(|shared| shared.refusals.has(id, &rights, Instant::now()));
+        let tell = self.send_later();
+        let decided = {
+            let id = id.to_string();
+            move |yes| tell(ExtensionNews::Decided { id, number, rights, yes })
+        };
+        match of.flatten() {
+            Some(of) if !is_refused => {
+                // Nothing that says something about the person: no browser mentions it.
+                if of.may.is_empty() && !of.rights.is_empty() {
+                    return decided(true);
+                }
+                let address = format!("{}://{id}/", crate::extensions::SCHEME);
+                let question = Question { id: hold(move |reply| decided(reply.yes)), address, ask: Ask::Extension(Box::new(of)) };
+                self.on_question(tab, question);
+            }
+            _ => decided(false),
+        }
+    }
+
+    pub(super) fn extension_was_refused(&self, id: &str, rights: Vec<Right>) {
+        self.with_extensions(|shared| shared.refusals.add(id, rights, Instant::now()));
+    }
+
+    fn on_extension_decided(&mut self, id: &str, number: Option<String>, rights: &[Right], yes: bool) {
+        tracing::info!("extension {id}: {rights:?} {}", if yes { "allowed" } else { "refused" });
+        if yes && rights.is_empty() {
+            return self.on_extension_act(ExtensionAct::Remove, id, "");
+        }
+        if yes && self.change_extensions(|all| all.grant(id, rights)) {
+            let opens = number.is_none() || self.views.panel() == Some(id);
+            self.extensions.restarts = Some((id.to_string(), opens));
+            return self.sync_extensions();
+        }
+        let (Some(number), Some(mark)) = (number, self.extension(id, |e| e.now.mark.clone())) else { return };
+        if let Ok((needed, view)) = self.views.lasting_site_view() {
+            platform::tell_extension(view, id, &format!("self[{0}] && self[{0}].no({1})", json!(mark), json!(number)), needed);
+        }
+    }
+
+    /// The engine started it again: what was open of it belongs to the one before.
+    fn extension_is_back(&mut self, id: &str, opens: bool) {
+        self.close_extension();
+        let pages: Vec<TabId> = self.tabs.tabs().iter().filter(|t| id_of_address(&t.url) == Some(id)).map(|t| t.id).collect();
+        for tab in pages {
+            self.reload_view(tab);
+        }
+        if opens {
+            self.extensions.closed = None;
+            self.use_extension(id);
+        }
+    }
+
+    // ------------------------------------------------------------------
     // The button of an extension
     // ------------------------------------------------------------------
 
@@ -454,13 +546,16 @@ impl Browser {
         if self.close_extension() || just_closed || !self.engine_switches.extensions {
             return;
         }
-        let site = self.tabs.active().filter(|t| is_web(&t.url)).and_then(|t| favicons::origin_of(&t.url));
+        let page = self.tabs.active().filter(|t| is_web(&t.url)).and_then(|t| Some((t.id, favicons::origin_of(&t.url)?)));
+        // It may work only where its button is used: the person allows it each site once.
+        let site = page.map(|(tab, origin)| (tab, Right::Site(format!("{origin}/*"))));
+        let asks = |e: &Extension| site.clone().filter(|(_, site)| e.enabled && e.now.asks_site && !e.has(site));
+        if let Some(Some((tab, site))) = self.extension(id, asks) {
+            return self.extension_wants(tab, id, None, vec![site]);
+        }
         let Some(Some((url, first, script))) = self.extension(id, |e| {
             let now = &e.now;
-            let asks = now.asks_site && site.is_some();
-            let first = (now.popup.is_empty() || asks).then(|| {
-                format!("self[{}]({}, {})", json!(now.mark), json!(site.filter(|_| asks)), json!(now.popup))
-            });
+            let first = now.popup.is_empty().then(|| format!("self[{}]()", json!(now.mark)));
             let page = if first.is_some() { e.address(&format!("{}.html", now.mark)) } else { e.address(&now.popup) };
             e.enabled.then(|| (page, first, page_script(&now.mark, true)))
         }) else {
@@ -497,7 +592,7 @@ impl Browser {
                     self.views.eval_panel(&first);
                 }
             }
-            // The page that only asks for the site shows nothing.
+            // The page that only tells of the click shows nothing.
             PanelNews::Size(width, height) if self.extensions.first.is_none() => {
                 let (_, window) = self.views.window_size();
                 let anchor = self.top_right_anchor(width);
@@ -506,6 +601,8 @@ impl Browser {
             }
             // Another program has the keyboard, or a question of the engine about this extension.
             PanelNews::Over(false) if !platform::is_active(&self.views.window) => {}
+            // Our question about it has.
+            PanelNews::Over(false) if self.views.panel().is_some_and(|id| self.prompts.extension_waits(id)) => {}
             PanelNews::Over(by_itself) => {
                 self.close_extension();
                 if by_itself && let Some(tab) = self.tabs.active_id() {
@@ -519,14 +616,34 @@ impl Browser {
     /// A page asked for a tab with the address of an extension. `opener`: the tab it is in. Only the
     /// extension itself can ask, for websites and pages of its own.
     pub(super) fn extension_opens(&mut self, opener: Option<TabId>, address: &str) {
-        let asked = self.with_extensions(|shared| shared.all.asked(address).map(|(_, target, front)| (target, front)));
+        let asked = self.with_extensions(|shared| shared.all.asked(address).map(|(e, asked)| (e.id.clone(), asked)));
         let page = opener.and_then(|id| self.tabs.get(id)).map(|t| t.url.as_str());
         let owner = match opener {
             Some(_) => page.and_then(id_of_address),
             None => self.extensions.closed.as_ref().map(|(id, _)| id.as_str()).or(self.views.panel()),
         };
         let (target, front) = match asked {
-            Some(asked) => asked,
+            Some((_, Asked::Tab { address, front })) => (address, front),
+            Some((id, Asked::Back(rights))) => {
+                self.take_back(&id, |right| rights.contains(right));
+                return;
+            }
+            Some((id, Asked::Rights { .. } | Asked::Leave { .. })) if !self.may_extend() => {
+                return tracing::warn!("extension {id}: no questions in this window");
+            }
+            // In the tab of the extension when one of its pages asks there, else over the page in front.
+            Some((id, asked)) => {
+                let (number, rights) = match asked {
+                    Asked::Rights { number, rights } => (number, rights),
+                    Asked::Leave { number } => (number, Vec::new()),
+                    Asked::Tab { .. } | Asked::Back(_) => return,
+                };
+                let own = opener.filter(|_| owner == Some(&id));
+                if let Some(tab) = own.or(self.tabs.active_id()) {
+                    self.extension_wants(tab, &id, Some(number), rights);
+                }
+                return;
+            }
             // A link in a page of its own.
             None if owner.and_then(|id| self.extension(id, |e| e.may_open(address))) == Some(true) => (address.to_string(), true),
             None => return tracing::warn!("a page may not open the page of an extension"),
@@ -536,6 +653,15 @@ impl Browser {
             self.open_tab(&target, place);
         } else {
             self.open_behind(opener, &target, place);
+        }
+    }
+
+    /// The extension starts again without these.
+    fn take_back(&mut self, id: &str, is: impl Fn(&Right) -> bool) {
+        self.with_extensions(|shared| shared.refusals.forget(id));
+        if self.change_extensions(|all| all.take_back(id, is)) {
+            self.extensions.restarts = Some((id.to_string(), false));
+            self.sync_extensions();
         }
     }
 
@@ -607,6 +733,7 @@ impl Browser {
                     self.plan_extension_check();
                 }
             }
+            ExtensionAct::TakeBack => self.take_back(id, |right| right.name() == mark),
             ExtensionAct::Options => {
                 let page = self.extension(id, |e| (!e.now.options.is_empty()).then(|| e.address(&e.now.options)));
                 if let Some(page) = page.flatten().filter(|page| self.extension_page(page).is_some()) {
@@ -681,6 +808,7 @@ impl Browser {
                 "failed": shared.failed.contains(&e.id),
                 "memory": own.memory.0.get(&e.id),
                 "may": explain(&e.now.rights),
+                "granted": e.granted.iter().map(|right| json!({ "right": right.name(), "may": explain([right]) })).collect::<Vec<_>>(),
             })
         });
         json!({
@@ -716,8 +844,8 @@ impl Browser {
         let mut content = self.extensions_state();
         content["panel"] = json!("extensions");
         content["canAdd"] = json!(self.extension_on_screen().is_some());
-        let review = |id: &str, name: &str, new: &crate::extensions::Version, old: Option<&crate::extensions::Version>| {
-            let rights = old.map_or_else(|| new.rights.iter().collect(), |old| added(&old.rights, &new.rights));
+        let review = |id: &str, name: &str, new: &crate::extensions::Version, old: Option<&Extension>| {
+            let rights = old.map_or_else(|| new.rights.iter().collect(), |old| old.more(new));
             json!({
                 "id": id, "mark": new.mark, "name": name, "version": new.version, "icon": new.icon,
                 "may": explain(rights), "isUpdate": old.is_some(),
@@ -734,7 +862,7 @@ impl Browser {
                 let update = self.extension(id, |e| {
                     // The name that the person knows: a version that is not accepted can say any.
                     let next = e.next.as_ref().filter(|_| e.asks)?;
-                    Some(review(id, &e.now.name, next, Some(&e.now)))
+                    Some(review(id, &e.now.name, next, Some(e)))
                 });
                 content["review"] = update.flatten()?;
             }

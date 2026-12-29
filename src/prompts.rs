@@ -10,7 +10,8 @@ use std::time::Instant;
 use serde_json::{Value, json};
 
 use crate::dialogs::{Dialog, DialogGuard, MESSAGE_LIMIT};
-use crate::extensions;
+use crate::extensions::manifest::Line;
+use crate::extensions::{self, Source};
 use crate::protocol;
 use crate::tabs::{TabId, cut};
 
@@ -131,6 +132,21 @@ pub enum Ask {
     Leave,
     /// A server asks for a name and a password.
     SignIn { realm: String },
+    /// An extension wants more rights, or to be removed. Not a page: the tab only shows it.
+    Extension(Box<OfExtension>),
+}
+
+/// What an extension asks, as the browser knows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OfExtension {
+    pub id: String,
+    pub name: String,
+    pub icon: String,
+    pub source: Source,
+    /// Empty: it wants to be removed.
+    pub rights: Vec<extensions::manifest::Right>,
+    /// The new ones of them, in sentences.
+    pub may: Vec<Line>,
 }
 
 impl Ask {
@@ -155,6 +171,7 @@ impl Ask {
             Self::Input { .. } => "input",
             Self::Leave => "leave",
             Self::SignIn { .. } => "signIn",
+            Self::Extension(_) => "extension",
         }
     }
 
@@ -248,6 +265,11 @@ impl Waiting {
                 }
             }
             Ask::Leave => {}
+            Ask::Extension(asked) => {
+                set("icon", json!(asked.icon));
+                set("source", json!(asked.source));
+                set("may", json!(asked.may));
+            }
             Ask::SignIn { realm } => {
                 set("message", json!(cut(realm, 200)));
                 set("insecure", json!(self.origin.as_deref().is_some_and(|o| o.starts_with("http://"))));
@@ -275,7 +297,9 @@ impl Prompts {
         let who = who_asks(&address);
         let known = who.is_some();
         let (origin, mut site) = who.unwrap_or_default();
-        if site.is_empty() {
+        if let Ask::Extension(asked) = &ask {
+            site.clone_from(&asked.name);
+        } else if site.is_empty() {
             site = page.to_string();
         }
         let mut new = Waiting { tab, ids: vec![id], origin, site, ask, can_stop: false, reading: false };
@@ -359,11 +383,12 @@ impl Prompts {
             Ask::Rights(rights) => rights.iter().all(|r| matches!(r, Right::Camera | Right::Microphone)),
             _ => false,
         };
+        let again = |w: &Waiting| matches!(w.ask, Ask::Extension(_)) && w.ask == new.ask;
         let same = |w: &Waiting| {
-            !w.reading
-                && w.id() != id
-                && w.tab == new.tab
-                && w.origin.is_some()
+            if w.reading || w.id() == id || w.tab != new.tab {
+                return false;
+            }
+            again(w) || w.origin.is_some()
                 && w.origin == new.origin
                 && !w.ask.names().is_empty()
                 && (w.ask == new.ask || film(&w.ask) && film(&new.ask))
@@ -413,6 +438,16 @@ impl Prompts {
             *self = Self::default();
         }
         gone
+    }
+
+    /// Whether `tab` shows a question that no page of it asked: a New Tab page has none.
+    pub fn is_of_extension(&self, tab: TabId) -> bool {
+        self.waiting.iter().any(|w| w.tab == tab && matches!(w.ask, Ask::Extension(_)))
+    }
+
+    /// Whether the extension `id` waits for an answer.
+    pub fn extension_waits(&self, id: &str) -> bool {
+        self.waiting.iter().any(|w| matches!(&w.ask, Ask::Extension(asked) if asked.id == id))
     }
 
     /// The tab goes to another window, with what its page asked and what was answered.
@@ -689,6 +724,32 @@ mod tests {
         let asks = rights(2, page, &[Right::Microphone]);
         assert_eq!(prompts.ask(2, asks, "Notes", true, Instant::now()), Next::Wait, "asked about each time");
         assert_eq!(prompts.front(2).unwrap().content(true)["remember"], false);
+    }
+
+    #[test]
+    fn a_burst_of_an_extension_is_one_question_after_the_other() {
+        let asks = |id: u64, names: &[&str]| {
+            let rights: Vec<_> = names.iter().map(|name| extensions::manifest::Right::Api(name.to_string())).collect();
+            let may = extensions::manifest::explain(&rights);
+            let of = OfExtension { id: "a".repeat(32), name: "Vault".into(), icon: String::new(), source: Source::Chrome, rights, may };
+            question(id, "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/", Ask::Extension(Box::new(of)))
+        };
+        let mut prompts = Prompts::default();
+        // The name of the page that the question lies over is not the one that asks.
+        assert_eq!(prompts.ask(1, asks(1, &["privacy"]), "bank.example", true, Instant::now()), Next::Wait);
+        for id in 2..20 {
+            prompts.ask(1, asks(id, &["privacy"]), "", true, Instant::now());
+        }
+        ask(&mut prompts, 1, asks(20, &["history"]));
+        ask(&mut prompts, 2, asks(21, &["privacy"]));
+        let shown = prompts.front(1).unwrap().content(true);
+        assert_eq!((&shown["kind"], &shown["site"], &shown["remember"]), (&json!("extension"), &json!("Vault"), &json!(false)));
+        assert_eq!(shown["may"][0]["text"], "privacy");
+        assert!(prompts.is_of_extension(2) && !prompts.is_of_extension(3) && prompts.extension_waits(&"a".repeat(32)));
+        assert_eq!(prompts.answer(1, false, false, Instant::now()).unwrap().ids.len(), 19, "one answer for the same question");
+        assert_eq!(prompts.front(1).unwrap().id(), 20);
+        assert_eq!(prompts.page_changed(1, "").len(), 1);
+        assert!(!prompts.is_of_extension(1));
     }
 
     #[test]

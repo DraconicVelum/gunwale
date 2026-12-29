@@ -720,11 +720,12 @@
       "listGroup": "Your extensions",
       "empty": "No extensions yet.",
       "what": "What it can do",
+      "granted": "You also allowed it to:",
+      "takeBack": "Take back",
       "options": "Options",
       "remove": "Remove",
       "removeTitle": "Remove {name}?",
       "removeDesc": "Its settings and data are deleted with it.",
-      "fromOwn": "Not from a store",
       "disk": "{mb} MB on the disk",
       "memory": "{mb} MB of memory in the background",
       "memoryAll": "All extensions together take {mb} MB of memory now.",
@@ -2031,6 +2032,12 @@
     "getting": "Getting the extension…",
     "reviewAdd": "Add {name}?",
     "reviewUpdate": "{name} asks for more access",
+    "wants": "{name} asks for more access",
+    "wantsTo": "If you allow it, the extension will be able to:",
+    "restarts": "It starts again if you allow it, so you may have to repeat what you were doing in it. You can take this back in Settings > Extensions.",
+    "leaves": "Remove {name}?",
+    "leavesText": "The extension itself asks for this. Its settings and data are deleted with it.",
+    "remove": "Remove",
     "version": "Version {version}",
     "can": "It will be able to:",
     "canMore": "Version {version} also wants to:",
@@ -2040,6 +2047,7 @@
     "own": "It doesn't come from a store, so nobody has checked it. Add it only if you trust who made it.",
     "accept": "Add",
     "allow": "Allow",
+    "deny": "Deny",
     "keep": "Keep the version I have",
     "cancel": "Cancel",
     "added": "{name} was added",
@@ -2065,7 +2073,10 @@
       "requests": "Block and change what pages load",
       "location": "Know where you are",
       "programs": "Exchange data with other programs on this computer",
-      "browser": "Change the browser's privacy and connection settings",
+      "privacy": "Change the browser's privacy settings, such as whether it offers to save passwords",
+      "siteSettings": "Change what each site is allowed to do, such as using the camera or running scripts",
+      "proxy": "Choose the server that everything you open goes through, and so see where you go",
+      "extensions": "See which extensions you have",
       "tools": "Control pages and see everything they send and receive",
       "capture": "Record tabs and the screen",
       "notifications": "Show notifications",
@@ -2079,6 +2090,11 @@
       "tooLarge": "The extension is too large.",
       "noExtension": "This isn't an extension that {app} can run.",
       "disk": "The extension could not be saved. Check the free space on the disk and try again."
+    },
+    "from": {
+      "chrome": "From the Chrome Web Store",
+      "edge": "From Edge Add-ons",
+      "own": "Not from a store"
     }
   }
 }

@@ -88,7 +88,7 @@ impl Browser {
     pub(super) fn sync_question(&mut self) {
         let open = self.overlay.panel;
         for tab in self.prompts.tabs() {
-            if self.tabs.get(tab).is_none() || !self.views.has_view(tab) {
+            if self.tabs.get(tab).is_none() || !self.views.has_view(tab) && !self.prompts.is_of_extension(tab) {
                 self.page_questions_end(tab, "");
             }
         }
@@ -143,8 +143,21 @@ impl Browser {
             let url = if let Ask::Handler { url, .. } = &asked.ask { url.clone() } else { String::new() };
             self.storage.send(Job::SetSiteAnswers { origin, names: asked.ask.names(), allow: reply.yes, url });
         }
+        let of_extension = if let Ask::Extension(of) = &asked.ask {
+            if !reply.yes {
+                self.extension_was_refused(&of.id, of.rights.clone());
+            }
+            Some(of.id.clone())
+        } else {
+            None
+        };
         self.settle_question(asked, reply, None);
-        self.focus_active();
+        // The panel of the extension is still there, behind the question.
+        if of_extension.is_some() && self.views.panel() == of_extension.as_deref() {
+            self.views.focus_panel();
+        } else {
+            self.focus_active();
+        }
     }
 
     /// Escape, wherever it was pressed.

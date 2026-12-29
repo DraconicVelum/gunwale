@@ -71,7 +71,10 @@ fn sentence(api: &str) -> &'static str {
         | "declarativeNetRequestFeedback" | "declarativeNetRequestWithHostAccess" => "requests",
         "geolocation" => "location",
         "nativeMessaging" => "programs",
-        "privacy" | "contentSettings" | "proxy" | "management" => "browser",
+        "privacy" => "privacy",
+        "contentSettings" => "siteSettings",
+        "proxy" => "proxy",
+        "management" => "extensions",
         "debugger" | "devtools" => "tools",
         "desktopCapture" | "tabCapture" | "pageCapture" => "capture",
         "notifications" => "notifications",
@@ -94,7 +97,7 @@ fn texts(value: &Value) -> impl Iterator<Item = &str> {
 }
 
 /// Everything that the extension may do from the moment it is installed, each once. What it can ask for
-/// later (`optional_permissions`) is a question of the engine then.
+/// later (`optional_permissions`) is a question of its own then: [`may_ask`].
 pub fn rights(manifest: &Value) -> Vec<Right> {
     let mut found = Vec::new();
     for permission in manifest["permissions"].as_array().into_iter().flatten() {
@@ -220,6 +223,114 @@ pub struct Details {
     pub asks_site: bool,
 }
 
+impl Right {
+    /// As the manifest writes it.
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Api(name) | Self::Site(name) | Self::Script(name, _) => name,
+        }
+    }
+
+    /// Whether all sites of `other` belong to this one.
+    pub fn covers(&self, other: &Self) -> bool {
+        matches!((self, other), (Self::Site(wide), Self::Site(narrow)) if covers(wide, narrow))
+    }
+
+    /// Whether the person has to hear of it at all.
+    pub fn is_harmless(&self) -> bool {
+        matches!(self, Self::Api(name) if HARMLESS.contains(&name.as_str()))
+    }
+}
+
+/// What an extension asks for while it runs: `{"permissions": […], "origins": […]}`.
+pub fn asked_for(request: &Value) -> Vec<Right> {
+    let of = |name: &str| if is_pattern(name) { Right::Site(name.into()) } else { Right::Api(name.into()) };
+    let mut all: Vec<Right> = texts(&request["permissions"]).map(of).collect();
+    all.extend(texts(&request["origins"]).map(|site| Right::Site(site.into())));
+    let mut seen = HashSet::new();
+    all.retain(|right| seen.insert(right.clone()));
+    all
+}
+
+/// `*://*.a.test/*` as scheme, host and path.
+fn parts_of(pattern: &str) -> Option<(&str, &str, &str)> {
+    if pattern == "<all_urls>" {
+        return Some(("*", "*", "/*"));
+    }
+    let (scheme, rest) = pattern.split_once("://")?;
+    let at = rest.find('/')?;
+    Some((scheme, &rest[..at], &rest[at..]))
+}
+
+/// Whether every page of the pattern `narrow` is one of `wide`. In doubt it is not.
+fn covers(wide: &str, narrow: &str) -> bool {
+    let (Some((scheme, host, path)), Some((its_scheme, its_host, its_path))) = (parts_of(wide), parts_of(narrow)) else {
+        return false;
+    };
+    let same_scheme = scheme == its_scheme || scheme == "*" && matches!(its_scheme, "http" | "https");
+    let same_host = host == "*"
+        || host == its_host
+        || host.strip_prefix("*.").is_some_and(|base| {
+            its_host == base || its_host.strip_suffix(base).is_some_and(|before| before.ends_with('.'))
+        });
+    same_scheme && same_host && (path == "/*" || path == its_path)
+}
+
+/// Whether the manifest says that the extension may ask for this later.
+fn is_optional(manifest: &Value, right: &Right) -> bool {
+    let mut names = texts(&manifest["optional_permissions"]).chain(texts(&manifest["optional_host_permissions"]));
+    match right {
+        Right::Api(name) => names.any(|optional| optional == name),
+        Right::Site(site) => names.any(|optional| is_pattern(optional) && covers(optional, site)),
+        Right::Script(..) => false,
+    }
+}
+
+/// The manifest as [`prepare`] wrote it, before the person allowed more. The engine reads the other one.
+fn before_grants(folder: &Path, mark: &str) -> io::Result<Value> {
+    let first = folder.join(format!("{mark}.json"));
+    if !first.exists() {
+        // From a version of the browser that did not keep it.
+        let text = fs::read(folder.join(MANIFEST))?;
+        io::Write::write_all(&mut owner_only::create_file(&first)?, &text)?;
+    }
+    read_json(&first, 2 * MAX_MANIFEST).ok_or_else(|| io::ErrorKind::InvalidData.into())
+}
+
+/// Whether the version in `folder` may ask for all of these.
+pub fn may_ask(folder: &Path, mark: &str, wanted: &[Right]) -> bool {
+    before_grants(folder, mark).is_ok_and(|manifest| wanted.iter().all(|right| is_optional(&manifest, right)))
+}
+
+/// Make the copy of the engine ready: with what the person allowed later (`granted`) as rights that it has
+/// from the start, so that the engine has nothing to ask, and with our part of this version of the browser.
+pub fn renew(folder: &Path, mark: &str, granted: &[Right]) -> io::Result<()> {
+    let mut manifest = before_grants(folder, mark)?;
+    let sites = if manifest["manifest_version"] == 2 { "permissions" } else { "host_permissions" };
+    let given: Vec<&Right> = granted.iter().filter(|right| is_optional(&manifest, right)).collect();
+    if let Some(manifest) = manifest.as_object_mut() {
+        for right in given {
+            let list = if matches!(right, Right::Api(_)) { "permissions" } else { sites };
+            if let Value::Array(all) = manifest.entry(list).or_insert_with(|| json!([]))
+                && !all.iter().any(|there| there == right.name())
+            {
+                all.push(right.name().into());
+            }
+        }
+    }
+    write_into(folder, &format!("{mark}.js"), &super::compat(mark))?;
+    write_into(folder, MANIFEST, &manifest.to_string())
+}
+
+/// Whether our part of the copy is that of this version of the browser.
+pub fn is_current(folder: &Path, mark: &str) -> bool {
+    fs::read(folder.join(format!("{mark}.js"))).is_ok_and(|there| there == super::compat(mark).as_bytes())
+}
+
+fn write_into(folder: &Path, name: &str, text: &str) -> io::Result<()> {
+    io::Write::write_all(&mut owner_only::create_file(&folder.join(name))?, text.as_bytes())
+}
+
 #[derive(Debug)]
 pub enum ManifestError {
     /// Not the manifest of an extension.
@@ -323,9 +434,7 @@ pub fn prepare(folder: &Path, key: &[u8], mark: &str, language: &str) -> Result<
     if details.name.is_empty() {
         return Err(ManifestError::Unreadable);
     }
-    let write = |name: &str, text: &str| -> io::Result<()> {
-        io::Write::write_all(&mut owner_only::create_file(&folder.join(name))?, text.as_bytes())
-    };
+    let write = |name: &str, text: &str| write_into(folder, name, text);
     let ours = format!("{mark}.js");
     write(&ours, &super::compat(mark))?;
     write(&format!("{mark}.html"), &format!("<!DOCTYPE html><script src=\"/{ours}\"></script>"))?;
@@ -337,7 +446,7 @@ pub fn prepare(folder: &Path, key: &[u8], mark: &str, language: &str) -> Result<
         // The browser looks for updates itself, and asks first when one may do more.
         manifest.remove("update_url");
         if asks_site {
-            // So that the engine can ask the person for the site (`click` in `compat.js`).
+            // So that the person can allow it the site where its button is used.
             let list = if manifest["manifest_version"] == 2 { "optional_permissions" } else { "optional_host_permissions" };
             match manifest.entry(list).or_insert_with(|| json!([])) {
                 Value::Array(sites) => sites.push("*://*/*".into()),
@@ -345,7 +454,9 @@ pub fn prepare(folder: &Path, key: &[u8], mark: &str, language: &str) -> Result<
             }
         }
     }
-    write(MANIFEST, &manifest.to_string())?;
+    let text = manifest.to_string();
+    write(&format!("{mark}.json"), &text)?;
+    write(MANIFEST, &text)?;
     Ok(details)
 }
 
@@ -513,6 +624,71 @@ mod tests {
         assert_eq!(worker, format!("import \"/{MARK}.js\";\nimport \"/bg/w%231.js\";\n"));
         assert!(fs::read_to_string(dir.path().join(format!("{MARK}.js"))).unwrap().contains(MARK));
         assert!(fs::read_to_string(dir.path().join(format!("{MARK}.html"))).unwrap().contains(MARK));
+    }
+
+    #[test]
+    fn an_extension_may_ask_only_for_what_its_manifest_names() {
+        let manifest = json!({
+            "manifest_version": 3, "name": "x", "version": "1", "permissions": ["storage"],
+            "optional_permissions": ["privacy", "https://old.test/*"],
+            "optional_host_permissions": ["https://*.a.test/*", "http://b.test/x/*"],
+        });
+        let dir = folder(&[(MANIFEST, &manifest.to_string())]);
+        prepare(dir.path(), b"key", MARK, "en").unwrap();
+        let may = |request: Value| may_ask(dir.path(), MARK, &asked_for(&request));
+        assert!(may(json!({ "permissions": ["privacy"] })));
+        assert!(may(json!({ "origins": ["https://a.test/*", "https://b.a.test/page/*"], "permissions": ["privacy"] })));
+        assert!(may(json!({ "origins": ["https://old.test/*", "http://b.test/x/*"] })));
+        for more in [
+            json!({ "permissions": ["privacy", "history"] }),
+            json!({ "origins": ["https://a.test.evil.test/*"] }),
+            json!({ "origins": ["https://evila.test/*"] }),
+            json!({ "origins": ["http://a.test/*"] }),
+            json!({ "origins": ["*://a.test/*"] }),
+            json!({ "origins": ["<all_urls>"] }),
+            json!({ "origins": ["https://*/*"] }),
+            json!({ "origins": ["http://b.test/*"] }),
+        ] {
+            assert!(!may(more.clone()), "{more}");
+        }
+        for (wide, narrow, is) in [
+            ("<all_urls>", "https://a.test/*", true),
+            ("*://*/*", "http://a.test/*", true),
+            ("*://*/*", "file:///*", false),
+            ("https://*/*", "https://*.a.test/*", true),
+            ("https://a.test/*", "https://*.a.test/*", false),
+            ("https://a.test/*", "", false),
+        ] {
+            assert_eq!(covers(wide, narrow), is, "{wide} {narrow}");
+        }
+    }
+
+    #[test]
+    fn what_the_person_allowed_is_there_from_the_start_and_goes_again() {
+        for (version, sites) in [(2, "permissions"), (3, "host_permissions")] {
+            let manifest = json!({
+                "manifest_version": version, "name": "x", "version": "1", "permissions": ["storage"],
+                "optional_permissions": ["privacy", "bookmarks", "https://*/*"],
+            });
+            let dir = folder(&[(MANIFEST, &manifest.to_string())]);
+            prepare(dir.path(), b"key", MARK, "en").unwrap();
+            let there = || read_json(&dir.path().join(MANIFEST), MAX_MANIFEST).unwrap();
+            let before = there();
+            // The last one is of an older version, which named it.
+            let granted = [Right::Api("privacy".into()), Right::Site("https://a.test/*".into()), Right::Api("history".into())];
+            renew(dir.path(), MARK, &granted).unwrap();
+            let has = |list: &str, name: &str| texts(&there()[list]).any(|there| there == name);
+            assert!(has("permissions", "privacy") && has("permissions", "storage") && has(sites, "https://a.test/*"), "{}", there());
+            assert!(!has("permissions", "history") && !has("permissions", "bookmarks"));
+            renew(dir.path(), MARK, &[]).unwrap();
+            assert_eq!(there(), before);
+            // Our part comes from this version of the browser, also in a copy that an older one made.
+            fs::write(dir.path().join(format!("{MARK}.js")), "old").unwrap();
+            fs::remove_file(dir.path().join(format!("{MARK}.json"))).unwrap();
+            assert!(!is_current(dir.path(), MARK));
+            renew(dir.path(), MARK, &granted[..1]).unwrap();
+            assert!(is_current(dir.path(), MARK) && has("permissions", "privacy"));
+        }
     }
 
     #[test]

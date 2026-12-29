@@ -7,6 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -25,6 +26,13 @@ pub const SCHEME: &str = "chrome-extension";
 const UNSURE: &str = "?";
 /// More than this and the list is no help any more.
 pub const LIMIT: usize = 50;
+/// What an extension can ask for at once, and what it can have from such questions.
+const MOST_RIGHTS: usize = 50;
+const MOST_GRANTED: usize = 500;
+/// The same question comes back sooner only from a loop. After so many times "no" it doesn't come back at
+/// all until the next start.
+const LOOPS_WITHIN: Duration = Duration::from_secs(5);
+const MOST_TIMES: u32 = 3;
 
 /// Our part of an extension: see the file.
 fn compat(mark: &str) -> String {
@@ -109,6 +117,52 @@ pub struct Extension {
     /// A version that the engine or the person did not take.
     #[serde(deserialize_with = "known")]
     pub refused: String,
+    /// What it asked for while it ran, and the person allowed. Each version that may have it gets it.
+    #[serde(deserialize_with = "known")]
+    pub granted: Vec<Right>,
+}
+
+/// What an extension asks of the browser itself, through `compat.js`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Asked {
+    /// A new tab with this address, in front or not.
+    Tab { address: String, front: bool },
+    /// More rights. `number`: what it calls this question.
+    Rights { number: String, rights: Vec<Right> },
+    /// It gives these back.
+    Back(Vec<Right>),
+    /// To be removed.
+    Leave { number: String },
+}
+
+/// What the person refused since the start: an extension can ask again without end.
+#[derive(Debug, Default)]
+pub struct Refusals(Vec<(String, Vec<Right>, u32, Instant)>);
+
+impl Refusals {
+    /// Whether the answer is "no" without a question.
+    pub fn has(&self, id: &str, rights: &[Right], now: Instant) -> bool {
+        self.0.iter().any(|(of, what, times, last)| {
+            of == id && what == rights && (*times >= MOST_TIMES || now.saturating_duration_since(*last) < LOOPS_WITHIN)
+        })
+    }
+
+    pub fn add(&mut self, id: &str, rights: Vec<Right>, now: Instant) {
+        match self.0.iter_mut().find(|(of, what, ..)| of == id && *what == rights) {
+            Some((_, _, times, last)) => (*times, *last) = (*times + 1, now),
+            None => {
+                if self.0.len() >= MOST_RIGHTS {
+                    self.0.remove(0);
+                }
+                self.0.push((id.to_string(), rights, 1, now));
+            }
+        }
+    }
+
+    /// The person decided about this extension in another place.
+    pub fn forget(&mut self, id: &str) {
+        self.0.retain(|(of, ..)| of != id);
+    }
 }
 
 /// What `extensions.json` has, in the order they were installed.
@@ -217,7 +271,7 @@ impl Extensions {
         if !version.is_whole() || !there.wants(&version.version) {
             return false;
         }
-        there.asks = !added(&there.now.rights, &version.rights).is_empty();
+        there.asks = !there.more(&version).is_empty();
         there.next = Some(version);
         true
     }
@@ -291,10 +345,36 @@ impl Extensions {
         self.list.iter().flat_map(|e| [Some(&e.now), e.next.as_ref()]).flatten().map(|v| v.mark.as_str()).collect()
     }
 
-    /// The extension that asks for a new tab with this address (see `compat.js`), what it wants to open
-    /// and whether that comes to the front. Only websites and its own pages: never a page of ours, a file
-    /// or a page of another extension.
-    pub fn asked(&self, address: &str) -> Option<(&Extension, String, bool)> {
+    /// The person allowed what the extension asked for. The engine gets the same version again, with that.
+    pub fn grant(&mut self, id: &str, rights: &[Right]) -> bool {
+        let Some(there) = self.find_mut(id) else { return false };
+        let new: Vec<Right> = rights.iter().filter(|right| !there.granted.contains(right)).cloned().collect();
+        if new.is_empty() || there.granted.len() + new.len() > MOST_GRANTED {
+            return false;
+        }
+        there.granted.extend(new);
+        there.placed = UNSURE.into();
+        true
+    }
+
+    /// The person or the extension takes back what `is` names.
+    pub fn take_back(&mut self, id: &str, is: impl Fn(&Right) -> bool) -> bool {
+        let Some(there) = self.find_mut(id).filter(|e| e.granted.iter().any(&is)) else { return false };
+        there.granted.retain(|right| !is(right));
+        there.placed = UNSURE.into();
+        true
+    }
+
+    /// The engine has to read these again: our part of them is of another version of the browser.
+    pub fn read_again(&mut self, is_old: impl Fn(&Version) -> bool) {
+        for there in self.list.iter_mut().filter(|e| !e.placed.is_empty() && is_old(&e.now)) {
+            there.placed = UNSURE.into();
+        }
+    }
+
+    /// The extension that asks for something with this address (see `compat.js`), and for what. It opens only
+    /// websites and its own pages: never a page of ours, a file or a page of another extension.
+    pub fn asked(&self, address: &str) -> Option<(&Extension, Asked)> {
         let url = Url::parse(address).ok().filter(|url| url.scheme() == SCHEME)?;
         let extension = self.find(url.host_str()?)?;
         let mark = url.path().strip_prefix('/')?.strip_suffix(".html")?;
@@ -302,9 +382,24 @@ impl Extensions {
             return None;
         }
         let asked = percent_encoding::percent_decode_str(url.fragment()?).decode_utf8().ok()?;
-        let (front, target) = asked.strip_prefix('-').map_or_else(|| (true, asked.strip_prefix('+')), |t| (false, Some(t)));
-        let target = target.filter(|target| extension.may_open(target))?;
-        Some((extension, target.to_string(), front))
+        let what = asked.chars().next()?;
+        let rest = asked.get(what.len_utf8()..)?;
+        let request = || serde_json::from_str::<serde_json::Value>(rest).ok();
+        let number = |request: &serde_json::Value| {
+            let number = request["n"].as_str().filter(|n| n.len() <= 20 && n.bytes().all(|b| b.is_ascii_alphanumeric()));
+            number.map(str::to_string)
+        };
+        let rights = |request: &serde_json::Value| {
+            Some(manifest::asked_for(request)).filter(|rights| (1..=MOST_RIGHTS).contains(&rights.len()))
+        };
+        let asked = match what {
+            '+' | '-' if extension.may_open(rest) => Asked::Tab { address: rest.to_string(), front: what == '+' },
+            '?' => request().and_then(|r| Some(Asked::Rights { number: number(&r)?, rights: rights(&r)? }))?,
+            '!' => Asked::Back(request().as_ref().and_then(rights)?),
+            'x' => Asked::Leave { number: request().as_ref().and_then(number)? },
+            _ => return None,
+        };
+        Some((extension, asked))
     }
 }
 
@@ -316,6 +411,17 @@ impl Extension {
             SCHEME => url.host_str() == Some(&self.id),
             _ => false,
         })
+    }
+
+    /// Whether it may do this already.
+    pub fn has(&self, right: &Right) -> bool {
+        self.now.rights.iter().chain(&self.granted).any(|there| there == right || there.covers(right))
+    }
+
+    /// What `version` may do and this one, with all that the person allowed, may not.
+    pub fn more<'a>(&self, version: &'a Version) -> Vec<&'a Right> {
+        let has: Vec<Right> = self.now.rights.iter().chain(&self.granted).cloned().collect();
+        added(&has, &version.rights)
     }
 
     /// The address of one of its files.
@@ -594,7 +700,10 @@ mod tests {
         let (a, b) = (version(1, &[]).mark, version(2, &[]).mark);
         let ask = |id: &str, mark: &str, target: &str| {
             let target = percent_encoding::utf8_percent_encode(target, percent_encoding::NON_ALPHANUMERIC);
-            all.asked(&format!("chrome-extension://{id}/{mark}.html#{target}")).map(|(e, target, front)| (e.id.clone(), target, front))
+            all.asked(&format!("chrome-extension://{id}/{mark}.html#{target}")).map(|(e, asked)| match asked {
+                Asked::Tab { address, front } => (e.id.clone(), address, front),
+                other => panic!("{other:?}"),
+            })
         };
         assert_eq!(ask(A, &a, "+https://a.test/?x=1#y"), Some((A.into(), "https://a.test/?x=1#y".into(), true)));
         assert_eq!(ask(A, &a, "-http://a.test/"), Some((A.into(), "http://a.test/".into(), false)));
@@ -613,6 +722,76 @@ mod tests {
             assert_eq!(ask(A, &a, &format!("+{target}")), None, "{target}");
         }
         assert_eq!(ask(A, &a, "https://a.test/"), None);
+    }
+
+    #[test]
+    fn an_extension_asks_the_browser_and_nobody_else_does_for_it() {
+        let (all, _) = installed();
+        let mark = version(1, &[]).mark;
+        let ask = |mark: &str, what: &str| {
+            let what = percent_encoding::utf8_percent_encode(what, percent_encoding::NON_ALPHANUMERIC);
+            all.asked(&format!("chrome-extension://{A}/{mark}.html#{what}")).map(|(_, asked)| asked)
+        };
+        let privacy = vec![Right::Api("privacy".into())];
+        let request = r#"{"permissions":["privacy"],"origins":[],"n":"a1"}"#;
+        assert_eq!(ask(&mark, &format!("?{request}")), Some(Asked::Rights { number: "a1".into(), rights: privacy.clone() }));
+        assert_eq!(ask(&mark, &format!("!{request}")), Some(Asked::Back(privacy)));
+        assert_eq!(ask(&mark, r#"x{"n":"b2"}"#), Some(Asked::Leave { number: "b2".into() }));
+        assert_eq!(ask(&version(2, &[]).mark, &format!("?{request}")), None);
+        // The number goes into a script. Nothing asked for is no question, and neither is all at once.
+        let many = json_of_rights(MOST_RIGHTS + 1);
+        for odd in [r#"?{"permissions":["privacy"],"n":"\")//"}"#, r#"?{"permissions":["privacy"]}"#, r#"?{"n":"a"}"#, "?", "?x", "x{}", "x", "ü", &many] {
+            assert_eq!(ask(&mark, odd), None, "{odd}");
+        }
+    }
+
+    fn json_of_rights(count: usize) -> String {
+        let names: Vec<String> = (0..count).map(|i| format!("p{i}")).collect();
+        format!("?{}", serde_json::json!({ "permissions": names, "n": "a" }))
+    }
+
+    #[test]
+    fn what_was_allowed_stays_through_versions_until_it_is_taken_back() {
+        let (mut all, mut engine) = installed();
+        let api = |name: &str| Right::Api(name.into());
+        assert!(all.grant(A, &[api("privacy"), Right::Site("https://*/*".into())]));
+        assert!(!all.grant(A, &[api("privacy")]), "twice the same is no reason to start it again");
+        assert_eq!(all.next_step(&engine.there(), &HashSet::new()), Some(Step::Add { id: A.into(), mark: version(1, &[]).mark }));
+        run(&mut all, &mut engine, 99, true);
+        assert!(all.next_step(&engine.there(), &HashSet::new()).is_none());
+        let e = all.find(A).unwrap();
+        assert!(e.has(&api("privacy")) && e.has(&Right::Site("https://a.test/*".into())) && !e.has(&Right::Site("http://a.test/*".into())));
+
+        // A version that has it from the start asks for nothing new.
+        let mut newer = version(2, &[]);
+        newer.rights = vec![api("privacy")];
+        assert!(all.offer(A, &version(1, &[]).mark, newer));
+        assert!(!all.find(A).unwrap().asks);
+        run(&mut all, &mut engine, 99, true);
+        let kept = serde_json::to_string(&all).unwrap();
+        assert_eq!(serde_json::from_str::<Extensions>(&kept).unwrap(), all);
+        assert_eq!(all.find(A).unwrap().granted.len(), 2);
+
+        assert!(all.take_back(A, |right| right.name() == "privacy"));
+        assert!(!all.take_back(A, |right| right.name() == "privacy"));
+        assert_eq!(all.find(A).unwrap().granted, [Right::Site("https://*/*".into())]);
+        assert_eq!(run(&mut all, &mut engine, 99, true), 1);
+    }
+
+    #[test]
+    fn a_no_ends_a_loop_and_not_a_second_try() {
+        let (mut refusals, start) = (Refusals::default(), Instant::now());
+        let after = |seconds: u64| start + Duration::from_secs(seconds);
+        let privacy = vec![Right::Api("privacy".into())];
+        assert!(!refusals.has(A, &privacy, start));
+        refusals.add(A, privacy.clone(), start);
+        assert!(refusals.has(A, &privacy, after(1)), "a loop");
+        assert!(!refusals.has(A, &privacy, after(6)) && !refusals.has(B, &privacy, after(1)) && !refusals.has(A, &[], after(1)));
+        refusals.add(A, privacy.clone(), after(6));
+        refusals.add(A, privacy.clone(), after(20));
+        assert!(refusals.has(A, &privacy, after(100_000)), "three times are enough");
+        refusals.forget(A);
+        assert!(!refusals.has(A, &privacy, after(21)));
     }
 
     #[test]

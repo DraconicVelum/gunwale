@@ -2666,7 +2666,6 @@
   SECTIONS.extensions = function () {
     var known = null; // what Rust said last
     var open = null; // the one whose rights are shown
-    var FROM = { chrome: "chromeStore", edge: "edgeStore", own: "fromOwn" };
 
     function act(what, id) { MB.send({ cmd: "extension", act: what, id: id || "", mark: "" }); }
     function mb(n) { return { mb: n < 1 ? "< 1" : Math.round(n) }; }
@@ -2678,7 +2677,7 @@
       text.appendChild(el("div", "label", e.name));
       var facts = [
         MB.t("extensions.version", { version: e.version }),
-        MB.t("settings.extensions." + FROM[e.source]),
+        MB.t("extensions.from." + e.source),
         MB.t("settings.extensions.disk", mb(e.bytes / 1e6)),
       ];
       if (e.memory != null) facts.push(MB.t("settings.extensions.memory", mb(e.memory)));
@@ -2689,7 +2688,10 @@
           act("review", e.id);
         })));
       }
-      if (open === e.id) text.appendChild(rights(e.may));
+      if (open === e.id) {
+        text.appendChild(rights(e.may));
+        if (e.granted.length) text.appendChild(granted(e));
+      }
 
       var tools = el("div", "row-tools");
       var what = iconButton("info", "settings.extensions.what", function () {
@@ -2728,6 +2730,22 @@
       }
       row.append(picture, text, tools);
       return row;
+    }
+
+    // What the person allowed later, each with a way back.
+    function granted(e) {
+      var box = el("div", "hint granted", MB.t("settings.extensions.granted"));
+      e.granted.forEach(function (given) {
+        var row = el("div", "granted-row"), text = rights(given.may);
+        text.id = "granted-" + box.childElementCount;
+        var back = button("text-btn", MB.t("settings.extensions.takeBack"), MB.single(function () {
+          MB.send({ cmd: "extension", act: "takeBack", id: e.id, mark: given.right });
+        }));
+        back.setAttribute("aria-describedby", text.id);
+        row.append(text, back);
+        box.appendChild(row);
+      });
+      return box;
     }
 
     function rights(lines) {

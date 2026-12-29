@@ -1430,7 +1430,7 @@
     var row = null, given = false;
 
     function answer(yes, more, now) {
-      if (given || (isRight && !now && Date.now() - shownAt < UNREADY)) return;
+      if (given || ((isRight || kind === "extension") && !now && Date.now() - shownAt < UNREADY)) return;
       given = true;
       var on = !!row && row.input.checked;
       MB.send(Object.assign({ cmd: "promptAnswer", id: content.id, yes: yes, remember: isRight && on, stop: !isRight && on }, more));
@@ -1465,6 +1465,19 @@
         title: t(key), content: parts.concat(until), answers: [yes, no],
       });
       reach();
+    } else if (kind === "extension") {
+      var e = function (key) { return MB.t("extensions." + key, { name: content.site }); };
+      var isMore = content.may.length > 0;
+      no = { label: e(isMore ? "deny" : "cancel"), kind: "primary", first: true, run: no.run };
+      yes = { label: e(isMore ? "allow" : "remove"), run: yes.run };
+      ask({
+        glyph: extensionIcon(content.icon),
+        title: e(isMore ? "wants" : "leaves"),
+        content: isMore
+          ? [el("p", "note quiet", e("from." + content.source)), e("wantsTo"), rightsList(content.may), el("p", "note quiet", e("restarts"))]
+          : [e("leavesText")],
+        answers: [yes, no],
+      });
     } else if (kind === "leave") {
       no = { label: d("stay"), kind: "primary", run: no.run };
       yes = { label: d("leaveNow"), run: yes.run };
@@ -1833,7 +1846,7 @@
       if (content.waits) askRestart();
     }
     panel.appendChild(head(icon("puzzle"), t("title")));
-    if (body.childNodes.length) panel.appendChild(body);
+    if (body.children.length) panel.appendChild(body);
     if (content.getting) return;
 
     if (content.items.length && !content.added) {

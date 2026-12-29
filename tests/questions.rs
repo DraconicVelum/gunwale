@@ -171,3 +171,40 @@ fn a_message_takes_what_was_written() {
            same(messages("promptAnswer").map(function (m) { return [m.yes, m.text, m.password]; }), [[true, "ana", "secret"]], "the sign-in");"#,
     );
 }
+
+/// The box of an extension: who it is, where it comes from, what it gets, and "no" under the keyboard.
+#[test]
+fn an_extension_asks_in_the_same_box() {
+    for language in ["en", "pt-BR", "fr", "ru"] {
+        run_in(
+            language,
+            r#"var more = { kind: "extension", site: "Bitwarden", source: "edge", icon: "", may: [{ text: "privacy", names: [], more: 0 },
+                 { text: "sites", names: ["https://a.example/*"], more: 2 }, { text: "everywhere", names: [], more: 0 }] };
+               [more, Object.assign({}, more, { may: [] })].forEach(function (question) {
+                 show(question);
+                 same(PANEL.getAttribute("role"), "alertdialog");
+                 same(named(PANEL.getAttribute("aria-labelledby")).textContent.indexOf("Bitwarden") >= 0, true);
+                 same(/extensions\.|\{\w+\}/.test(text(PANEL)), false, text(PANEL));
+                 var buttons = PANEL.querySelectorAll("button");
+                 same(buttons.length, 2);
+                 same(document.activeElement === buttons[1], true, "the keyboard is on the answer that gives nothing");
+                 key("Enter");
+                 same(answers(), [], "not in the first half second");
+                 wait(600);
+                 key("Enter");
+                 same(answers(), [[7, false, false, false]]);
+                 show(question);
+                 key("Escape");
+                 same(answers(), [[7, false, false, false]]);
+                 show(question);
+                 wait(600);
+                 PANEL.querySelectorAll("button")[0].click();
+                 same(answers(), [[7, true, false, false]]);
+               });
+               show(more);
+               var said = PANEL.getAttribute("aria-describedby").split(" ").map(function (id) { return text(named(id)); }).join(" ");
+               ["privacy", "sites", "everywhere"].forEach(function (what) { same(said.indexOf(MB.t("extensions.may." + what)) >= 0, true, said); });
+               same(said.indexOf(MB.t("extensions.from.edge")) >= 0, true, said);"#,
+        );
+    }
+}

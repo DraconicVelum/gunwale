@@ -1006,6 +1006,8 @@ pub enum ExtensionAct {
     Disable,
     Pin,
     Remove,
+    /// What the person allowed it later. `mark` is the right.
+    TakeBack,
     Options,
     /// Ask the stores for newer versions.
     Update,
@@ -1018,7 +1020,7 @@ impl ExtensionAct {
     fn is_allowed(self, cap: Capability) -> bool {
         match cap {
             Capability::Chrome => matches!(self, Self::Use | Self::Get),
-            Capability::Overlay => !matches!(self, Self::Measure | Self::Update),
+            Capability::Overlay => !matches!(self, Self::Measure | Self::Update | Self::TakeBack),
             Capability::Settings => !matches!(self, Self::Use | Self::Get | Self::Accept | Self::Decline),
             _ => false,
         }
@@ -1919,12 +1921,12 @@ mod tests {
         use Capability::*;
         for act in [
             "use", "get", "getFile", "getFolder", "accept", "decline", "review", "enable", "disable", "pin", "remove",
-            "options", "update", "measure", "restart",
+            "takeBack", "options", "update", "measure", "restart",
         ] {
             let body = format!(r#"{{"cmd":"extension","act":"{act}","id":"x","mark":"y"}}"#);
             let may = |cap| authorize(cap, &body, Some("t"));
             assert_eq!(may(Chrome).is_ok(), matches!(act, "use" | "get"), "{act}");
-            assert_eq!(may(Overlay).is_ok(), !matches!(act, "update" | "measure"), "{act}");
+            assert_eq!(may(Overlay).is_ok(), !matches!(act, "update" | "measure" | "takeBack"), "{act}");
             assert_eq!(may(Settings).is_ok(), !matches!(act, "use" | "get" | "accept" | "decline"), "{act}");
             for cap in [History, Bookmarks, Downloads, About, HttpsWarning, Welcome, Passwords, ErrorPage, Stats, TimeMachine, Web] {
                 assert!(may(cap).is_err(), "{act} from {cap:?}");
