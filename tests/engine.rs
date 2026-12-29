@@ -410,16 +410,16 @@ fn main() {
                     #[cfg(not(target_os = "macos"))]
                     popup(&engine, &window, &view, &mut check);
                     #[cfg(not(windows))]
-                    passkeys(
-                        &window,
-                        |script| {
+                    {
+                        let mut page = |script: &str| {
                             let builder = WebViewBuilder::new_with_web_context(&mut context)
                                 .with_url(app_page().replace("127.0.0.1", "localhost"))
                                 .with_initialization_script(script);
                             host.build(&window, platform::configure_builder(builder, options)).expect("a page")
-                        },
-                        &mut check,
-                    );
+                        };
+                        passkeys(&window, &mut page, &mut check);
+                        pictures_without_avif(&page(page_scripts::PICTURES_WITHOUT_AVIF), &mut check);
+                    }
                     #[cfg(target_os = "linux")]
                     wheel_at_the_edge(&view, &mut check);
                     #[cfg(target_os = "linux")]
@@ -2003,6 +2003,32 @@ fn passkeys(window: &Window, mut page: impl FnMut(&str) -> WebView, check: &mut 
     let refusal = "NotSupportedError (The operation is not supported.)";
     let none = if cfg!(target_os = "macos") { format!("\"undefined, get: {refusal}, create: {refusal}\"") } else { "\"undefined\"".into() };
     check("a site finds no passkey where none works", &says(platform::HIDE_PASSKEYS), &none);
+}
+
+/// A shop named AVIF first and a JPEG after it in each `<img>`, and an engine without AVIF showed neither
+/// (macOS 12, and WebKitGTK as Ubuntu builds it). One that reads it is left alone.
+#[cfg(not(windows))]
+fn pictures_without_avif(page: &WebView, check: &mut dyn FnMut(&str, &str, &str) -> i32) {
+    const SHOW: &str = "(function () {
+        var avif = /avif[^\"]*/.exec(OURS)[0], good = 'data:image/' + avif, bad = 'data:image/avif;base64,AAAA', gif = GIF;
+        window.told = [0, 0, 0, 0];
+        var img = function (i, names) { return '<img onerror=\"told[' + i + ']++\" ' + names + '>'; };
+        document.body.innerHTML = img(0, 'srcset=\"' + good + ' 1x\" src=\"' + gif + '\"')
+            + '<picture><source srcset=\"' + good + '\">' + img(1, 'src=\"' + gif + '\"') + '</picture>'
+            + img(2, 'src=\"' + good + '\"')
+            + img(3, 'srcset=\"' + bad + ' 1x, ' + gif + ' 0.5x\" src=\"' + bad + '\"');
+        var test = new Image; test.onload = test.onerror = function (e) { window.reads = e.type; }; test.src = good;
+    })()";
+    wait_for(Duration::from_secs(10), || ask(page, "document.title") == "\"app\"");
+    let show = SHOW.replace("OURS", &format!("{:?}", page_scripts::PICTURES_WITHOUT_AVIF)).replace("GIF", &format!("{IMAGE:?}"));
+    page.evaluate_script(&show).expect("the page runs scripts");
+    wait_for(Duration::from_secs(10), || ask(page, "window.reads || ''").len() > 2);
+    wait_for(Duration::from_secs(1), || false);
+    let reads = ask(page, "window.reads") == "\"load\"";
+    println!("engine: note - this engine reads AVIF: {reads}");
+    let seen = "[...document.images].map((i, n) => (i.naturalWidth ? /gif|avif/.exec(i.currentSrc)[0] : 'none') + told[n]).join(' ')";
+    let right = if reads { "\"avif0 avif0 avif0 none1\"" } else { "\"gif0 gif0 none1 gif0\"" };
+    check("a picture that the engine can't read gives way to the next of its names", &ask(page, seen), right);
 }
 
 /// The tabs of a private window are one session, that no other window has. Each had one of its own until

@@ -443,6 +443,43 @@ document.documentElement.appendChild(canvas);sheet=new CSSStyleSheet;
 sheet.replaceSync("video:fullscreen:not(#a#a#a),video:fullscreen:not(#a#a#a)::backdrop{background:none!important}");
 root.adoptedStyleSheets=[].concat(root.adoptedStyleSheets,sheet);for(k in turns)video.addEventListener(k,turns[k]);follow()},true)})()"#;
 
+/// Sites that write AVIF into `srcset` without asking (no `type`, no negotiation) leave empty boxes in an
+/// engine that can't read it, although the same `<img>` often names a JPEG too: an engine that has chosen
+/// one picture never tries the others. The first such failure asks the engine for an AVIF of one pixel.
+/// Only when that fails are the AVIF names of the image taken out, and the engine chooses again. Nothing
+/// happens before a picture fails, no address is made up, and an image with no other name stays as it is.
+pub const PICTURES_WITHOUT_AVIF: &str = concat!(r#"(function(){"use strict";var reads,wait=[],avif=/\bavif\b/i;
+function names(el){return(el.getAttribute("srcset")||"").match(/[^\s,]\S*(\s+[\d.]+[wxh])*/g)||[]}
+function other(img){var el,box=img.parentNode,all=[img],src=img.getAttribute("src");
+if(box instanceof HTMLPictureElement)all=Array.from(box.querySelectorAll("source")).concat(img);
+all=all.map(function(el){return[el,names(el).filter(function(n){return!avif.test(n)})]});
+if(!all.some(function(e){return e[1].length})&&(!src||avif.test(src)))return false;
+all.forEach(function(e){el=e[0];if(!avif.test(el.getAttribute("srcset")))return;
+if(e[1].length)el.setAttribute("srcset",e[1].map(function(n){return n.replace(/,$/,"")}).join(", "));else el.removeAttribute("srcset")});
+// Beside names with `1x` or `2x` the engine counts `src` as one of them.
+if(src&&avif.test(src))img.setAttribute("src",names(all.find(function(e){return e[1].length})[0])[0].split(/\s/)[0].replace(/,$/,""));return true}
+function told(img){if(reads||!other(img))img.dispatchEvent(new Event("error"))}
+addEventListener("error",function(e){var img=e.target,test;
+if(reads||!e.isTrusted||!(img instanceof HTMLImageElement)||!avif.test(img.currentSrc))return;
+if(reads===false){if(other(img))e.stopImmediatePropagation();return}
+e.stopImmediatePropagation();if(wait.push(img)>1)return;
+test=new Image;test.onload=test.onerror=function(e){reads=e.type==="load";wait.splice(0).forEach(told)};
+test.src="data:image/avif;base64,"#,"AAAAIGZ0eXBhdmlmAAAAAGF2aWZtaWYxbWlhZk1BMUIAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAAcGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAETAAAAIgAAAChpaW5mAAAAAAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAAQAAAAEAAAAQcGl4aQAAAAADCAgIAAAADGF2MUOBAAwAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAAAKm1kYXQSAAoIGAAGyAhoNCAyFB/3h4UVwAAsAAAAkDWOPC5R9tz8",r#""},true)})()"#);
+
+/// Whether the engine of this version may be one that can't read AVIF. `version` is what the system says:
+/// `17613.3.9.1.16` of WebKit on macOS (the first two digits are the system's), `159.0.4100.4` of WebView2,
+/// `2.54.1` of WebKitGTK, where it depends on how the distribution built it.
+pub fn may_lack_avif(system: &str, version: &str) -> bool {
+    let first = version.split('.').next().and_then(|n| n.parse::<u32>().ok());
+    match system {
+        // Safari 16.0 on macOS 13. An older macOS got it with Safari 16.4, and keeps its first WebKit for
+        // the other programs.
+        "macos" => first.is_none_or(|n| n % 1000 < 614),
+        "windows" => first.is_some_and(|n| n < 121),
+        _ => true,
+    }
+}
+
 /// How far down the page is.
 pub const SCROLL_TOP: &str = "window.scrollY||0";
 
@@ -489,6 +526,18 @@ mod tests {
         }
         assert!(unsaved_probe(true).contains("if(!true)return 0") && unsaved_probe(false).contains("if(!false)return 0"));
         assert!(!unsaved_probe(true).contains("userActivation"), "our own scripts count there");
+    }
+
+    /// WebKit announces by itself what it reads, but a page that writes AVIF into its HTML never asks.
+    #[test]
+    fn only_engines_that_may_not_read_avif_get_the_script() {
+        let may = |system, versions: &[&str]| versions.iter().map(|v| may_lack_avif(system, v)).collect::<Vec<_>>();
+        // macOS 11, 12.0 and 12.7, then 13.0, 13.3 and 15.
+        assert_eq!(may("macos", &["16611.3.10.1.3", "17612.1.29.41.4", "17613.3.9.1.16"]), [true; 3]);
+        assert_eq!(may("macos", &["18614.2.9.1.12", "18615.1.26.11.22", "20619.1.26"]), [false; 3]);
+        assert_eq!(may("windows", &["120.0.2210.144", "121.0.2277.83", "159.0.4100.4", ""]), [true, false, false, false]);
+        assert_eq!(may("linux", &["2.44.0", "2.54.1", ""]), [true; 3], "it depends on the build");
+        assert_eq!(may("macos", &["", "x"]), [true; 2], "nobody knows: the script asks the engine itself");
     }
 
     #[test]

@@ -661,6 +661,16 @@ fn page_script(token: &str, clicks: &str, drawn: &str, handlers: &str, used: &st
     )
 }
 
+/// Nothing for an engine that reads AVIF. Its version doesn't change while we run.
+fn pictures_script() -> &'static str {
+    static SCRIPT: OnceLock<&str> = OnceLock::new();
+    SCRIPT.get_or_init(|| {
+        let version = wry::webview_version().unwrap_or_default();
+        let needed = crate::page_scripts::may_lack_avif(std::env::consts::OS, &version);
+        if needed { crate::page_scripts::PICTURES_WITHOUT_AVIF } else { "" }
+    })
+}
+
 impl Views {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -1112,7 +1122,7 @@ impl Views {
                 let mut builder =
                     builder.with_devtools(true).with_initialization_script_for_main_only(shortcuts, true);
                 // Performance rule: inject zero bytes when a script is empty. In frames too.
-                for script in [privacy_script, video_script, platform::HIDE_PASSKEYS, platform::OWN_QUESTIONS].into_iter().filter(|script| !script.is_empty()) {
+                for script in [privacy_script, video_script, platform::HIDE_PASSKEYS, platform::OWN_QUESTIONS, pictures_script()].into_iter().filter(|script| !script.is_empty()) {
                     builder = builder.with_initialization_script(script);
                 }
                 if !self.is_private && inject_login_detector {
