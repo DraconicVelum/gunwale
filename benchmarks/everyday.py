@@ -49,15 +49,12 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) draw
 let looks = [], last = 0;
 const look = now => { if (last) looks.push(now - last); last = now; if (counting) requestAnimationFrame(look); };
 let counting = false;
-let frames = 0;
 const count = seconds => { counting = true; looks = []; last = 0; requestAnimationFrame(look);
   const v = document.querySelector('video'), from = [scrollY, v && v.currentTime];
-  const frame = () => { frames++; if (counting) v.requestVideoFrameCallback(frame); };
-  if (v && v.requestVideoFrameCallback) v.requestVideoFrameCallback(frame);
   setTimeout(() => { counting = false; const q = v && v.getVideoPlaybackQuality();
     looks.sort((a, b) => a - b);
     tell('count', { pictures: looks.length / seconds, longest: looks[looks.length - 1], late: looks.filter(l => l > 34).length,
-      far: scrollY - from[0], film: q && { frames: frames / seconds, dropped: q.droppedVideoFrames, played: v.currentTime - from[1] } }); }, seconds * 1000); };
+      far: scrollY - from[0], film: q && { dropped: q.droppedVideoFrames, played: v.currentTime - from[1] } }); }, seconds * 1000); };
 </script>"""
 WHEEL = TELL + "<script>addEventListener('load', () => setTimeout(() => count(5), 1500))</script>"
 FILM = "<!doctype html><title>film</title><body style='margin:0;background:#000'><video src='/video.webm' muted loop autoplay style='width:100%'></video>" \
@@ -503,9 +500,21 @@ def tabs(program, gpu, at):
         asked = time.perf_counter()
         browser.call(f"{at}film?film")
         wait_for("load", "film", asked)
-        count, work = browser.work(lambda: wait_for("count", "film", asked, 25))
+        # WebKit counts no pictures when it draws without a graphics card: the screen tells.
+        time.sleep(2.5)
+        left, top, width, height = browser.window[1]
+        box, looks = (left + width // 3, top + height // 3, width // 3, height // 3), []
+        while (now := time.perf_counter()) < asked + 60 and (not looks or now - looks[0][0] < 4):
+            picture = browser.screen.read(box)
+            if not looks or looks[-1][1] != picture:
+                looks.append((now, picture))
+            time.sleep(0.002)
+        gaps = [after[0] - before[0] for before, after in zip(looks, looks[1:])] or [4]
+        browser.call(f"{at}film?again")
+        wait_for("load", "again", asked)
+        count, work = browser.work(lambda: wait_for("count", "again", asked, 25))
         film = count["film"]
-        out |= {"film frames/s": round(film["frames"], 1), "film dropped": film["dropped"], "film played s": round(film["played"], 1),
+        out |= {"film pictures/s": round(len(gaps) / 4, 1), "film longest ms": ms(max(gaps)), "film dropped": film["dropped"], "film played s": round(film["played"], 1),
                 "film work %": work}
     finally:
         browser.end()
