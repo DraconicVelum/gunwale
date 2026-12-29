@@ -3266,9 +3266,9 @@ mod tests {
         assert_eq!(found.quick_links[0].url, "https://github.com/");
         assert_eq!(found.search_engines.len(), 2);
         let (added, folders, _) =
-            store.import_bookmarks_with_folders(&found.folders, &found.bookmarks, "batch", opts.duplicate_policy);
+            store.import_bookmarks_with_folders(&found.folders, &found.bookmarks, "batch", opts.duplicate_policy).unwrap();
         assert_eq!((added, folders), (2, 2));
-        assert_eq!(store.import_history_with_batch_policy(&found.history, Some("batch"), opts.duplicate_policy), (1, 0));
+        assert_eq!(store.import_history_with_batch_policy(&found.history, Some("batch"), opts.duplicate_policy).unwrap(), (1, 0));
         let flat = read_browser(&browser, &ImportOptions { preserve_folders: false, ..opts }, &[], "en", |_, _| {});
         assert!(flat.folders.is_empty() && flat.bookmarks.iter().all(|b| b.folder_index.is_none()));
 

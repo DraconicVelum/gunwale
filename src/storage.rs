@@ -1071,6 +1071,15 @@ impl Store {
         Ok(map)
     }
 
+    /// What `work` writes stays only if all of it worked. One can be inside another.
+    fn all_or_nothing<T>(&self, work: impl FnOnce() -> rusqlite::Result<T>) -> rusqlite::Result<T> {
+        self.conn.execute_batch("SAVEPOINT work")?;
+        let done = work().and_then(|value| self.conn.execute_batch("RELEASE work").map(|()| value));
+        done.inspect_err(|_| {
+            let _ = self.conn.execute_batch("ROLLBACK TO work; RELEASE work");
+        })
+    }
+
     /// Import a nested folder tree and bookmarks inside one transaction, tagging
     /// newly created folders and bookmarks with `batch_id`.
     /// Returns `(bookmarks_added, folders_added, duplicates_skipped)`.
@@ -1080,21 +1089,16 @@ impl Store {
         bookmarks: &[ImportBookmark],
         batch_id: &str,
         duplicate_policy: DuplicatePolicy,
-    ) -> (usize, usize, usize) {
+    ) -> rusqlite::Result<(usize, usize, usize)> {
         if folders.is_empty() && bookmarks.is_empty() {
-            return (0, 0, 0);
+            return Ok((0, 0, 0));
         }
         let batch_opt = (!batch_id.is_empty()).then_some(batch_id);
         let mut bookmarks_added = 0usize;
         let mut folders_added = 0usize;
         let mut duplicates_skipped = 0usize;
 
-        if let Err(e) = self.conn.execute_batch("BEGIN") {
-            tracing::warn!("import_bookmarks_with_folders BEGIN failed: {e}");
-            return (0, 0, bookmarks.len());
-        }
-
-        let res = (|| -> rusqlite::Result<()> {
+        self.all_or_nothing(|| -> rusqlite::Result<()> {
             let mut resolved: Vec<Option<i64>> = vec![None; folders.len()];
             // 0 = unvisited, 1 = visiting (cycle guard), 2 = resolved
             let mut state: Vec<u8> = vec![0; folders.len()];
@@ -1200,30 +1204,15 @@ impl Store {
                 }
             }
             Ok(())
-        })();
-
-        match res {
-            Ok(()) => {
-                if let Err(e) = self.conn.execute_batch("COMMIT") {
-                    tracing::warn!("import_bookmarks_with_folders COMMIT failed: {e}");
-                    let _ = self.conn.execute_batch("ROLLBACK");
-                    return (0, 0, bookmarks.len());
-                }
-                (bookmarks_added, folders_added, duplicates_skipped)
-            }
-            Err(e) => {
-                tracing::warn!("import_bookmarks_with_folders failed: {e}");
-                let _ = self.conn.execute_batch("ROLLBACK");
-                (0, 0, bookmarks.len())
-            }
-        }
+        })?;
+        Ok((bookmarks_added, folders_added, duplicates_skipped))
     }
 
     /// Batch-import history entries tagged with an optional `batch_id`,
     /// merging visit counts and latest timestamps on duplicates while leaving
     /// existing rows' `import_batch_id` untouched.
     /// Returns `(added, skipped)`.
-    pub fn import_history_with_batch(&self, entries: &[HistoryEntry], batch_id: Option<&str>) -> (usize, usize) {
+    pub fn import_history_with_batch(&self, entries: &[HistoryEntry], batch_id: Option<&str>) -> rusqlite::Result<(usize, usize)> {
         self.import_history_with_batch_policy(entries, batch_id, DuplicatePolicy::Merge)
     }
 
@@ -1234,20 +1223,15 @@ impl Store {
         entries: &[HistoryEntry],
         batch_id: Option<&str>,
         duplicate_policy: DuplicatePolicy,
-    ) -> (usize, usize) {
+    ) -> rusqlite::Result<(usize, usize)> {
         if entries.is_empty() {
-            return (0, 0);
+            return Ok((0, 0));
         }
         let batch_opt = batch_id.filter(|s| !s.is_empty());
         let mut added = 0usize;
         let mut skipped = 0usize;
 
-        if let Err(e) = self.conn.execute_batch("BEGIN") {
-            tracing::warn!("import_history_with_batch BEGIN failed: {e}");
-            return (0, entries.len());
-        }
-
-        let res = (|| -> rusqlite::Result<()> {
+        self.all_or_nothing(|| -> rusqlite::Result<()> {
             let mut exists_stmt = self.conn.prepare_cached("SELECT 1 FROM history WHERE url = ?1")?;
             let mut insert_stmt = self.conn.prepare_cached(
                 "INSERT INTO history (url, title, visit_count, last_visit, import_batch_id)
@@ -1282,23 +1266,8 @@ impl Store {
             }
             self.prune_history()?;
             Ok(())
-        })();
-
-        match res {
-            Ok(()) => {
-                if let Err(e) = self.conn.execute_batch("COMMIT") {
-                    tracing::warn!("import_history_with_batch COMMIT failed: {e}");
-                    let _ = self.conn.execute_batch("ROLLBACK");
-                    return (0, entries.len());
-                }
-                (added, skipped)
-            }
-            Err(e) => {
-                tracing::warn!("import_history_with_batch failed: {e}");
-                let _ = self.conn.execute_batch("ROLLBACK");
-                (0, entries.len())
-            }
-        }
+        })?;
+        Ok((added, skipped))
     }
 
     pub fn record_import_batch(&self, summary: &ImportBatchSummary) {
@@ -2292,7 +2261,7 @@ fn run(
             continue;
         }
         let asked = match &job {
-            Job::Query { tag, .. } => Some(*tag),
+            Job::Query { tag, .. } | Job::ImportBatch { tag, .. } => Some(*tag),
             Job::QueryStats { .. } => Some(0),
             _ => None,
         };
@@ -2477,10 +2446,12 @@ fn handle(
             quick_links_count,
             search_engines_count,
         } => {
-            let (bm_added, folders_added, duplicates_skipped) =
-                store.import_bookmarks_with_folders(&folders, &bookmarks, &batch_id, duplicate_policy);
-            let (hist_added, hist_skipped) =
-                store.import_history_with_batch_policy(&history, Some(&batch_id), duplicate_policy);
+            let ((bm_added, folders_added, duplicates_skipped), (hist_added, hist_skipped)) = store.all_or_nothing(|| {
+                Ok((
+                    store.import_bookmarks_with_folders(&folders, &bookmarks, &batch_id, duplicate_policy)?,
+                    store.import_history_with_batch_policy(&history, Some(&batch_id), duplicate_policy)?,
+                ))
+            })?;
             if !batch_id.is_empty()
                 && (bm_added > 0 || folders_added > 0 || hist_added > 0 || quick_links_count > 0 || search_engines_count > 0)
             {
@@ -2636,9 +2607,9 @@ mod tests {
             last_visit,
             favicon: None,
         };
-        s.import_history_with_batch(&[entry("HTTPS://B.Test/Path", "B", far), entry("https://u:p@c.test/", "C", -5)], None);
+        s.import_history_with_batch(&[entry("HTTPS://B.Test/Path", "B", far), entry("https://u:p@c.test/", "C", -5)], None).unwrap();
         let github = ImportBookmark { url: "https://GitHub.com/".into(), title: "G".into(), added_at: far, folder_index: None };
-        s.import_bookmarks_with_folders(&[], &[github], "", DuplicatePolicy::Skip);
+        s.import_bookmarks_with_folders(&[], &[github], "", DuplicatePolicy::Skip).unwrap();
         s.add_download("https://me:secret@a.test/f.zip", "/tmp/f.zip", "f.zip", now).unwrap();
         let all = s.history("", 10, 0).unwrap();
         let urls: Vec<&str> = all.iter().map(|e| e.url.as_str()).collect();
@@ -2965,7 +2936,7 @@ mod tests {
         let s = store();
         let page =
             |url: &str| HistoryEntry { url: url.into(), title: String::new(), visit_count: 1, last_visit: 5, favicon: None };
-        s.import_history_with_batch(&[page("https://a.example/"), page("https://b.example/")], Some("one"));
+        s.import_history_with_batch(&[page("https://a.example/"), page("https://b.example/")], Some("one")).unwrap();
         s.record_visit("https://a.example/", "A", 50).unwrap();
         s.undo_import_batch("one");
         let left: Vec<String> = s.history("", 10, 0).unwrap().into_iter().map(|e| e.url).collect();
@@ -3075,6 +3046,21 @@ mod tests {
 
     #[test]
     fn a_question_that_fails_is_answered_too() {
+        let import = |tag| {
+            let url = "https://a.example/".to_string();
+            let mark = ImportBookmark { url: url.clone(), title: "A".into(), added_at: 1, folder_index: None };
+            Job::ImportBatch {
+                tag,
+                batch_id: "one".into(),
+                source_name: String::new(),
+                folders: Vec::new(),
+                bookmarks: vec![mark],
+                history: vec![HistoryEntry { url, title: "A".into(), visit_count: 1, last_visit: 1, favicon: None }],
+                duplicate_policy: DuplicatePolicy::Skip,
+                quick_links_count: 0,
+                search_engines_count: 0,
+            }
+        };
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("db.sqlite3");
         let (tx, rx) = mpsc::channel();
@@ -3091,6 +3077,11 @@ mod tests {
         assert!(matches!(answer(), StorageEvent { tag: 2, answer: Answer::Failed }));
         assert!(matches!(answer(), StorageEvent { tag: 0, answer: Answer::Failed }));
         assert!(matches!(answer(), StorageEvent { tag: 3, answer: Answer::Bookmarks(_) }), "the others go on");
+        // The bookmarks could be written and the history not: the import failed, and leaves nothing behind.
+        worker.handle.send(import(5));
+        assert!(matches!(answer(), StorageEvent { tag: 5, answer: Answer::Failed }));
+        worker.handle.send(Job::Query { tag: 6, query: Query::Bookmarks { text: String::new() } });
+        assert!(matches!(answer(), StorageEvent { tag: 6, answer: Answer::Bookmarks(list) } if list.is_empty()));
         worker.shutdown();
 
         // A folder where the file should be: nothing can be opened.
@@ -3099,8 +3090,11 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let mut worker = spawn(folder, favicons::shared_cache(), move |e| drop(tx.send(e)), |_, _| {});
         worker.handle.send(Job::Query { tag: 4, query: history() });
-        let event = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
-        assert!(matches!(event, StorageEvent { tag: 4, answer: Answer::Failed }));
+        worker.handle.send(import(5));
+        for tag in [4, 5] {
+            let event = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+            assert!(matches!(event, StorageEvent { tag: t, answer: Answer::Failed } if t == tag));
+        }
         worker.shutdown();
     }
 
@@ -3224,7 +3218,7 @@ mod tests {
         ];
 
         // First import with Skip keeps existing bookmark title/folder unchanged.
-        let (added, folders_added, skipped) = s.import_bookmarks_with_folders(&folders, &bms, "batch-1", DuplicatePolicy::Skip);
+        let (added, folders_added, skipped) = s.import_bookmarks_with_folders(&folders, &bms, "batch-1", DuplicatePolicy::Skip).unwrap();
         assert_eq!(added, 2);
         assert_eq!(folders_added, 2, "My Folder is reused and not re-created");
         assert_eq!(skipped, 1);
@@ -3237,7 +3231,7 @@ mod tests {
             HistoryEntry { url: "https://hist-new.example/".into(), title: "Hist New".into(), visit_count: 4, last_visit: 90, favicon: None },
             HistoryEntry { url: "https://keep-hist.example/".into(), title: "Keep Alt".into(), visit_count: 9, last_visit: 100, favicon: None },
         ];
-        let (h_added, h_skipped) = s.import_history_with_batch(&hist_items, Some("batch-1"));
+        let (h_added, h_skipped) = s.import_history_with_batch(&hist_items, Some("batch-1")).unwrap();
         assert_eq!(h_added, 1);
         assert_eq!(h_skipped, 1);
 
@@ -3278,7 +3272,7 @@ mod tests {
             &[bms[0].clone()],
             "batch-2",
             DuplicatePolicy::Merge,
-        );
+        ).unwrap();
         assert_eq!(m_added, 0);
         assert_eq!(m_skipped, 0);
         let merged = s.bookmarks("existing.example").unwrap();

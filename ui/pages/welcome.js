@@ -26,6 +26,7 @@
   var previewWarning = "";
   var loadingPreview = false;
   var importing = false;
+  var imported = false;
   var systemDark = true;
 
   var PRIVACY_KEYS = [
@@ -105,11 +106,27 @@
     for (var i = 1; i <= TOTAL_STEPS; i++) $("w-step-" + i).hidden = i !== step;
     $("welcome-scroll").scrollTop = 0;
     renderSteps();
+    if (step === 4 && !browsersScanned) scanBrowsers();
+    renderNavigation();
+  }
+
+  // While a browser waits to be imported, that is what the strong button does, and the way on says that
+  // it leaves without it. During an import there is no way on: its answer would come to nobody.
+  function renderNavigation() {
+    var waits = step === 4 && !imported && !!selectedBrowser();
+    var next = $("w-next");
+    next.dataset.i18n = waits ? "welcome.nextWithout" : "welcome.next";
+    next.textContent = MB.t(next.dataset.i18n);
+    next.classList.toggle("primary", !waits);
+    $("w-import-btn").classList.toggle("primary", waits);
+    $("w-import-btn").disabled = importing || scanningBrowsers || !selectedBrowser();
     $("welcome-skip").hidden = step === TOTAL_STEPS;
     $("w-back").hidden = step === 1;
-    $("w-next").hidden = step === TOTAL_STEPS;
+    next.hidden = step === TOTAL_STEPS;
     $("w-finish").hidden = step !== TOTAL_STEPS;
-    if (step === 4 && !browsersScanned) scanBrowsers();
+    document.querySelectorAll(".welcome-footer button, #welcome-skip, #w-scan-browsers, [data-step-dot]").forEach(function (button) {
+      button.disabled = importing || (button.id === "w-scan-browsers" && scanningBrowsers);
+    });
   }
 
   function renderSteps() {
@@ -515,29 +532,14 @@
 
   function renderBrowsers() {
     var cards = $("w-browser-cards");
-    var scanBtn = $("w-scan-browsers");
-    var importBtn = $("w-import-btn");
     cards.textContent = "";
-
-    if (scanningBrowsers) {
-      scanBtn.disabled = true;
-      cards.hidden = true;
-      importBtn.disabled = true;
-      setHint(MB.t("settings.migration.detecting"));
+    if (!scanningBrowsers && detectedBrowsers.length && !selectedBrowser()) selectedBrowserId = detectedBrowsers[0].id;
+    renderNavigation();
+    cards.hidden = scanningBrowsers || !detectedBrowsers.length;
+    if (cards.hidden) {
+      setHint(scanningBrowsers ? MB.t("settings.migration.detecting") : browsersScanned ? MB.t("settings.migration.noBrowsers") : "");
       return;
     }
-    scanBtn.disabled = false;
-    if (!detectedBrowsers.length) {
-      cards.hidden = true;
-      importBtn.disabled = true;
-      setHint(browsersScanned ? MB.t("settings.migration.noBrowsers") : "");
-      return;
-    }
-    if (!selectedBrowser()) {
-      selectedBrowserId = detectedBrowsers[0].id;
-    }
-    cards.hidden = false;
-    importBtn.disabled = importing || !selectedBrowser();
     renderPreview();
 
     detectedBrowsers.forEach(function (b) {
@@ -566,9 +568,13 @@
       card.appendChild(badge);
       card.appendChild(meta);
       card.addEventListener("click", function () {
+        if (importing) return;
         selectedBrowserId = b.id;
+        imported = false;
+        $("w-import-status").hidden = true;
         renderBrowsers();
         requestPreview();
+        cards.querySelector(".selected").focus();
       });
       cards.appendChild(card);
     });
@@ -580,7 +586,7 @@
     var b = selectedBrowser();
     if (!b || importing) return;
     importing = true;
-    $("w-import-btn").disabled = true;
+    renderNavigation();
     $("w-import-status").hidden = true;
     $("w-import-progress").hidden = false;
     $("w-import-progress-label").textContent = MB.t("settings.migration.progressReading");
@@ -672,8 +678,11 @@
 
     if (msg.type === "importResult" || msg.type === "importFailed") {
       importing = false;
+      imported = msg.ok === true;
+      renderNavigation();
+      // The button that was pressed had been off meanwhile.
+      if (document.activeElement === document.body) $(imported ? "w-next" : "w-import-btn").focus();
       $("w-import-progress").hidden = true;
-      $("w-import-btn").disabled = !selectedBrowser();
       var status = $("w-import-status");
       status.hidden = false;
       if (msg.ok !== true) {
@@ -683,7 +692,9 @@
           bookmarks: number(msg.bookmarksImported != null ? msg.bookmarksImported : msg.bookmarksAdded),
           history: number(msg.historyImported != null ? msg.historyImported : msg.historyAdded),
           links: number(msg.quickLinksAdded),
-        }) + (msg.warning ? " " + msg.warning : "");
+        });
+        if (msg.bookmarksSkipped) status.textContent += " " + MB.t("settings.migration.duplicatesSkipped") + ": " + number(msg.bookmarksSkipped) + ".";
+        if (msg.warning) status.textContent += " " + msg.warning;
       }
       return;
     }

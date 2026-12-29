@@ -401,6 +401,7 @@ impl Browser {
                     warning,
                 }) = target
                 {
+                    let added = bookmarks_added + folders_added + history_added + quick_links_added + search_engines_found;
                     let summary = ImportBatchSummary {
                         id: batch_id.clone(),
                         source_name,
@@ -411,7 +412,10 @@ impl Browser {
                         quick_links_count: quick_links_added,
                         search_engines_count: search_engines_found,
                     };
-                    self.latest_import_batch = Some(summary.clone());
+                    // Nothing new came: the import before it is still the one to undo.
+                    if added > 0 {
+                        self.latest_import_batch = Some(summary);
+                    }
                     self.send_to_page(
                         tab,
                         cap,
@@ -427,7 +431,7 @@ impl Browser {
                             "quickLinksAdded": quick_links_added,
                             "searchEnginesFound": search_engines_found,
                             "warning": warning,
-                            "latestImportBatch": summary,
+                            "latestImportBatch": self.latest_import_batch,
                         }),
                     );
                 }
@@ -515,6 +519,7 @@ impl Browser {
                     // Nothing is known: the person decides.
                     Some(QueryTarget::Question(id)) => self.on_known_answers(id, Known::default()),
                     Some(QueryTarget::Page(tab, cap)) => self.send_to_page(tab, cap, &failed),
+                    Some(QueryTarget::ImportReply { tab, cap, .. }) => self.import_failed(tab, cap, "importNotSaved"),
                     // The numbers of the statistics come without a tag.
                     None if event.tag == 0 => {
                         for tab in self.tabs_showing(InternalPage::Stats) {
@@ -1578,15 +1583,16 @@ impl Browser {
     }
 
     pub(super) fn on_migration_preview(&self, tab: TabId, cap: Capability, preview: BrowserPreview) {
-        let warning = self.not_read(&preview.unread);
+        let name = self.detected_browsers.iter().find(|b| b.id == preview.browser_id).map_or("", |b| b.name.as_str());
+        let warning = self.not_read(name, &preview.unread);
         self.send_to_page(tab, cap, &json!({ "type": "browserPreview", "preview": preview, "warning": warning }));
     }
 
-    /// What of another browser could not be read, for the person.
-    fn not_read(&self, unread: &[&str]) -> Option<String> {
+    /// What of the browser `from` could not be read, for the person.
+    fn not_read(&self, from: &str, unread: &[&str]) -> Option<String> {
         let name = |key: &&str| i18n::t(&self.config.language, &format!("settings.migration.{key}"));
         let list = unread.iter().map(name).collect::<Vec<_>>().join(", ");
-        let text = || i18n::t(&self.config.language, "settings.migration.notRead").replace("{list}", &list);
+        let text = || i18n::t(&self.config.language, "settings.migration.notRead").replace("{list}", &list).replace("{name}", from);
         (!list.is_empty()).then(text)
     }
 
@@ -1603,7 +1609,7 @@ impl Browser {
         let window = self.views.window_id();
         let existing_links = self.config.quick_links.clone();
         let lang = self.config.language.clone();
-        let _ = std::thread::Builder::new().name("migration".into()).spawn(move || {
+        let reads = std::thread::Builder::new().name("migration".into()).spawn(move || {
             let source_name = if browser.profile_name.is_empty() || browser.profile_name == browser.name {
                 browser.name.clone()
             } else {
@@ -1616,6 +1622,9 @@ impl Browser {
             let payload = Box::new(MigrationPayload { source_name, found, duplicate_policy: opts.duplicate_policy });
             let _ = proxy.send_event(UserEvent::MigrationLoaded { window, tab, cap, payload });
         });
+        if let Err(e) = reads {
+            self.send_to_page(tab, cap, &json!({ "type": "importResult", "ok": false, "error": e.to_string() }));
+        }
     }
 
     pub(super) fn on_migration_progress(&self, tab: TabId, cap: Capability, stage: &str, percent: u8) {
@@ -1739,12 +1748,14 @@ impl Browser {
 
     pub(super) fn on_migration_loaded(&mut self, tab: TabId, cap: Capability, payload: MigrationPayload) {
         let MigrationPayload { source_name, found, duplicate_policy } = payload;
-        let warning = self.not_read(&found.unread);
+        let warning = self.not_read(&source_name, &found.unread);
         let nothing = found.bookmarks.is_empty()
             && found.history.is_empty()
             && found.quick_links.is_empty()
             && found.search_engines.is_empty();
-        if let Some(error) = warning.as_ref().filter(|_| nothing) {
+        if nothing {
+            let empty = || i18n::t(&self.config.language, "settings.migration.importNothing").replace("{name}", &source_name);
+            let error = warning.unwrap_or_else(empty);
             self.send_to_page(tab, cap, &json!({ "type": "importResult", "ok": false, "error": error }));
             return;
         }
@@ -1755,6 +1766,12 @@ impl Browser {
             next.quick_links.extend(found.quick_links);
             search_engines_added = next.search.take_over(found.search_engines.iter().map(|e| (&e.engine, e.is_default)));
             self.apply_config(next);
+            // These pages save all settings at once, and would write the older ones over what just came.
+            for (page, cap) in [(InternalPage::Settings, Capability::Settings), (InternalPage::Welcome, Capability::Welcome)] {
+                for tab in self.tabs_showing(page) {
+                    self.send_page_state(tab, cap);
+                }
+            }
         }
         // Light async favicon pre-warm for up to 32 imported bookmarks.
         for bm in found.bookmarks.iter().take(32) {
