@@ -495,7 +495,7 @@
         "strict": "Rigoroso",
         "custom": "Personalizado"
       },
-      "fingerprintingGroup": "Dispositivo e permissões",
+      "fingerprintingGroup": "Dispositivo",
       "resistFingerprinting": "Ocultar detalhes do dispositivo",
       "resistFingerprintingHint": "Altera um pouco o que os sites leem sobre gráficos, som e hardware, para que seja mais difícil reconhecer você. A página de login do Google fica de fora, porque recusa navegadores que fazem isso.",
       "blockWebgl": "Bloquear gráficos 3D (WebGL)",
@@ -933,6 +933,33 @@
       "addressHint": "Ele carrega a cada aba que você abre, por isso usa mais memória que a página Nova aba."
     },
     "privateScope": "Você está em uma janela privada. O que você mudar aqui vale até fechá-la.",
+    "permissions": {
+      "group": "Permissões dos sites",
+      "note": "Os sites sempre perguntam antes. A resposta que você manda lembrar fica aqui.",
+      "answers": "Suas respostas",
+      "hint": "Remova uma resposta e o site volta a perguntar depois que a página for recarregada.",
+      "none": "Nenhuma ainda. As respostas que valem só para uma visita não aparecem aqui.",
+      "allowed": "Permitido: {right}",
+      "blocked": "Bloqueado: {right}",
+      "remove": "Remover",
+      "removeOf": "Remover: {right}, {site}",
+      "names": {
+        "location": "localização",
+        "camera": "câmera",
+        "microphone": "microfone",
+        "notifications": "notificações",
+        "clipboard": "ler a área de transferência",
+        "midi": "dispositivos MIDI",
+        "screens": "janelas em todas as telas",
+        "fonts": "fontes instaladas",
+        "files": "alterar arquivos",
+        "downloads": "vários downloads",
+        "handlerMail": "abrir links de email",
+        "handler": "abrir links “{scheme}”",
+        "outsideMail": "abrir o programa de email",
+        "outside": "abrir o programa de links “{scheme}”"
+      }
+    },
     "words": {
       "themes": "modo escuro noturno claro dia preto branco paleta cores aparência visual",
       "colors": "realce hexadecimal rgb paleta",
@@ -968,7 +995,8 @@
       "memory": "ram mb consumo uso dormir congelar lento",
       "machine": "histórico arquivo versões git diferença cópia offline armazenamento espaço",
       "extensions": "extensão plugin complemento addon crx webstore descompactada desenvolvedor ublock bitwarden dark reader",
-      "passkeys": "passkey touch id digital impressão yubikey fido webauthn 2fa dois fatores duas etapas verificação login entrar"
+      "passkeys": "passkey touch id digital impressão yubikey fido webauthn 2fa dois fatores duas etapas verificação login entrar",
+      "permissions": "câmera microfone localização notificações área de transferência permissão permitir bloquear site mailto email links revogar popup aviso"
     },
     "tabs": {
       "sleeping": "Abas suspensas",

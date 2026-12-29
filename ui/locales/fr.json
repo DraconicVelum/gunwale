@@ -495,7 +495,7 @@
         "strict": "Strict",
         "custom": "Personnalisé"
       },
-      "fingerprintingGroup": "Appareil et autorisations",
+      "fingerprintingGroup": "Appareil",
       "resistFingerprinting": "Masquer les détails de l’appareil",
       "resistFingerprintingHint": "Modifie légèrement ce que les sites peuvent lire sur votre affichage, votre son et votre matériel, pour qu’il soit plus difficile de vous reconnaître. La page de connexion de Google n’est pas concernée, car elle refuse les navigateurs qui le font.",
       "blockWebgl": "Bloquer les graphismes 3D (WebGL)",
@@ -933,6 +933,33 @@
       "addressHint": "Il se charge à chaque nouvel onglet et utilise donc plus de mémoire que la page Nouvel onglet."
     },
     "privateScope": "Vous êtes dans une fenêtre privée. Vos changements ici durent jusqu’à sa fermeture.",
+    "permissions": {
+      "group": "Autorisations des sites",
+      "note": "Les sites demandent toujours d’abord. La réponse que vous faites mémoriser reste ici.",
+      "answers": "Vos réponses",
+      "hint": "Retirez une réponse et le site demandera à nouveau une fois sa page rechargée.",
+      "none": "Aucune pour l’instant. Les réponses valables pour une seule visite n’apparaissent pas ici.",
+      "allowed": "Autorisé : {right}",
+      "blocked": "Bloqué : {right}",
+      "remove": "Retirer",
+      "removeOf": "Retirer : {right}, {site}",
+      "names": {
+        "location": "position",
+        "camera": "caméra",
+        "microphone": "micro",
+        "notifications": "notifications",
+        "clipboard": "lire le presse-papiers",
+        "midi": "appareils MIDI",
+        "screens": "fenêtres sur tous les écrans",
+        "fonts": "polices installées",
+        "files": "modifier des fichiers",
+        "downloads": "plusieurs téléchargements",
+        "handlerMail": "ouvrir les liens d’e-mail",
+        "handler": "ouvrir les liens « {scheme} »",
+        "outsideMail": "ouvrir le logiciel de messagerie",
+        "outside": "ouvrir le programme des liens « {scheme} »"
+      }
+    },
     "words": {
       "themes": "mode sombre nuit clair jour noir blanc palette couleurs apparence",
       "colors": "surbrillance hexadécimal rvb palette",
@@ -968,7 +995,8 @@
       "memory": "ram mo mémoire vive consommation suspendre lent",
       "machine": "historique archive versions git différences copie hors ligne stockage",
       "extensions": "extension plugin module complémentaire addon crx webstore développeur ublock bitwarden dark reader",
-      "passkeys": "passkey touch id empreinte yubikey fido webauthn 2fa deux facteurs deux étapes validation connexion"
+      "passkeys": "passkey touch id empreinte yubikey fido webauthn 2fa deux facteurs deux étapes validation connexion",
+      "permissions": "caméra micro position notifications presse-papiers autorisation autoriser bloquer site mailto e-mail liens révoquer fenêtre"
     },
     "tabs": {
       "sleeping": "Onglets en veille",

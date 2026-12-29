@@ -1231,6 +1231,12 @@ a.kv {
   overflow-wrap: anywhere;
 }
 
+.site-answer {
+  display: grid;
+  gap: 2px;
+  padding: 6px 0;
+}
+
 .machine-add {
   display: flex;
   gap: 8px;

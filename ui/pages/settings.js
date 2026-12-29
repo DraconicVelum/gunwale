@@ -1835,6 +1835,57 @@
       setText($("paused-sites-hint"), MB.t(list.hidden ? "settings.adblock.noAllowedSites" : "settings.privacy.pausedSitesHint"));
     }
 
+    // Permissions of sites
+    var askedForAnswers = false;
+    function askForAnswers() {
+      if (!config || document.hidden || activeSection !== "privacy" || state.isPrivate) return;
+      askedForAnswers = true;
+      MB.send({ cmd: "getSiteAnswers" });
+    }
+    document.addEventListener("visibilitychange", askForAnswers);
+    handlers.siteAnswers = function (msg) {
+      if (msg.engine) engines = msg.answers;
+      else ours = msg.answers;
+      renderAnswers();
+    };
+
+    // The name of an answer is a right ("camera") or a kind of link ("handler:mailto", "outside:zoommtg").
+    function nameOf(answer) {
+      var parts = answer.name.split(":"), scheme = parts[1];
+      return MB.t("settings.permissions.names." + parts[0] + (scheme === "mailto" ? "Mail" : ""), { scheme: scheme });
+    }
+
+    function renderAnswers() {
+      if (!ours) return;
+      var list = $("site-answers"), seen = {};
+      list.textContent = "";
+      ours.concat(engines).filter(function (answer) {
+        var key = answer.origin + " " + answer.name;
+        return !seen[key] && (seen[key] = true);
+      }).sort(function (a, b) {
+        return a.origin < b.origin ? -1 : a.origin > b.origin ? 1 : 0;
+      }).forEach(function (answer) {
+        var site = answer.origin.replace("https://", ""), right = nameOf(answer);
+        var row = el("li"), text = el("span", "site-answer", site);
+        text.appendChild(el("span", "hint", MB.t("settings.permissions." + (answer.allow ? "allowed" : "blocked"), { right: right })));
+        var remove = iconButton("remove", "settings.permissions.remove", function () {
+          var other = function (a) { return a.origin !== answer.origin || a.name !== answer.name; };
+          ours = ours.filter(other);
+          engines = engines.filter(other);
+          MB.send({ cmd: "forgetSiteAnswer", origin: answer.origin, name: answer.name });
+          var next = Array.prototype.indexOf.call(list.children, row);
+          renderAnswers();
+          var rows = list.children;
+          (rows.length ? rows[Math.min(next, rows.length - 1)].querySelector("button") : $("refuse-rights").querySelector("input")).focus();
+        });
+        remove.setAttribute("aria-label", MB.t("settings.permissions.removeOf", { right: right, site: site }));
+        row.append(text, remove);
+        list.appendChild(row);
+      });
+      list.hidden = !list.childNodes.length;
+      setText($("site-answers-hint"), MB.t(list.hidden ? "settings.permissions.none" : "settings.permissions.hint"));
+    }
+
     // Browsing data
     function renderClearHint() {
       $("clear-hint").classList.toggle("error", clearError);
@@ -1897,7 +1948,10 @@
         renderClearHint();
         renderLists();
         renderAllowedSites();
+        renderAnswers();
+        if (!askedForAnswers) askForAnswers();
       },
+      show: askForAnswers,
     };
   };
 

@@ -495,7 +495,7 @@
         "strict": "Strict",
         "custom": "Custom"
       },
-      "fingerprintingGroup": "Device and permissions",
+      "fingerprintingGroup": "Device",
       "resistFingerprinting": "Hide device details",
       "resistFingerprintingHint": "Slightly changes what sites can read about your graphics, sound and hardware, so you're harder to recognize. Google's sign-in page is left out, because it refuses browsers that do this.",
       "blockWebgl": "Block 3D graphics (WebGL)",
@@ -933,6 +933,33 @@
       "addressHint": "It loads each time you open a tab, so it uses more memory than the New Tab page."
     },
     "privateScope": "You're in a private window. What you change here lasts until you close it.",
+    "permissions": {
+      "group": "Site permissions",
+      "note": "Sites always ask first. An answer that you let the browser remember stays here.",
+      "answers": "Your answers",
+      "hint": "Remove an answer and the site asks again after its page is reloaded.",
+      "none": "None yet. Answers for one visit only are not listed.",
+      "allowed": "Allowed: {right}",
+      "blocked": "Blocked: {right}",
+      "remove": "Remove",
+      "removeOf": "Remove: {right}, {site}",
+      "names": {
+        "location": "location",
+        "camera": "camera",
+        "microphone": "microphone",
+        "notifications": "notifications",
+        "clipboard": "reading the clipboard",
+        "midi": "MIDI devices",
+        "screens": "windows on all screens",
+        "fonts": "installed fonts",
+        "files": "changing files",
+        "downloads": "several downloads",
+        "handlerMail": "opening email links",
+        "handler": "opening “{scheme}” links",
+        "outsideMail": "opening the email program",
+        "outside": "opening the program for “{scheme}” links"
+      }
+    },
     "words": {
       "themes": "dark mode night light day black white palette colors appearance look",
       "colors": "highlight hex rgb palette",
@@ -968,7 +995,8 @@
       "memory": "ram mb usage suspend discard freeze slow",
       "machine": "snapshot history archive versions git diff backup offline copy storage",
       "extensions": "extension plugin add-on addon crx webstore unpacked developer ublock bitwarden dark reader",
-      "passkeys": "passkey touch id fingerprint yubikey fido webauthn 2fa two-factor two-step verification sign in"
+      "passkeys": "passkey touch id fingerprint yubikey fido webauthn 2fa two-factor two-step verification sign in",
+      "permissions": "camera microphone location notifications clipboard permission allow block site mailto email links revoke popup prompt"
     },
     "tabs": {
       "sleeping": "Sleeping tabs",
