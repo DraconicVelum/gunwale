@@ -867,8 +867,9 @@ fn extensions(host: &WebViewHost, window: &Window, options: EngineOptions, check
             r#"{ "manifest_version": 3, "name": "Test", "version": "1", "background": { "service_worker": "work.js" },
                 "content_scripts": [{ "matches": ["http://127.0.0.1/*"], "js": ["page.js"] }] }"#,
         ),
-        ("page.js", "document.title = 'changed'"),
-        ("work.js", "chrome.runtime.onInstalled.addListener(function () {})"),
+        // Its part behind the pages ends after a while without work, so each page gives it some.
+        ("page.js", "document.title = 'changed'; chrome.runtime.sendMessage('')"),
+        ("work.js", "chrome.runtime.onMessage.addListener(function () {})"),
     ] {
         std::fs::write(source.path().join(name), text).expect("a file");
     }
@@ -918,11 +919,20 @@ fn extensions(host: &WebViewHost, window: &Window, options: EngineOptions, check
     check("the same folder again changes nothing in that", &after(add()), "Some(true) Some(Some(false)) \"app\"");
     check("and it comes back", &after(turn(true)), "Some(true) Some(Some(true)) \"changed\"");
     check("our own pages have none", &format!("{:?}", runs(&ours)), "Some(None)");
-    let (tell, told) = std::sync::mpsc::channel();
-    platform::extensions_memory(&site, move |scripts, all| tell.send((scripts, all)).unwrap_or_default());
-    let (scripts, all) = soon(&told).unwrap_or_default();
     let known = |mb: Option<f32>| if mb.is_some_and(|mb| mb > 0.1) { "known".to_string() } else { format!("{mb:?}") };
-    let said = format!("{} {}", known(scripts.get(&id).copied()), known(all));
+    let memory = || {
+        let (tell, told) = std::sync::mpsc::channel();
+        platform::extensions_memory(&site, move |scripts, all| tell.send((scripts, all)).unwrap_or_default());
+        let (scripts, all) = soon(&told).unwrap_or_default();
+        format!("{} {}", known(scripts.get(&id).copied()), known(all))
+    };
+    let mut said = memory();
+    for _ in 0..5 {
+        if said != "known known" {
+            title();
+            said = memory();
+        }
+    }
     check("what it takes can be told", &said, "known known");
     check("one that was removed is gone", &after(Step::Remove { id: id.clone() }), "Some(true) Some(None) \"app\"");
 }
