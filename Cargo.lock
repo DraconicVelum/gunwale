@@ -1154,7 +1154,6 @@ dependencies = [
  "webkit2gtk",
  "webview2-com",
  "windows",
- "windows-core",
  "windows-sys 0.60.2",
  "wry",
 ]
