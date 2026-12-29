@@ -1014,7 +1014,8 @@ impl Views {
             .with_visible(visible)
             .with_focused(visible)
             .with_background_color(view_bg)
-            .with_clipboard(true)
+            // A site asks before it reads what was copied. (It can always write there after a click.)
+            .with_clipboard(kind != ViewKind::Web)
             .with_ipc_handler(move |req| {
                 if *req.body() == page_used {
                     seen.input.set(Some(Instant::now()));
