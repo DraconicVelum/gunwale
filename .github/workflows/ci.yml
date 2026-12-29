@@ -93,9 +93,11 @@ jobs:
       - name: How Windows groups the processes
         if: runner.os == 'Windows'
         continue-on-error: true
-        timeout-minutes: 5
+        timeout-minutes: 8
         shell: pwsh
-        run: benchmarks/grouping.ps1 -Binary target/debug/gunwale.exe
+        run: |
+          cargo build --example bare
+          benchmarks/grouping.ps1 -Binary target/debug/gunwale.exe -Bare target/debug/examples/bare.exe
 
       # Reads the screen while dark pages open. For reading, as the engine checks: it depends on the desktop.
       - name: What the window shows while a page opens

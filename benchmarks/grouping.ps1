@@ -1,15 +1,16 @@
 # Where Windows puts the processes of the engine (#61), for an administrator and for a person without those rights.
 #
-#   benchmarks/grouping.ps1 -Binary target/release/gunwale.exe
+#   benchmarks/grouping.ps1 -Binary target/release/gunwale.exe -Bare target/debug/examples/bare.exe
 #
-# Only for a computer that nobody uses: it makes an account, and takes it away again. For each of the two:
+# `bare.rs` is a window with an empty page: what Windows does with it too is not ours.
+# Only for a computer that nobody uses: it makes an account, and takes it away again. For each of them:
 #
 #   parent   the process that started the engine. The Task Manager groups by it.
 #   owner    the program that the engine itself names ("Work Unit" counters): the icon and the name of a row.
 #   groups   what the Task Manager really shows, read through the accessibility interface.
-param([Parameter(Mandatory)][string]$Binary)
+param([Parameter(Mandatory)][string]$Binary, [Parameter(Mandatory)][string]$Bare)
 $ErrorActionPreference = "Stop"
-$Binary = (Resolve-Path -LiteralPath $Binary).Path
+$Binary, $Bare = $Binary, $Bare | ForEach-Object { (Resolve-Path -LiteralPath $_).Path }
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
 
 function Get-Rows {
@@ -22,7 +23,7 @@ function Get-Rows {
     foreach ($window in $root.FindAll($here, $all)) {
         if ($window.Current.Name -notmatch "Task Manager") { continue }
         foreach ($row in $window.FindAll([Windows.Automation.TreeScope]::Descendants, $all)) {
-            if ($row.Current.Name -notmatch "gunwale|webview2") { continue }
+            if ($row.Current.Name -notmatch "gunwale|webview2|^bare") { continue }
             # The rows that hold it, up to the window.
             $path = @("$($row.Current.Name) [$($row.Current.LocalizedControlType)]")
             for ($up = $walker.GetParent($row); $up -and $up -ne $window; $up = $walker.GetParent($up)) {
@@ -34,14 +35,15 @@ function Get-Rows {
     Stop-Process -Name taskmgr -Force -ErrorAction SilentlyContinue
 }
 
-function Show-Case([string]$Name, [hashtable]$As) {
+function Show-Case([string]$Name, [string]$Program, [hashtable]$As) {
     $mark = "gunwale-group-" + [guid]::NewGuid().ToString("N")
     $folder = Join-Path $env:PUBLIC $mark
     New-Item -ItemType Directory -Path "$folder\config" | Out-Null
     '{"onboardingCompleted":true,"updates":{"autoCheck":false}}' | Set-Content -LiteralPath "$folder\config\config.json"
     icacls $folder /grant "*S-1-5-32-545:(OI)(CI)F" /q | Out-Null
-    Copy-Item -LiteralPath $Binary -Destination "$folder\gunwale.exe"
-    $started = Start-Process "$folder\gunwale.exe" -WorkingDirectory $folder -PassThru -Environment @{ MB_PROFILE_DIR = $folder } @As
+    $copy = Join-Path $folder (Split-Path $Program -Leaf)
+    Copy-Item -LiteralPath $Program -Destination $copy
+    $started = Start-Process $copy -WorkingDirectory $folder -PassThru -Environment @{ MB_PROFILE_DIR = $folder } @As
     Start-Sleep -Seconds 25
     $all = @(Get-CimInstance Win32_Process)
     $engine = $all | Where-Object { $_.Name -eq "msedgewebview2.exe" -and $_.CommandLine -notmatch "--type=" } |
@@ -58,12 +60,15 @@ function Show-Case([string]$Name, [hashtable]$As) {
     Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-Show-Case "administrator" @{}
+Show-Case "administrator" $Binary @{}
+Show-Case "administrator, bare" $Bare @{}
 $word = ConvertTo-SecureString ([guid]::NewGuid().ToString() + "aA1!") -AsPlainText -Force
 New-LocalUser "gw-person" -Password $word | Out-Null
 try {
     Add-LocalGroupMember -SID "S-1-5-32-545" -Member "gw-person" -ErrorAction SilentlyContinue
-    Show-Case "person" @{ Credential = [pscredential]::new("$env:COMPUTERNAME\gw-person", $word); LoadUserProfile = $true }
+    $as = @{ Credential = [pscredential]::new("$env:COMPUTERNAME\gw-person", $word); LoadUserProfile = $true }
+    Show-Case "person" $Binary $as
+    Show-Case "person, bare" $Bare $as
 } finally {
     Remove-LocalUser "gw-person"
 }

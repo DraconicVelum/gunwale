@@ -115,6 +115,11 @@ tempfile = "3"
 # Presses keys in `tests/engine.rs`.
 objc2-app-kit = { version = "0.3", features = ["NSGraphicsContext"] }
 
+# A window with an empty page, to compare with (`benchmarks/grouping.ps1`).
+[[example]]
+name = "bare"
+path = "benchmarks/bare.rs"
+
 [[test]]
 # Opens a window, and needs the main thread.
 name = "engine"
