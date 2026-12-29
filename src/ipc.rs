@@ -760,6 +760,8 @@ pub enum IpcMessage {
         #[serde(default)]
         search_engines: bool,
         #[serde(default)]
+        tabs: bool,
+        #[serde(default)]
         duplicate_policy: DuplicatePolicy,
     },
     GetLatestImportBatch,
@@ -1913,7 +1915,7 @@ mod tests {
             r#"{"cmd":"deleteAllBookmarks","confirm":"DELETE"}"#,
             r#"{"cmd":"factoryReset","confirm":"RESET"}"#,
             r#"{"cmd":"detectBrowsers"}"#,
-            r#"{"cmd":"importFromBrowser","browserId":"chrome:Default","bookmarks":true,"history":true}"#,
+            r#"{"cmd":"importFromBrowser","browserId":"chrome:Default","bookmarks":true,"history":true,"tabs":true}"#,
             r#"{"cmd":"exportBookmarksHtml"}"#,
             r#"{"cmd":"importBookmarksHtml","html":"<a href='https://a.com'>a</a>"}"#,
             r#"{"cmd":"exportPortableConfig"}"#,

@@ -398,10 +398,19 @@ impl Browser {
                     left_out,
                     quick_links_added,
                     search_engines_found,
-                    warning,
+                    tabs,
+                    mut warning,
                 }) = target
                 {
-                    let added = bookmarks_added + folders_added + history_added + quick_links_added + search_engines_found;
+                    let tabs_found = tabs.as_ref().map_or(0, |session| session.tabs.len());
+                    let workspace = tabs.and_then(|session| self.keep_imported_tabs(&source_name, *session, &batch_id));
+                    let tabs_added = if workspace.is_some() { tabs_found } else { 0 };
+                    if tabs_added < tabs_found {
+                        let lost = i18n::t(&self.config.language, "settings.migration.tabsNotSaved");
+                        warning = Some(warning.map_or(lost.clone(), |before| format!("{before} {lost}")));
+                    }
+                    let added =
+                        bookmarks_added + folders_added + history_added + quick_links_added + search_engines_found + tabs_added;
                     let summary = ImportBatchSummary {
                         id: batch_id.clone(),
                         source_name,
@@ -430,6 +439,8 @@ impl Browser {
                             "historySkipped": history_skipped,
                             "quickLinksAdded": quick_links_added,
                             "searchEnginesFound": search_engines_found,
+                            "tabsAdded": tabs_added,
+                            "workspace": workspace,
                             "warning": warning,
                             "latestImportBatch": self.latest_import_batch,
                         }),
@@ -437,6 +448,7 @@ impl Browser {
                 }
             }
             Answer::ImportUndone(undone) => {
+                self.forget_imported_tabs(&undone.batch_id);
                 if self.latest_import_batch.as_ref().is_some_and(|b| b.id == undone.batch_id) {
                     self.latest_import_batch = None;
                 }
@@ -1590,10 +1602,13 @@ impl Browser {
 
     /// What of the browser `from` could not be read, for the person.
     fn not_read(&self, from: &str, unread: &[&str]) -> Option<String> {
-        let name = |key: &&str| i18n::t(&self.config.language, &format!("settings.migration.{key}"));
-        let list = unread.iter().map(name).collect::<Vec<_>>().join(", ");
-        let text = || i18n::t(&self.config.language, "settings.migration.notRead").replace("{list}", &list).replace("{name}", from);
-        (!list.is_empty()).then(text)
+        let text = |key: &str| i18n::t(&self.config.language, &format!("settings.migration.{key}")).replace("{name}", from);
+        // Closing the other browser, as the first sentence says, doesn't help with these.
+        let (locked, files): (Vec<&str>, Vec<&str>) = unread.iter().partition(|&&what| what == "tabsLocked");
+        let list = files.into_iter().map(text).collect::<Vec<_>>().join(", ");
+        let files = (!list.is_empty()).then(|| text("notRead").replace("{list}", &list));
+        let said: Vec<String> = files.into_iter().chain(locked.into_iter().map(text)).collect();
+        (!said.is_empty()).then(|| said.join(" "))
     }
 
     pub(super) fn import_from_browser(&mut self, tab: TabId, cap: Capability, browser_id: &str, opts: ImportOptions) {
@@ -1752,13 +1767,16 @@ impl Browser {
         let nothing = found.bookmarks.is_empty()
             && found.history.is_empty()
             && found.quick_links.is_empty()
-            && found.search_engines.is_empty();
+            && found.search_engines.is_empty()
+            && found.tabs.tabs.is_empty();
         if nothing {
             let empty = || i18n::t(&self.config.language, "settings.migration.importNothing").replace("{name}", &source_name);
             let error = warning.unwrap_or_else(empty);
             self.send_to_page(tab, cap, &json!({ "type": "importResult", "ok": false, "error": error }));
             return;
         }
+        let tabs = self.new_tabs_of_import(found.tabs);
+        let tabs_count = tabs.as_ref().map_or(0, |session| session.tabs.len());
         let added_links = found.quick_links.len();
         let mut search_engines_added = 0;
         if added_links > 0 || !found.search_engines.is_empty() {
@@ -1789,6 +1807,7 @@ impl Browser {
             left_out: found.left_out,
             quick_links_added: added_links,
             search_engines_found: search_engines_added,
+            tabs: tabs.map(Box::new),
             warning,
         });
         self.storage.send(Job::ImportBatch {
@@ -1801,6 +1820,7 @@ impl Browser {
             duplicate_policy,
             quick_links_count: added_links,
             search_engines_count: search_engines_added,
+            tabs_count,
         });
     }
 
@@ -1843,6 +1863,7 @@ impl Browser {
             left_out: tree.left_out,
             quick_links_added: 0,
             search_engines_found: 0,
+            tabs: None,
             warning: None,
         });
         self.storage.send(Job::ImportBatch {
@@ -1855,6 +1876,7 @@ impl Browser {
             duplicate_policy: DuplicatePolicy::Skip,
             quick_links_count: 0,
             search_engines_count: 0,
+            tabs_count: 0,
         });
     }
 

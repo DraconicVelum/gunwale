@@ -110,6 +110,7 @@ fn both_screens_import_the_same() {
         ("history", "imp-history"),
         ("quickLinks", "imp-quicklinks"),
         ("searchEngines", "imp-search-engines"),
+        ("tabs", "imp-tabs"),
     ];
     for (kind, id) in kinds {
         assert!(setup.contains(&format!("{kind}: true")), "{kind} in the setup");

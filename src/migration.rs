@@ -19,7 +19,7 @@ use rusqlite::{Connection, OpenFlags, params};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use crate::config::{Config, KeywordEngine, MAX_QUICK_LINKS, QuickLink};
+use crate::config::{Config, KeywordEngine, MAX_QUICK_LINKS, QuickLink, Session};
 use crate::favicons;
 use crate::navigation;
 use crate::owner_only;
@@ -27,6 +27,8 @@ pub use crate::storage::DuplicatePolicy;
 use crate::storage::{
     Bookmark, BookmarkFolder, HistoryEntry, ImportBookmark, ImportFolder, unix_now,
 };
+
+mod open_tabs;
 
 /// Seconds between the Windows/WebKit epoch (`1601-01-01`) and Unix epoch (`1970-01-01`).
 const WEBKIT_EPOCH_OFFSET_SECS: i64 = 11_644_473_600;
@@ -106,6 +108,7 @@ pub struct ImportOptions {
     pub history_range: HistoryRange,
     pub quick_links: bool,
     pub search_engines: bool,
+    pub tabs: bool,
     pub duplicate_policy: DuplicatePolicy,
 }
 
@@ -127,6 +130,7 @@ pub struct BrowserPreview {
     pub history_count: usize,
     pub quick_links_count: usize,
     pub search_engines_count: usize,
+    pub tabs_count: usize,
     pub detected_default_search: Option<DetectedSearchEngine>,
     /// As in [`Found`].
     #[serde(skip)]
@@ -170,6 +174,8 @@ pub struct Found {
     pub history: Vec<HistoryEntry>,
     pub quick_links: Vec<QuickLink>,
     pub search_engines: Vec<DetectedSearchEngine>,
+    /// The tabs that are open there, of all windows.
+    pub tabs: Session,
     /// What could not be read, by the keys of `settings.migration` that name it.
     pub unread: Vec<&'static str>,
 }
@@ -1931,6 +1937,12 @@ pub fn read_browser(
         found.search_engines = or_note(engines, "importSearchEngines", true, &mut found.unread);
     }
 
+    if opts.tabs {
+        let tabs = if gecko { open_tabs::of_gecko(dir) } else { open_tabs::of_chromium(dir) };
+        let what = if tabs.as_ref().is_err_and(|e| e == open_tabs::LOCKED) { "tabsLocked" } else { "importTabs" };
+        found.tabs = or_note(tabs, what, true, &mut found.unread);
+    }
+
     if !opts.bookmarks {
         found.left_out = 0;
         found.bookmarks.clear();
@@ -1964,6 +1976,7 @@ pub fn preview_browser(
         history_range: range,
         quick_links: true,
         search_engines: true,
+        tabs: true,
         duplicate_policy: DuplicatePolicy::Skip,
     };
     let found = read_browser(browser, &everything, existing_quick_links, lang, |_, _| {});
@@ -1975,6 +1988,7 @@ pub fn preview_browser(
         history_count: found.history.len(),
         quick_links_count: found.quick_links.len(),
         search_engines_count: found.search_engines.len(),
+        tabs_count: found.tabs.tabs.len(),
         detected_default_search: found.search_engines.into_iter().find(|e| e.is_default),
         unread: found.unread,
     }
@@ -2851,6 +2865,7 @@ mod tests {
             history_range: HistoryRange::Days30,
             quick_links: true,
             search_engines: false,
+            tabs: false,
             duplicate_policy: DuplicatePolicy::Skip,
         };
         let urls = |found: &Found| found.quick_links.iter().map(|q| q.url.clone()).collect::<Vec<_>>();
@@ -3258,6 +3273,7 @@ mod tests {
             history_range: HistoryRange::Days30,
             quick_links: true,
             search_engines: true,
+            tabs: false,
             duplicate_policy: DuplicatePolicy::Skip,
         };
         let found = read_browser(&browser, &opts, &[], "en", |stage, _| stages.lock().unwrap().push(stage.to_string()));

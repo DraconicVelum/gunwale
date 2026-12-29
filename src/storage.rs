@@ -2125,6 +2125,8 @@ pub enum Job {
         duplicate_policy: DuplicatePolicy,
         quick_links_count: usize,
         search_engines_count: usize,
+        /// They go into a workspace, and make an import that can be undone too.
+        tabs_count: usize,
     },
     UndoImportBatch {
         tag: Tag,
@@ -2445,6 +2447,7 @@ fn handle(
             duplicate_policy,
             quick_links_count,
             search_engines_count,
+            tabs_count,
         } => {
             let ((bm_added, folders_added, duplicates_skipped), (hist_added, hist_skipped)) = store.all_or_nothing(|| {
                 Ok((
@@ -2453,7 +2456,7 @@ fn handle(
                 ))
             })?;
             if !batch_id.is_empty()
-                && (bm_added > 0 || folders_added > 0 || hist_added > 0 || quick_links_count > 0 || search_engines_count > 0)
+                && (bm_added > 0 || folders_added > 0 || hist_added > 0 || quick_links_count + search_engines_count + tabs_count > 0)
             {
                 store.record_import_batch(&ImportBatchSummary {
                     id: batch_id.clone(),
@@ -3059,6 +3062,7 @@ mod tests {
                 duplicate_policy: DuplicatePolicy::Skip,
                 quick_links_count: 0,
                 search_engines_count: 0,
+                tabs_count: 0,
             }
         };
         let dir = tempfile::tempdir().unwrap();
@@ -3077,6 +3081,15 @@ mod tests {
         assert!(matches!(answer(), StorageEvent { tag: 2, answer: Answer::Failed }));
         assert!(matches!(answer(), StorageEvent { tag: 0, answer: Answer::Failed }));
         assert!(matches!(answer(), StorageEvent { tag: 3, answer: Answer::Bookmarks(_) }), "the others go on");
+        // Tabs alone are an import that can be undone too: they went into a workspace.
+        let mut tabs = import(7);
+        if let Job::ImportBatch { bookmarks, history, tabs_count, .. } = &mut tabs {
+            (*bookmarks, *history, *tabs_count) = (Vec::new(), Vec::new(), 2);
+        }
+        worker.handle.send(tabs);
+        answer();
+        worker.handle.send(Job::Query { tag: 8, query: Query::LatestImportBatch });
+        assert!(matches!(answer(), StorageEvent { answer: Answer::LatestImportBatch(Some(batch)), .. } if batch.id == "one"));
         // The bookmarks could be written and the history not: the import failed, and leaves nothing behind.
         worker.handle.send(import(5));
         assert!(matches!(answer(), StorageEvent { tag: 5, answer: Answer::Failed }));

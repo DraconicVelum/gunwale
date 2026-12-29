@@ -511,7 +511,7 @@ pub enum UserEvent {
 }
 
 /// Where a storage answer should go.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 enum QueryTarget {
     /// Reply to an internal page in a tab.
     Page(TabId, Capability),
@@ -533,6 +533,8 @@ enum QueryTarget {
         left_out: usize,
         quick_links_added: usize,
         search_engines_found: usize,
+        /// Tabs of the other browser, for a workspace of their own.
+        tabs: Option<Box<Session>>,
         /// What the person must know about an import that brought only a part.
         warning: Option<String>,
     },
@@ -4430,6 +4432,7 @@ impl Browser {
                 history_range,
                 quick_links,
                 search_engines,
+                tabs,
                 duplicate_policy,
             } => {
                 if let Some(id) = source_tab {
@@ -4444,6 +4447,7 @@ impl Browser {
                             history_range,
                             quick_links,
                             search_engines,
+                            tabs,
                             duplicate_policy,
                         },
                     );

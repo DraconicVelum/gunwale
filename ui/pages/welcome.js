@@ -528,6 +528,7 @@
     $("w-count-bookmarks").textContent = number(p.bookmarksCount);
     $("w-count-folders").textContent = number(p.foldersCount);
     $("w-count-history").textContent = number(p.historyCount);
+    $("w-count-tabs").textContent = number(p.tabsCount);
   }
 
   function renderBrowsers() {
@@ -600,6 +601,7 @@
       historyRange: "days90",
       quickLinks: true,
       searchEngines: true,
+      tabs: true,
       duplicatePolicy: "skip",
     });
   });
@@ -694,6 +696,7 @@
           links: number(msg.quickLinksAdded),
         });
         if (msg.bookmarksSkipped) status.textContent += " " + MB.t("settings.migration.duplicatesSkipped") + ": " + number(msg.bookmarksSkipped) + ".";
+        if (msg.workspace) status.textContent += " " + MB.t("settings.migration.tabsIn", { name: msg.workspace });
         if (msg.warning) status.textContent += " " + msg.warning;
       }
       return;

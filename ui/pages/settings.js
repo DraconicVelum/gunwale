@@ -2911,8 +2911,9 @@
     var impHistory = $("imp-history");
     var impQuickLinks = $("imp-quicklinks");
     var impEngines = $("imp-search-engines");
+    var impTabs = $("imp-tabs");
     var historyRange = $("imp-history-range");
-    var kinds = [impBookmarks, impHistory, impQuickLinks, impEngines];
+    var kinds = [impBookmarks, impHistory, impQuickLinks, impEngines, impTabs];
 
     document.querySelector('input[name="imp-dup"][value="skip"]').checked = true;
     bindTabs($("migration-tabs"), function (tab) {
@@ -2961,6 +2962,8 @@
         folders: batch.foldersCount || 0,
         history: batch.historyCount || 0,
       }));
+      // Links, search engines or tabs alone: three times zero would say that nothing came.
+      $("undo-import-text").hidden = !(batch.bookmarksCount || batch.foldersCount || batch.historyCount);
       setText($("undo-import-btn"), MB.t(undoArmed ? "settings.migration.undoConfirm" : "settings.migration.undoLast"));
       $("undo-import-btn").classList.toggle("confirm", !!undoArmed);
     }
@@ -3058,6 +3061,7 @@
         history,
         preview ? preview.quickLinksCount > 0 : b.hasTopSites !== false || bookmarks || history,
         preview ? preview.searchEnginesCount > 0 : !!b.hasSearchEngines,
+        !preview || preview.tabsCount > 0,
       ].forEach(function (available, i) {
         kinds[i].disabled = !available;
         if (!available) kinds[i].checked = false;
@@ -3108,6 +3112,7 @@
         historyRange: historyRange.value,
         quickLinks: chosen(impQuickLinks),
         searchEngines: chosen(impEngines),
+        tabs: chosen(impTabs),
         duplicatePolicy: document.querySelector('input[name="imp-dup"]:checked').value,
       });
     });
@@ -3165,12 +3170,13 @@
         MB.send({ cmd: "getUserscripts" });
         return;
       }
-      showResult(msg.warning || "", "error", [
+      showResult(msg.warning || (msg.workspace ? MB.t("settings.migration.tabsIn", { name: msg.workspace }) : ""), msg.warning ? "error" : "ok", [
         ["importBookmarks", pick(msg.bookmarksImported, msg.bookmarksAdded)],
         ["foldersAdded", msg.foldersAdded || 0],
         ["importHistory", pick(msg.historyImported, msg.historyAdded)],
         ["importQuickLinks", msg.quickLinksAdded || 0],
         ["searchEnginesFound", msg.searchEnginesFound || 0],
+        ["importTabs", msg.tabsAdded || 0],
         ["duplicatesSkipped", pick(msg.bookmarksSkipped, msg.duplicatesSkipped)],
       ]);
     }
