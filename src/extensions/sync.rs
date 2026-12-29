@@ -126,9 +126,13 @@ impl EngineSync {
         self.open.is_none() && !self.again
     }
 
-    /// The person's choice has not reached the engine, although nothing is on its way any more.
+    /// The person's choice has not reached the engine, although nothing is on its way any more. One that is off
+    /// counts as running for as long as the engine has not said otherwise: it may never have answered. So does
+    /// a removed one with the same id that is still there.
     pub fn is_stuck(&self, e: &Extension) -> bool {
-        self.engine && self.open.is_none() && self.runs.get(&e.id).is_some_and(|runs| *runs != e.enabled)
+        let may_run = e.runs || self.is_removing(&e.id);
+        let is_as_wanted = if e.enabled { self.runs.get(&e.id) != Some(&false) } else { !may_run };
+        self.engine && self.open.is_none() && !is_as_wanted
     }
 
     /// The engine doesn't take it at all.
@@ -798,6 +802,13 @@ mod tests {
             if !self.sync.is_idle() && self.sync.deadline(self.window).is_none() {
                 self.fail("something waits, and nobody comes back for it");
             }
+            if self.sync.has_engine() && self.sync.is_idle() {
+                let runs = |e: &&Extension| self.engine.get(&e.id).is_some_and(|(_, on)| *on);
+                let is_said = |e: &Extension| e.enabled || self.sync.is_stuck(e);
+                if self.sync.store.extensions.iter().filter(runs).any(|e| !is_said(e)) {
+                    self.fail("it runs, and the settings say that it is off");
+                }
+            }
             for (id, (dir, _)) in &self.engine {
                 if !self.folders.contains(dir) {
                     self.fail(&format!("{dir:?} is gone, and the engine has it"));
@@ -833,6 +844,31 @@ mod tests {
                 self.begin();
             }
         }
+    }
+
+    #[test]
+    fn one_that_is_off_is_not_called_off_before_the_engine_says_so() {
+        let now = Instant::now();
+        let mut store = ExtensionStore::default();
+        store.put(package(IDS[0], 1));
+        let e = store.get_mut(IDS[0]).unwrap();
+        (e.runs, e.in_engine, e.loaded) = (true, true, Some(e.version.clone()));
+        // The engine started with it, and can't tell what it has: also not after it was turned off.
+        let mut sync = EngineSync::new(store);
+        let is_stuck = |sync: &EngineSync| sync.is_stuck(sync.store.get(IDS[0]).unwrap());
+        assert!(!is_stuck(&sync), "it is on, and nothing speaks against it");
+        sync.enable(IDS[0], false);
+        assert!(!sync.start(1, now).is_over && !is_stuck(&sync), "it is on its way");
+        assert!(!sync.on_saved(true, now).is_over && !is_stuck(&sync), "the engine is asked");
+        assert!(sync.on_list(None, now).is_over && is_stuck(&sync), "it still runs");
+        // The next try works.
+        assert!(!sync.start(1, now).is_over);
+        let todo = sync.on_list(Some(vec![(IDS[0].into(), true)]), now);
+        let Some((_, Question::Step(step))) = todo.ask else { panic!("it is turned off: {todo:?}") };
+        assert_eq!(step, EngineStep::Enable { id: IDS[0].into(), on: false });
+        assert!(!sync.on_step(step, true, now).is_over);
+        assert!(!sync.on_list(Some(vec![(IDS[0].into(), false)]), now).is_over);
+        assert!(sync.on_saved(true, now).is_over && !is_stuck(&sync), "now it is off");
     }
 
     #[test]
