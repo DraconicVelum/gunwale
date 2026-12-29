@@ -84,3 +84,15 @@ scripts set `MB_PROFILE_DIR`: they never touch the profile of whoever runs them.
 
 `results/<label>-<platform>-hwaccel-<on|off>.json`, one per label and
 acceleration mode. `phase1-*` is the Phase 1 build, `phase2-*` the Phase 2 build.
+
+## Everyday use (`everyday.py`)
+
+One script for Linux and Windows: start, the first letter, the settings, ten light tabs, changing tabs, the wheel,
+a film, ten real sites, and memory at each step. The browsers take turns with clean profiles, and the median counts.
+
+```sh
+python benchmarks/everyday.py out.jsonl 3 gunwale=target/release/gunwale chrome=/opt/google/chrome/chrome
+```
+
+`everyday.yml` runs it on GitHub's computers, where Chrome is the same on both systems: what Gunwale loses there
+from one system to the other, and Chrome doesn't, is ours or the engine's. They have no graphics card.
