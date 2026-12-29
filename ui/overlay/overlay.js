@@ -844,7 +844,7 @@
     if (active) {
       actions.appendChild(iconButton("close", "overlay.cancel", command("cancelDownload")));
     } else if (!isUnsure(item) && !isElsewhere(item)) {
-      actions.appendChild(iconButton("close", "overlay.downloadsRemove", MB.single(command("removeDownload"))));
+      actions.appendChild(iconButton("close", "overlay.downloadsRemove", MB.eachRow(command("removeDownload"))));
     }
 
     row.node.append(icon("file"), name, actions, main);

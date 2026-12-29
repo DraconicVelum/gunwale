@@ -27,6 +27,8 @@
   var loaded = false;
   var isPrivate = false;
   var renderedText = "";
+  // Removed here. A list from before that can still be on its way: it would bring the row back.
+  var gone = new Set();
 
   function request() {
     MB.send({ cmd: "getBookmarks", query: text });
@@ -46,11 +48,14 @@
     MB.send({ cmd: "getBookmarkFolders" });
   }
 
+  // Once for many changes in a row: the whole list comes each time.
+  var soon = 0;
   function refreshSoon() {
-    setTimeout(function () {
+    clearTimeout(soon);
+    soon = setTimeout(function () {
       requestFolders();
       request();
-    }, 120);
+    }, 200);
   }
 
   function sameBookmarks(a, b) {
@@ -436,7 +441,10 @@
       MB.send({ cmd: "removeBookmark", url: bookmark.url });
       items = items.filter(function (b) { return b.url !== bookmark.url; });
       if (text) counts.all -= 1;
-      render();
+      gone.add(bookmark.url);
+      item.remove();
+      renderFolders();
+      if (!list.querySelector(".list-row")) renderList();
     }));
     item.appendChild(actions);
     return item;
@@ -497,6 +505,11 @@
       request();
     } else if (msg.type === "bookmarks") {
       var nextItems = Array.isArray(msg.items) ? msg.items : [];
+      if (gone.size) {
+        var there = new Set(nextItems.map(function (b) { return b.url; }));
+        gone.forEach(function (url) { if (!there.has(url)) gone.delete(url); });
+        nextItems = nextItems.filter(function (b) { return !gone.has(b.url); });
+      }
       var nextFolders = Array.isArray(msg.folders) ? msg.folders : folders;
       var unchanged = loaded && renderedText === text && sameBookmarks(items, nextItems) && sameFolders(folders, nextFolders);
       items = nextItems;
@@ -512,8 +525,7 @@
       }
       if (!unchanged && !isEditing()) render();
     } else if (msg.type === "bookmarksChanged") {
-      requestFolders();
-      request();
+      refreshSoon();
     }
   });
 

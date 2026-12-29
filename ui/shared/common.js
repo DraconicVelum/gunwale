@@ -57,6 +57,17 @@
     };
   }
 
+  // For the × of a row: who goes on clicking means each row that comes under the pointer. Only the
+  // second click of a quick double click is left out.
+  var lastClick = 0;
+  function eachRow(run) {
+    return function (e) {
+      var twice = e.detail === 2 && e.timeStamp - lastClick < 250;
+      lastClick = e.timeStamp;
+      if (!twice) run.call(this, e);
+    };
+  }
+
   function applyI18n(root) {
     root = root || document;
     root.querySelectorAll("[data-i18n]").forEach(function (el) {
@@ -553,6 +564,7 @@
     t: t,
     plural: plural,
     single: single,
+    eachRow: eachRow,
     percent: percent,
     applyI18n: applyI18n,
     setLocale: setLocale,
