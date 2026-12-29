@@ -660,7 +660,11 @@ fn set_text_size(view: &WebView, monitor: f64, size: f64) {
     use wry::WebViewExtWindows;
     let controller: ICoreWebView2Controller3 = view.controller().cast().expect("a controller");
     // SAFETY: live COM controller on the UI thread.
-    unsafe { controller.SetRasterizationScale(monitor * size) }.expect("another scale");
+    unsafe {
+        // Else the engine goes back to the scale of the monitor.
+        controller.SetShouldDetectMonitorScaleChanges(false).expect("a scale of our own");
+        controller.SetRasterizationScale(monitor * size).expect("another scale");
+    }
 }
 
 #[cfg(target_os = "linux")]
