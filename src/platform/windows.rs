@@ -90,7 +90,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     ASFW_ANY, AllowSetForegroundWindow, CallWindowProcW, DefWindowProcW, EnumWindows, GA_ROOT, GWL_STYLE, GWLP_WNDPROC,
-    GetAncestor, GetClientRect, GetCursorPos, GetForegroundWindow, GetWindowLongW, GetWindowPlacement, GetWindowThreadProcessId, HTBOTTOM, HTBOTTOMLEFT,
+    GetAncestor, GetClientRect, GetCursorPos, GetForegroundWindow, MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, MB_TOPMOST, MessageBoxW, GetWindowLongW, GetWindowPlacement, GetWindowThreadProcessId, HTBOTTOM, HTBOTTOMLEFT,
     HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT, HWND_TOP, IsIconic, IsWindowVisible, IsZoomed, MINMAXINFO,
     NCCALCSIZE_PARAMS, PostMessageW, SIZE_MAXIMIZED, SIZE_RESTORED, SM_CXPADDEDBORDER, SM_CXSIZEFRAME, SM_CYSIZEFRAME,
     SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER,
@@ -3430,6 +3430,15 @@ pub fn memory_pressure() -> Pressure {
         return Pressure::default();
     }
     Pressure::of(status.ullAvailPhys.min(status.ullAvailPageFile), status.ullTotalPhys)
+}
+
+/// A box with one text, for a start that ends without a window.
+pub fn say(text: &str) {
+    let (text, title) = (HSTRING::from(text), HSTRING::from(crate::branding::APP_NAME));
+    // The window of the other copy comes to the front at the same moment.
+    let style = MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND | MB_TOPMOST;
+    // SAFETY: both texts live until the person has closed the box.
+    unsafe { MessageBoxW(None, &text, &title, style) };
 }
 
 #[cfg(test)]

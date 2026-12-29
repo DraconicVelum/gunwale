@@ -109,6 +109,7 @@ pub fn meta_json(lang: &str) -> Value {
         "hosts": crate::protocol::known_hosts().collect::<Vec<_>>(),
         "version": branding::APP_VERSION,
         "displayVersion": branding::display_version(),
+        "build": branding::BUILD,
         "codename": branding::CODENAME,
         "channel": branding::channel_name(),
         "license": branding::LICENSE,

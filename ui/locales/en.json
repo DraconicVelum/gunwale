@@ -2111,5 +2111,9 @@
       "newTab": "A New Tab page of its own",
       "keys": "Its keyboard shortcuts"
     }
+  },
+  "launch": {
+    "otherCopy": "Another copy of {app} is already open.\n\nIts window came to the front:\n{other}\n\nTo use the copy that you just opened, close that one first and open this one again:\n{own}",
+    "notAnswering": "{app} is already open, but doesn't answer.\n\nWait a moment and open it again. If that doesn't help, end {app} in your system's list of running programs."
   }
 }

@@ -9,6 +9,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=build");
 
+    name_the_build();
     asset_minify::build_all();
     suffix_table::build();
     web_process_libraries::build();
@@ -20,6 +21,27 @@ fn main() {
 
     #[cfg(windows)]
     windows_rc::embed_resources();
+}
+
+/// `GW_BUILD`: the commit that is built. Two builds between two releases have the same version, and this
+/// tells them apart. Source without its history (an archive) has none.
+fn name_the_build() {
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git").args(args).output().ok().filter(|out| out.status.success())?;
+        Some(String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|text| !text.is_empty())
+    };
+    // Never the repository of a folder further up.
+    if !std::path::Path::new(".git").exists() {
+        return;
+    }
+    let Some(commit) = git(&["rev-parse", "--short=7", "HEAD"]) else { return };
+    println!("cargo:rustc-env=GW_BUILD={commit}");
+    let branch = git(&["symbolic-ref", "-q", "HEAD"]);
+    for name in [Some("HEAD".to_string()), branch].into_iter().flatten() {
+        if let Some(path) = git(&["rev-parse", "--git-path", &name]).filter(|path| std::path::Path::new(path).exists()) {
+            println!("cargo:rerun-if-changed={path}");
+        }
+    }
 }
 
 #[path = "build/minify.rs"]

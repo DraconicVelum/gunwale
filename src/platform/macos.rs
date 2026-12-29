@@ -29,6 +29,7 @@ use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
 use objc2::{ClassType, MainThreadMarker, MainThreadOnly, Message, msg_send, sel};
 use objc2_app_kit::{
+    NSAlert, NSApplication, NSApplicationActivationPolicy,
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSBitmapImageFileType,
     NSBitmapImageRep, NSColor, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSImage, NSMenu,
     NSLineBreakMode, NSMenuItem, NSModalResponseOK, NSOpenPanel, NSPasteboard, NSPasteboardContentsOptions, NSPasteboardTypeString,
@@ -1604,6 +1605,20 @@ pub fn memory_pressure() -> Pressure {
         4 if answer == 0 => Pressure::VeryLow,
         _ => Pressure::Fine,
     }
+}
+
+/// A box with one text, for a start that ends without a window.
+pub fn say(text: &str) {
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let app = NSApplication::sharedApplication(mtm);
+    app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+    #[allow(deprecated)] // the new one asks the other copy to give way, and it doesn't know
+    app.activateIgnoringOtherApps(true);
+    let alert = NSAlert::new(mtm);
+    let (title, rest) = text.split_once('\n').unwrap_or((text, ""));
+    alert.setMessageText(&NSString::from_str(title));
+    alert.setInformativeText(&NSString::from_str(rest.trim_start()));
+    alert.runModal();
 }
 
 #[cfg(test)]

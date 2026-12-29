@@ -41,7 +41,7 @@
 
   function render() {
     document.title = MB.t("about.title");
-    $("version").textContent = (meta.displayVersion || meta.version || "") + (meta.codename ? " (" + meta.codename + ")" : "");
+    $("version").textContent = (meta.displayVersion || meta.version || "") + (meta.codename ? " (" + meta.codename + ")" : "") + (meta.build ? " · " + meta.build : "");
     $("version").title = meta.version || "";
     $("stat-engine").textContent = MB.t("about.engines." + (meta.platform || "linux"));
     renderStats();

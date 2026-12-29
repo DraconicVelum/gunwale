@@ -2111,5 +2111,9 @@
       "newTab": "Uma página de Nova guia própria",
       "keys": "Os atalhos de teclado dela"
     }
+  },
+  "launch": {
+    "otherCopy": "Outra cópia do {app} já está aberta.\n\nA janela dela veio para a frente:\n{other}\n\nPara usar a cópia que você acabou de abrir, feche aquela primeiro e abra esta de novo:\n{own}",
+    "notAnswering": "O {app} já está aberto, mas não responde.\n\nEspere um momento e abra de novo. Se não adiantar, encerre o {app} na lista de programas em execução do sistema."
   }
 }

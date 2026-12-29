@@ -1164,6 +1164,23 @@ pub fn pick_save_file_off_thread(
     None
 }
 
+/// A box with one text, for a start that ends without a window.
+pub fn say(text: &str) {
+    if let Err(e) = gtk::init() {
+        eprintln!("{}: {text} ({e})", crate::branding::APP_NAME);
+        return;
+    }
+    let dialog = gtk::MessageDialog::new(
+        None::<&gtk::Window>,
+        gtk::DialogFlags::empty(),
+        gtk::MessageType::Info,
+        gtk::ButtonsType::Ok,
+        text,
+    );
+    dialog.set_title(crate::branding::APP_NAME);
+    dialog.run();
+}
+
 /// Open the system save dialog parented to `window`.
 pub fn pick_save_file(window: &Window, default_dir: Option<&Path>, suggested_name: &str) -> Option<PathBuf> {
     let parent: &gtk::Window = window.gtk_window().upcast_ref();

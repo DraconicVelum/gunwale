@@ -438,9 +438,15 @@ fn main() {
     request.activation = platform::activation_token();
     let mut instance = match launch::start(&paths.data_dir, &request) {
         Launch::First(instance) => instance,
-        Launch::HandedOver => return,
+        Launch::HandedOver(other) => {
+            if let Some(other) = other.filter(|_| std::env::args_os().len() == 1) {
+                launch::tell_of_other_copy(&other);
+            }
+            return;
+        }
         Launch::NotResponding => {
             eprintln!("{}: already running, but not responding", branding::APP_NAME);
+            platform::say(&i18n::t(&launch::language(), "launch.notAnswering"));
             std::process::exit(1);
         }
     };

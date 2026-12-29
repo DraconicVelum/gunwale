@@ -25,6 +25,8 @@ pub const QUALIFIER: &str = "dev";
 
 /// Application version, taken from `Cargo.toml`.
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The commit of this build, when it was built from the repository (`build.rs`).
+pub const BUILD: Option<&str> = option_env!("GW_BUILD");
 
 /// Whether this copy comes from the Microsoft Store, which updates and removes it (`--features store`).
 pub const FROM_STORE: bool = cfg!(feature = "store");

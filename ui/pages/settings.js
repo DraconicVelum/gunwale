@@ -3321,7 +3321,7 @@
   SECTIONS.about = function () {
     var renderLanguage = bindLanguage($("language"));
 
-    $("about-version").textContent = MB.meta.displayVersion || MB.meta.version || "";
+    $("about-version").textContent = (MB.meta.displayVersion || MB.meta.version || "") + (MB.meta.build ? " · " + MB.meta.build : "");
     $("about-version").title = MB.meta.version || "";
     $("about-repo").textContent = (MB.meta.repository || "").replace(/^https?:\/\//, "");
     $("about-repo").href = MB.meta.repository || "#";

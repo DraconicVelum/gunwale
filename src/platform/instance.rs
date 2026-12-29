@@ -17,6 +17,8 @@ mod unix {
     use std::path::{Path, PathBuf};
     use std::time::Duration;
 
+    use crate::launch::OtherProgram;
+
     const SOCKET_FILE: &str = "instance.sock";
     /// Socket paths are limited to about 100 bytes, less than a path may have.
     const MAX_SOCKET_PATH: usize = 100;
@@ -76,6 +78,53 @@ mod unix {
             self.0.read(buf)
         }
 
+        /// The program at the other end.
+        #[cfg(not(target_os = "macos"))]
+        pub fn program(&self) -> Option<OtherProgram> {
+            use std::os::fd::AsRawFd;
+            use std::os::unix::ffi::OsStrExt;
+            let mut who = libc::ucred { pid: 0, uid: 0, gid: 0 };
+            let mut size = size_of::<libc::ucred>() as libc::socklen_t;
+            // SAFETY: the socket is open, and the call writes at most `size` bytes into `who`.
+            let asked = unsafe {
+                let place = (&raw mut who).cast();
+                libc::getsockopt(self.0.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, place, &mut size)
+            };
+            if asked != 0 || who.pid <= 0 {
+                return None;
+            }
+            let process = PathBuf::from(format!("/proc/{}", who.pid));
+            let file = process.join("exe");
+            let from_image = fs::read(process.join("environ")).ok().and_then(|all| {
+                let line = all.split(|&b| b == 0).find_map(|line| line.strip_prefix(b"APPIMAGE="))?;
+                Some(PathBuf::from(std::ffi::OsStr::from_bytes(line)))
+            });
+            let shown = from_image.or_else(|| fs::read_link(&file).ok())?;
+            Some(OtherProgram { file, shown })
+        }
+
+        #[cfg(target_os = "macos")]
+        pub fn program(&self) -> Option<OtherProgram> {
+            use std::os::fd::AsRawFd;
+            use std::os::unix::ffi::OsStrExt;
+            let mut pid: libc::pid_t = 0;
+            let mut size = size_of::<libc::pid_t>() as libc::socklen_t;
+            let mut path = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+            // SAFETY: the socket is open; both calls write at most as much as they are told there is room for.
+            let length = unsafe {
+                let place = (&raw mut pid).cast();
+                if libc::getsockopt(self.0.as_raw_fd(), libc::SOL_LOCAL, libc::LOCAL_PEERPID, place, &mut size) != 0 {
+                    return None;
+                }
+                libc::proc_pidpath(pid, path.as_mut_ptr().cast(), path.len() as u32)
+            };
+            let file = PathBuf::from(std::ffi::OsStr::from_bytes(path.get(..usize::try_from(length).ok()?)?));
+            // What the person sees is the `.app`.
+            let bundle = file.ancestors().find(|dir| dir.extension().is_some_and(|ending| ending == "app"));
+            let shown = bundle.unwrap_or(&file).to_path_buf();
+            (length > 0).then_some(OtherProgram { file, shown })
+        }
+
         /// What was written stays there for the other side, also once this one is closed.
         pub fn until_read(&mut self, _limit: Duration) {}
     }
@@ -133,7 +182,7 @@ mod windows_pipe {
     use std::io::{self, Read, Write};
     use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::time::{Duration, Instant};
 
     use aes_gcm::aead::Generate;
@@ -152,11 +201,16 @@ mod windows_pipe {
         FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX, SECURITY_IDENTIFICATION,
     };
     use windows::Win32::System::Pipes::{
-        ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE,
+        ConnectNamedPipe, CreateNamedPipeW, GetNamedPipeServerProcessId, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE,
         PIPE_UNLIMITED_INSTANCES, PIPE_WAIT, PeekNamedPipe,
     };
-    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    use windows::Win32::System::Threading::{
+        GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
+    };
     use windows::core::{HSTRING, PWSTR};
+
+    use crate::launch::OtherProgram;
 
     /// The name of the pipe, in the folder of the profile. Pipes have one list for the whole computer:
     /// another person could take a name that they can guess, and get the addresses that are opened.
@@ -191,6 +245,22 @@ mod windows_pipe {
                 }
                 std::thread::sleep(Duration::from_millis(5));
             }
+        }
+
+        /// The program at the other end.
+        pub fn program(&self) -> Option<OtherProgram> {
+            let mut id = 0;
+            let mut path = [0u16; 1024];
+            let mut length = path.len() as u32;
+            // SAFETY: the pipe is open, the handle of the process gets one owner, and `path` is as long as it says.
+            unsafe {
+                GetNamedPipeServerProcessId(HANDLE(self.0.as_raw_handle()), &mut id).ok()?;
+                let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, id).ok()?;
+                let _process = OwnedHandle::from_raw_handle(process.0);
+                QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(path.as_mut_ptr()), &mut length).ok()?;
+            }
+            let file = PathBuf::from(String::from_utf16_lossy(path.get(..length as usize)?));
+            Some(OtherProgram { shown: file.clone(), file })
         }
 
         /// Waits until the other side has gone, which it does once it has the answer, or for `limit`.

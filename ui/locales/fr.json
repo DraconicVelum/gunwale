@@ -2111,5 +2111,9 @@
       "newTab": "Sa propre page Nouvel onglet",
       "keys": "Ses raccourcis clavier"
     }
+  },
+  "launch": {
+    "otherCopy": "Une autre copie de {app} est déjà ouverte.\n\nSa fenêtre est passée au premier plan :\n{other}\n\nPour utiliser la copie que vous venez d’ouvrir, fermez d’abord l’autre, puis rouvrez celle-ci :\n{own}",
+    "notAnswering": "{app} est déjà ouvert, mais ne répond pas.\n\nPatientez un instant et rouvrez-le. Si cela ne suffit pas, arrêtez {app} dans la liste des programmes en cours du système."
   }
 }
