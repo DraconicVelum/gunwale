@@ -324,6 +324,13 @@ fn main() {
         }
         match event {
             Event::UserEvent(answer) => {
+                #[cfg(windows)]
+                if let Ok(size) = std::env::var("MB_WINDOWS_HAS_TEXT_SIZE") {
+                    text_size(&window, &view, size.parse().ok(), &mut check);
+                    over = true;
+                    *flow = ControlFlow::ExitWithCode(check("every step ran", "", "").min(1));
+                    return;
+                }
                 if let Some((_, page)) = &app {
                     if answer.is_none() {
                         page.evaluate_script("history.pushState(null, '', '/two')").expect("the page runs scripts");
@@ -361,6 +368,8 @@ fn main() {
                     drop(page);
                     ads(|hooks| page_of_a_tab(&engine, &host, &window, &mut context, options, hooks), &mut check);
                     questions(|hooks| page_of_a_tab(&engine, &host, &window, &mut context, options, hooks), &mut check);
+                    #[cfg(not(target_os = "macos"))]
+                    text_size(&window, &view, None, &mut check);
                     #[cfg(windows)]
                     programs(|hooks| page_of_a_tab(&engine, &host, &window, &mut context, options, hooks), &mut check);
                     if std::env::var_os("MB_KEEP_CLIPBOARD").is_none() {
@@ -613,6 +622,47 @@ fn pasted_picture(page: &WebView, check: &mut dyn FnMut(&str, &str, &str) -> i32
     check("a page that pretends a paste gets no picture", &paste("", pretend), "- field from us:nothing");
     clipboard.set_text("text");
     check("text is pasted as before", &paste("", ""), "- field:text");
+}
+
+/// The page is drawn as large as the browser believes: the place of everything of ours comes from that.
+/// `size`: the text size (percent) that the system has now, else the test changes it.
+#[cfg(not(target_os = "macos"))]
+fn text_size(window: &Window, view: &WebView, size: Option<u32>, check: &mut dyn FnMut(&str, &str, &str) -> i32) {
+    let monitor = window.scale_factor();
+    let ratio = || ask(view, "devicePixelRatio").parse::<f64>().unwrap_or_default();
+    let mut compare = |name: &str, percent: u32| {
+        let want = monitor * f64::from(percent) / 100.0;
+        wait_for(Duration::from_secs(3), || (ratio() - want).abs() < 0.01);
+        platform::read_scale(window, view);
+        let (page, ours) = (ratio(), platform::scale_of(window));
+        check(name, &format!("page {page:.2}, ours {ours:.2}"), &format!("page {want:.2}, ours {want:.2}"));
+    };
+    if let Some(size) = size {
+        return compare(&format!("with the text size of the system at {size} %"), size);
+    }
+    compare("the usual text size", 100);
+    set_text_size(view, monitor, 1.5);
+    compare("larger text", 150);
+    set_text_size(view, monitor, 1.0);
+    compare("and back", 100);
+}
+
+/// Windows has no way to change it for one program: the view gets the scale that it leads to.
+#[cfg(windows)]
+fn set_text_size(view: &WebView, monitor: f64, size: f64) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller3;
+    use windows::core::Interface;
+    use wry::WebViewExtWindows;
+    let controller: ICoreWebView2Controller3 = view.controller().cast().expect("a controller");
+    // SAFETY: live COM controller on the UI thread.
+    unsafe { controller.SetRasterizationScale(monitor * size) }.expect("another scale");
+}
+
+#[cfg(target_os = "linux")]
+fn set_text_size(_: &WebView, _: f64, size: f64) {
+    use gtk::prelude::ObjectExt;
+    let settings = gtk::Settings::default().expect("the settings of GTK");
+    settings.set_property("gtk-xft-dpi", (96.0 * 1024.0 * size) as i32);
 }
 
 /// Let the engine work until `done`.

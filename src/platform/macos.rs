@@ -782,6 +782,13 @@ pub fn raise(_view: &WebView) {}
 
 pub fn place_under(_view: &WebView, _above: &WebView) {}
 
+/// How many pixels of the screen a pixel of our pages takes in `window`.
+pub fn scale_of(window: &Window) -> f64 {
+    window.scale_factor()
+}
+
+pub fn read_scale(_window: &Window, _chrome: &WebView) {}
+
 pub fn open_path(path: &Path) -> bool {
     std::process::Command::new("/usr/bin/open").arg(path).spawn().is_ok()
 }

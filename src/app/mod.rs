@@ -1525,7 +1525,7 @@ impl Browser {
 
     /// How much the narrow sidebar is open now, in physical pixels.
     fn drawer_px(&self, now: Instant) -> u32 {
-        let whole = f64::from(self.look().sidebar_peek_px()) * self.views.window.scale_factor();
+        let whole = f64::from(self.look().sidebar_peek_px()) * platform::scale_of(&self.views.window);
         (whole * self.drawer.at(now)).round() as u32
     }
 
@@ -1607,6 +1607,12 @@ impl Browser {
         self.views.relayout(layout, &self.leaving.tabs);
         self.sync_titlebar_metrics();
         self.reposition_overlay();
+    }
+
+    /// The monitor's scale and the engine's change one after the other, in no fixed order.
+    pub fn scale_changed(&mut self) {
+        self.views.read_scale();
+        self.relayout();
     }
 
     fn query(&mut self, target: QueryTarget, query: Query) {
@@ -3058,6 +3064,7 @@ impl Browser {
                 WindowEventSignal::Activated => self.on_window_focused(),
                 WindowEventSignal::PowerChanged => self.refresh_power_status(),
                 WindowEventSignal::SystemThemeChanged => self.on_system_theme(),
+                WindowEventSignal::ScaleChanged => self.scale_changed(),
             },
             UserEvent::OpenPrivateWindow { .. } | UserEvent::Open(_) | UserEvent::Launch { .. } | UserEvent::Quit => {}
         }

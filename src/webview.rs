@@ -774,9 +774,16 @@ impl Views {
             resting: Resting::No,
             placed_in: None,
         };
+        views.read_scale();
+        place(&views.chrome, &views.chrome_bounds, chrome_rect(&views.window, layout));
         // The New Tab page asks for a wallpaper.
         platform::attach_file_inputs(&views.chrome, views.text());
         Ok(views)
+    }
+
+    /// How large the engine draws our pages now ([`platform::scale_of`]).
+    pub fn read_scale(&self) {
+        platform::read_scale(&self.window, &self.chrome);
     }
 
     pub fn window_id(&self) -> WindowId {
@@ -938,7 +945,7 @@ impl Views {
         } else {
             content_rect(&self.window, layout)
         };
-        let scale = self.window.scale_factor().max(0.5);
+        let scale = platform::scale_of(&self.window).max(0.5);
         let pos = rect.position.to_logical::<f64>(scale);
         (pos.x, pos.y)
     }
@@ -1323,7 +1330,7 @@ impl Views {
             let look = drawer::EdgeLook {
                 left,
                 height: h.saturating_sub(top).max(1),
-                scale: self.window.scale_factor(),
+                scale: platform::scale_of(&self.window),
                 line: self.text_color,
             };
             *edge = platform::DrawerEdge::new(&self.window, &look);
@@ -1404,7 +1411,7 @@ impl Views {
             if sv.primary == tab { first } else { second }
         });
         let area = half.unwrap_or_else(|| content_rect(&self.window, layout));
-        let scale = self.window.scale_factor();
+        let scale = platform::scale_of(&self.window);
         let (at, size) = (area.position.to_logical::<f64>(scale), area.size.to_logical::<f64>(scale));
         LogicalRect { x: at.x, y: at.y, width: size.width, height: size.height }
     }
@@ -1507,7 +1514,7 @@ impl Views {
             return;
         }
         // Some systems count from the bottom of the window: the same place is another one then.
-        let window = (self.window.inner_size(), self.window.scale_factor());
+        let window = (self.window.inner_size(), platform::scale_of(&self.window));
         if self.placed_in != Some(window) {
             self.placed_in = Some(window);
             for last in self.tabs.values().map(|t| &t.bounds).chain([&self.chrome_bounds]) {
@@ -1756,7 +1763,7 @@ impl Views {
 
     /// Place the overlay (logical pixels) and show it above everything else.
     pub fn show_overlay(&mut self, rect: LogicalRect, focus: bool) {
-        let scale = self.window.scale_factor();
+        let scale = platform::scale_of(&self.window);
         let (w, h) = window_logical_size(&self.window);
         let Some(o) = &mut self.overlay else { return };
         let x = rect.x.clamp(0.0, (w - 1.0).max(0.0));
@@ -1942,16 +1949,18 @@ fn with_portable_downloads<'a>(
 }
 
 fn window_logical_size(window: &Window) -> (f64, f64) {
-    let size = window.inner_size().to_logical::<f64>(window.scale_factor());
+    let size = window.inner_size().to_logical::<f64>(platform::scale_of(window));
     (size.width.max(1.0), size.height.max(1.0))
 }
 
 /// Physical window size and the physical top of the content area. Working
 /// in physical pixels avoids 1px gaps from rounding at fractional scales.
 fn physical_layout(window: &Window, layout: Layout) -> (u32, u32, u32, u32) {
-    let size = window.inner_size();
+    layout_in(window.inner_size(), platform::scale_of(window), layout)
+}
+
+fn layout_in(size: PhysicalSize<u32>, scale: f64, layout: Layout) -> (u32, u32, u32, u32) {
     let (w, h) = (size.width.max(1), size.height.max(1));
-    let scale = window.scale_factor();
     let top = (f64::from(layout.content_top()) * scale).round() as u32;
     let side = (f64::from(layout.sidebar_px()) * scale).round() as u32;
     (w, h, top.min(h.saturating_sub(1)), side.min(w.saturating_sub(200)))
@@ -1974,7 +1983,7 @@ fn content_rect(window: &Window, layout: Layout) -> Rect {
 /// The bar between two split tabs, in physical pixels. It is window background, not a view, so
 /// the window itself gets the mouse there and can resize the split.
 fn split_gap(window: &Window) -> u32 {
-    (6.0 * window.scale_factor()).round().max(3.0) as u32
+    (6.0 * platform::scale_of(window)).round().max(3.0) as u32
 }
 
 /// Share of the first tab when the bar is centred on `pos`, along an axis that starts at `start`
@@ -2042,6 +2051,42 @@ mod tests {
         assert!((split_ratio_at(203.0, 200, 1000, 6)).abs() < 0.001);
         assert!((split_ratio_at(1197.0, 200, 1000, 6) - 1.0).abs() < 0.001);
         assert!(split_ratio_at(0.0, 0, 0, 6).is_finite());
+    }
+
+    /// #68, #17 and #56: the page began where our bar still was, and left a gap beside the sidebar.
+    #[test]
+    fn the_page_touches_the_bar_and_the_sidebar_and_never_covers_them() {
+        // Maximized on a full HD monitor, on the one of #68, restored, and each step of a drag.
+        let mut sizes = vec![(1920, 1032), (1536, 976), (1280, 820)];
+        sizes.extend((0..200).map(|step| (560 + step * 7, 360 + step * 3)));
+        for (bar, sidebar_side, sidebar) in [(82, SidebarSide::None, 0), (72, SidebarSide::None, 0), (44, SidebarSide::Left, 224), (44, SidebarSide::Right, 224), (44, SidebarSide::Left, 48)] {
+            let layout = Layout {
+                chrome_height: bar,
+                sidebar_side,
+                sidebar_width: sidebar,
+                drawer: 0,
+                fullscreen: false,
+                alone: false,
+                expanded: false,
+                covered: false,
+            };
+            for (monitor, text) in [(1.0, 1.0), (1.25, 1.0), (1.5, 1.0), (1.0, 1.5), (1.25, 1.25), (1.5, 2.25)] {
+                let scale = monitor * text;
+                for (width, height) in &sizes {
+                    let (w, h, top, side) = layout_in(PhysicalSize::new(*width, *height), scale, layout);
+                    let shown = format!("{width}x{height} at {scale}, bar {bar}, {sidebar_side:?}");
+                    // What the engine draws at this scale, to the nearest pixel.
+                    assert!((f64::from(top) - f64::from(bar) * scale).abs() <= 0.5, "{shown}: the page begins at {top}");
+                    let room = f64::from(sidebar) * scale;
+                    if f64::from(*width) - room >= 200.0 {
+                        assert!((f64::from(side) - room).abs() <= 0.5, "{shown}: {side} for the sidebar");
+                    }
+                    let x = layout.content_x(side) as u32;
+                    assert_eq!(x, if matches!(sidebar_side, SidebarSide::Left) { side } else { 0 }, "{shown}");
+                    assert!(side < w && top < h, "{shown}: no page left");
+                }
+            }
+        }
     }
 
     #[test]

@@ -525,11 +525,22 @@ pub fn install_window_hooks(window: &Window, proxy_cb: Rc<dyn Fn(WindowEventSign
         glib::Propagation::Proceed
     });
 
-    let cb = proxy_cb;
+    let cb = Rc::clone(&proxy_cb);
     gtk_window.connect_focus_in_event(move |_, _| {
         cb(WindowEventSignal::Activated);
         glib::Propagation::Proceed
     });
+
+    // The settings outlive the window.
+    if let Some(settings) = gtk::Settings::default() {
+        let heard = settings.connect_notify_local(Some("gtk-xft-dpi"), move |_, _| proxy_cb(WindowEventSignal::ScaleChanged));
+        let heard = Cell::new(Some(heard));
+        gtk_window.connect_destroy(move |_| {
+            if let Some(heard) = heard.take() {
+                settings.disconnect(heard);
+            }
+        });
+    }
 }
 
 /// No-op on Linux (titlebar drag is initiated via [`start_drag_window`]).
@@ -791,6 +802,26 @@ pub fn raise(_view: &WebView) {
 
 pub fn place_under(_view: &WebView, _above: &WebView) {
     // See CAN_RAISE.
+}
+
+/// How many pixels of the screen a pixel of our pages takes in `window`.
+pub fn scale_of(window: &Window) -> f64 {
+    window.scale_factor() * text_size()
+}
+
+pub fn read_scale(_window: &Window, _chrome: &WebView) {}
+
+/// The size of the text that the person chose for the system, as WebKit reads it: since 2.46 it
+/// draws the whole page larger with it, and not only the letters.
+fn text_size() -> f64 {
+    // SAFETY: they only read numbers.
+    if unsafe { (wk::webkit_get_major_version(), wk::webkit_get_minor_version()) } < (2, 46) {
+        return 1.0;
+    }
+    let dpi = gdk::Screen::default().map_or(-1.0, |screen| screen.resolution());
+    let size = dpi / 96.0;
+    // WebKit leaves out a difference this small, and `-1` means that the system says nothing.
+    if dpi <= 0.0 || (size - 1.0).abs() <= 0.02 { 1.0 } else { size.clamp(0.25, 8.0) }
 }
 
 /// Pointer position inside the window, in physical pixels. Asked to the window and not to the

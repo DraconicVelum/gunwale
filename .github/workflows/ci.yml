@@ -98,6 +98,24 @@ jobs:
         shell: bash
         run: MB_ENGINE_TESTS=1 cargo test --test engine
 
+      # WebView2 reads it at the start. The runner has it at 100 % otherwise.
+      - name: Engine checks with larger text in Windows
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        timeout-minutes: 3
+        shell: pwsh
+        run: |
+          $key = "HKCU:\Software\Microsoft\Accessibility"
+          New-Item -Path $key -Force | Out-Null
+          Set-ItemProperty -Path $key -Name TextScaleFactor -Type DWord -Value 150
+          try {
+            $env:MB_ENGINE_TESTS = "1"
+            $env:MB_WINDOWS_HAS_TEXT_SIZE = "150"
+            cargo test --test engine
+          } finally {
+            Remove-ItemProperty -Path $key -Name TextScaleFactor
+          }
+
       - name: Engine checks on Linux (also links, addresses and the windows of sites)
         if: runner.os == 'Linux'
         continue-on-error: true

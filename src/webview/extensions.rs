@@ -95,7 +95,7 @@ impl Views {
         };
         let (size, loaded, opens, over) = (tell(&self.proxy), tell(&self.proxy), tell(&self.proxy), tell(&self.proxy));
         let owner = id.to_string();
-        let smallest = (PANEL_SIZES.0 * self.window.scale_factor()).round() as u32;
+        let smallest = (PANEL_SIZES.0 * platform::scale_of(&self.window)).round() as u32;
         let bounds = Rect { position: PhysicalPosition::new(0, 0).into(), size: PhysicalSize::new(smallest, smallest).into() };
         let context = Rc::clone(&self.context);
         let mut context = context.borrow_mut();
@@ -143,7 +143,7 @@ impl Views {
 
     /// Put the panel where it belongs, over everything else. It gets the keyboard the first time.
     pub fn place_panel(&mut self, rect: LogicalRect) {
-        let scale = self.window.scale_factor();
+        let scale = platform::scale_of(&self.window);
         let Some(panel) = self.panel.as_mut().filter(|panel| panel.closed.is_none()) else { return };
         place(&panel.view, &panel.bounds, physical(rect, scale));
         if !std::mem::replace(&mut panel.shown, true) {

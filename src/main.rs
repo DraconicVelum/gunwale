@@ -453,9 +453,14 @@ fn main() {
                         b.on_window_focused();
                     }
                 }
-                WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                WindowEvent::Resized(_) => {
                     if let Some(b) = windows.get_mut(&window_id) {
                         b.relayout();
+                    }
+                }
+                WindowEvent::ScaleFactorChanged { .. } => {
+                    if let Some(b) = windows.get_mut(&window_id) {
+                        b.scale_changed();
                     }
                 }
                 WindowEvent::CursorMoved { .. } => {

@@ -715,6 +715,8 @@ pub enum WindowEventSignal {
     PowerChanged,
     /// The system went from light to dark, or back.
     SystemThemeChanged,
+    /// The engine draws the pages in another size now ([`scale_of`]).
+    ScaleChanged,
 }
 
 /// Draggable titlebar geometry in logical pixels, used by native frameless

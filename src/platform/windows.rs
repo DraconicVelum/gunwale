@@ -33,7 +33,7 @@ use webview2_com::{
     DownloadStartingEventHandler, ExecuteScriptCompletedHandler, FocusChangedEventHandler, GetCookiesCompletedHandler,
     GetNonDefaultPermissionSettingsCompletedHandler, GetProcessExtendedInfosCompletedHandler, HistoryChangedEventHandler,
     IsDocumentPlayingAudioChangedEventHandler, NavigationCompletedEventHandler, NavigationStartingEventHandler,
-    NewWindowRequestedEventHandler,
+    NewWindowRequestedEventHandler, RasterizationScaleChangedEventHandler,
     SetPermissionStateCompletedHandler, SourceChangedEventHandler,
     TrySuspendCompletedHandler,
     WebResourceRequestedEventHandler, WebResourceResponseReceivedEventHandler, WindowCloseRequestedEventHandler,
@@ -428,6 +428,8 @@ struct WindowHookState {
     on_signal: Option<WindowSignalCb>,
     metrics: TitlebarMetrics,
     last_maximized: bool,
+    /// See [`read_scale`]. None: the engine hasn't said.
+    text_size: Option<f64>,
 }
 
 thread_local! {
@@ -562,6 +564,40 @@ fn dpi_for(hwnd: HWND) -> u32 {
     // SAFETY: valid live HWND.
     let dpi = unsafe { GetDpiForWindow(hwnd) };
     if dpi == 0 { 96 } else { dpi }
+}
+
+/// How many pixels of the screen a pixel of our pages takes in `window`.
+pub fn scale_of(window: &Window) -> f64 {
+    scale_at(HWND(window.hwnd() as _))
+}
+
+/// The same for a window of ours or a view in it.
+fn scale_at(hwnd: HWND) -> f64 {
+    // SAFETY: live HWND.
+    let root = unsafe { GetAncestor(hwnd, GA_ROOT) }.0 as isize;
+    let text_size = WINDOW_STATES.with_borrow(|all| all.get(&root).and_then(|s| s.text_size));
+    f64::from(dpi_for(hwnd)) / 96.0 * text_size.unwrap_or(1.0)
+}
+
+/// Windows has a size for text (Settings > Accessibility) besides the scale of each monitor. WebView2
+/// makes everything in a page larger with it, and no message to the window says so: with the monitor's
+/// scale alone the top bar was drawn larger than its place, and the page lay over the address bar.
+pub fn read_scale(window: &Window, chrome: &WebView) {
+    let Ok(controller) = chrome.controller().cast::<ICoreWebView2Controller3>() else { return };
+    let mut drawn = 0.0;
+    // SAFETY: live COM controller on the UI thread.
+    if unsafe { controller.RasterizationScale(&mut drawn) }.is_err() {
+        return;
+    }
+    let of_monitor = window.scale_factor();
+    let text_size = (drawn / of_monitor).clamp(0.25, 8.0);
+    WINDOW_STATES.with_borrow_mut(|all| {
+        let state = all.entry(window.hwnd()).or_default();
+        if state.text_size.unwrap_or(1.0) != text_size {
+            tracing::info!("the engine draws at {drawn}, the monitor has {of_monitor}");
+        }
+        state.text_size = Some(text_size);
+    });
 }
 
 /// The key with this code, on the keyboard in use.
@@ -708,7 +744,7 @@ unsafe extern "system" fn frameless_wndproc(hwnd: HWND, msg: u32, wparam: WPARAM
             if !ok {
                 return LRESULT(HTCLIENT as isize);
             }
-            let scale = f64::from(dpi_for(hwnd)) / 96.0;
+            let scale = scale_at(hwnd);
             if !zoomed {
                 let border = (6.0 * scale).round().max(6.0) as i32;
                 let on_left = pt.x >= 0 && pt.x < border;
@@ -1265,7 +1301,7 @@ pub fn attach_page_menu(view: &WebView, signal: Rc<dyn Fn(TabSignal)>) {
                 close_page_menu();
                 let mut loc = POINT::default();
                 let _ = args.Location(&mut loc);
-                let scale = (f64::from(dpi_for(view_hwnd)) / 96.0).max(0.5);
+                let scale = scale_at(view_hwnd).max(0.5);
                 let x = f64::from(loc.x) / scale;
                 let y = f64::from(loc.y) / scale;
 
@@ -2202,10 +2238,27 @@ pub fn link_click_now() -> Option<LinkClick> {
 impl Engine {
     pub fn new(chrome: &WebView, _paths: &Paths, downloads: DownloadHooks, _rules: NativeFilterFn) -> Self {
         track_focus(chrome);
-        Self {
-            window_signal: Rc::default(),
-            downloads,
+        let window_signal: Rc<RefCell<Option<WindowSignalCb>>> = Rc::default();
+        if let Ok(controller) = chrome.controller().cast::<ICoreWebView2Controller3>() {
+            let (tell, mut token) = (Rc::clone(&window_signal), 0);
+            // SAFETY: live COM controller on the UI thread.
+            let watched = unsafe {
+                controller.add_RasterizationScaleChanged(
+                    &RasterizationScaleChangedEventHandler::create(Box::new(move |_, _| {
+                        let tell = tell.borrow().clone();
+                        if let Some(tell) = tell {
+                            tell(WindowEventSignal::ScaleChanged);
+                        }
+                        Ok(())
+                    })),
+                    &mut token,
+                )
+            };
+            if let Err(e) = watched {
+                tracing::warn!("could not follow the size of the pages: {e}");
+            }
         }
+        Self { window_signal, downloads }
     }
 
     /// Who answers the keys of the views that [`watch_keys`](Self::watch_keys) knows.
@@ -2215,6 +2268,17 @@ impl Engine {
 
     /// The window doesn't get the keys that are pressed in a view.
     pub fn watch_keys(&self, view: &WebView) {
+        // To try the size of text of Windows (100 to 225) without changing it for every program.
+        #[cfg(debug_assertions)]
+        if let Some(size) = std::env::var("MB_TEXT_SIZE").ok().and_then(|size| size.parse::<f64>().ok())
+            && let Ok(controller) = view.controller().cast::<ICoreWebView2Controller3>()
+        {
+            // SAFETY: live COM controller and window on the UI thread.
+            unsafe {
+                let _ = controller.SetShouldDetectMonitorScaleChanges(false);
+                let _ = controller.SetRasterizationScale(f64::from(dpi_for(view.hwnd())) / 96.0 * size / 100.0);
+            }
+        }
         if let Err(e) = install_accelerator_hook(&view.controller(), Rc::clone(&self.window_signal)) {
             tracing::warn!("could not watch the keys of a view: {e}");
         }
