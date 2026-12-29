@@ -1446,6 +1446,8 @@
   var againTimer = 0;
   els.tabs.addEventListener("mousedown", function (e) {
     cancelTabHover(true);
+    // In a list that scrolls, Chromium begins to scroll with the pointer here and never sends the click.
+    if (e.button === 1) e.preventDefault();
     clearTimeout(againTimer);
     if (e.button !== 0 || e.target.closest(".tab-close") || e.target.closest(".tab-audio") || e.target.closest(".tab-group-chip")) return;
     var id = tabIdFrom(e.target);

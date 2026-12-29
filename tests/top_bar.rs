@@ -1106,3 +1106,24 @@ fn a_folder_of_the_bookmarks_page_shows_what_is_in_the_folders_inside_it() {
         ("scenario", scenario),
     ]);
 }
+
+/// #59: Chromium scrolls with the pointer from this press on when the list is long, and then no click comes.
+#[test]
+fn the_middle_button_closes_a_tab_and_never_scrolls_the_list() {
+    run(r#"
+        ["standard", "sidebarLeft"].forEach(function (layout) {
+            show(1, "https://a.example/", {
+                appearance: { layout: layout },
+                tabs: [{ id: 1, url: "https://a.example/", title: "A" }, { id: 2, url: "https://b.example/", title: "B" }],
+            });
+            var tabs = document.getElementById("tabs"), tab = new Element("div");
+            tab.dataset.id = "2";
+            tab.closest = function (q) { return q === ".tab" ? tab : null; };
+            var held = [0, 1].map(function (button) { return fire(tabs, "mousedown", { target: tab, button: button }).prevented; });
+            same(held, [false, true], layout);
+            sent.length = 0;
+            fire(tabs, "auxclick", { target: tab, button: 1 });
+            same(messages("closeTab").map(function (m) { return m.id; }), [2], layout);
+        });
+    "#);
+}
