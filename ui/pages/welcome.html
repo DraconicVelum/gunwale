@@ -130,13 +130,12 @@
       </section>
 
       <!-- Step 4: Import from another browser -->
-      <section class="welcome-body" id="w-step-4" hidden>
+      <section class="welcome-body waits" id="w-step-4" hidden>
         <header class="welcome-header">
           <h2 id="w-import-label" data-i18n="welcome.stepImport"></h2>
           <p data-i18n="welcome.stepImportHint"></p>
         </header>
         <div class="browser-cards" id="w-browser-cards" role="radiogroup" aria-labelledby="w-import-label" hidden></div>
-        <p class="welcome-hint" id="w-browsers-hint" role="status" hidden></p>
         <dl class="facts" id="w-preview-grid" hidden>
           <div><dt data-i18n="settings.migration.importBookmarks"></dt><dd id="w-count-bookmarks"></dd></div>
           <div><dt data-i18n="welcome.folders"></dt><dd id="w-count-folders"></dd></div>
@@ -144,7 +143,8 @@
           <div><dt data-i18n="settings.migration.importTabs"></dt><dd id="w-count-tabs"></dd></div>
         </dl>
         <div class="welcome-group" id="w-import-progress" hidden>
-          <span id="w-import-progress-label"></span>
+        <p class="welcome-hint one-line" id="w-browsers-hint" role="status"></p>
+          <span id="w-import-progress-label" data-i18n="settings.migration.importing"></span>
           <div class="progress"><span id="w-import-progress-bar"></span></div>
         </div>
         <p class="welcome-status" id="w-import-status" role="status" hidden></p>

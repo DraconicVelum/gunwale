@@ -8,6 +8,7 @@
 
   var stats = null;
   var update = { stage: "idle" }; // the last "updateStatus" from Rust
+  var updateWait = MB.steady();
 
   var saver = $("stat-saver-toggle");
   var updateBtn = $("about-check-updates");
@@ -63,8 +64,10 @@
     if (msg.type === "locale" && msg.strings) {
       MB.setLocale(msg.strings, msg.meta || {});
     } else if (msg.type === "updateStatus") {
-      update = msg;
-      renderUpdate();
+      updateWait[msg.stage === "checking" ? "wait" : "done"](function () {
+        update = msg;
+        renderUpdate();
+      }, 0);
     } else if (msg.type === "state") {
       MB.applyAppearance(msg.appearance);
       if (msg.update) {

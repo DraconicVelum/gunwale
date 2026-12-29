@@ -85,6 +85,57 @@ fn going_on_without_the_import_is_said() {
     "#);
 }
 
+/// Texts of a wait stood there for 18 to 48 ms, and the buttons under them jumped twice (recorded in
+/// WebView2 with a profile of Opera). Every state of the texts is looked at here, one ms after the other.
+#[test]
+fn no_text_is_gone_before_it_can_be_read() {
+    run(r#"
+        var BROWSERS = [{ id: "a", name: "Opera" }, { id: "b", name: "Opera GX" }];
+        var hint = function () { return el("w-browsers-hint").textContent; };
+        // The texts of `read`, with how long each one was there.
+        function record(read, steps) {
+          var seen = [], from = now;
+          var look = function () { var t = read(); if (!seen.length || seen[seen.length - 1][0] !== t) seen.push([t, now]); };
+          look();
+          steps.forEach(function (step) { if (typeof step === "number") for (var i = 0; i < step; i++) { wait(1); look(); } else { step(); look(); } });
+          return seen.map(function (s, i) { return [s[0], (i + 1 < seen.length ? seen[i + 1][1] : now) - s[1]]; });
+        }
+        var scanned = function () { mbReceive({ type: "browsers", browsers: BROWSERS }); };
+        var counted = function (id, n) { return function () { mbReceive({ type: "browserPreview", preview: { browserId: id, bookmarksCount: n } }); }; };
+        var texts = function (seen) { return seen.map(function (s) { return s[0]; }); };
+
+        same(el("w-step-4").classList.contains("waits"), true, "nothing shows before the first answer");
+        same(texts(record(hint, [function () { step(4); }, 18, scanned, 48, counted("a", 2), 3000])), [""], "a quick answer brings no text");
+        same([el("w-step-4").classList.contains("waits"), el("w-count-bookmarks").textContent], [false, "2"], "all of it is there");
+
+        // Clicked again and again: one question, and the browsers stay where they are.
+        var before = messages("detectBrowsers").length;
+        var again = function () { el("w-scan-browsers").click(); };
+        same(texts(record(hint, [again, again, 5, again, 20, scanned, 2000])), [""], "nor does looking again");
+        same([messages("detectBrowsers").length - before, el("w-browser-cards").hidden], [1, false], "asked once");
+
+        // Another browser: its rows stay, only the numbers change.
+        el("w-browser-cards").children[1].click();
+        same([el("w-preview-grid").hidden, el("w-count-bookmarks").textContent], [false, "2"], "the rows don't go away");
+        counted("b", 7)();
+        same(el("w-count-bookmarks").textContent, "7", "the new number");
+
+        // A slow computer: one text, and long enough.
+        var slow = record(hint, [again, 700, scanned, 3000]);
+        same(texts(slow), ["", text("settings.migration.detecting"), ""], "one text of the wait");
+        same(slow[1][1] >= 1000, true, "it can be read: " + slow[1][1]);
+
+        // The import says one thing, whatever it is at.
+        el("w-import-progress").hidden = true; // as in the page
+        var bar = function () { return el("w-import-progress").hidden; };
+        var stages = ["reading", "history", "search", "saving"].map(function (stage) { return function () { mbReceive({ type: "importProgress", stage: stage, percent: 50 }); }; });
+        var done = function () { mbReceive({ type: "importResult", ok: true }); };
+        same(texts(record(bar, [function () { el("w-import-btn").click(); }].concat(stages, [90, done, 2000]))), [true], "a quick one shows no bar");
+        var long = record(bar, [function () { el("w-import-btn").click(); }, 500].concat(stages, [done, 2000]));
+        same([texts(long), long[1][1] >= 1000], [[true, false, true], true], "a long one does, and doesn't blink");
+    "#);
+}
+
 /// Every change of the setup saves all settings: with the older ones it took back the links and the
 /// search engines that the import had brought.
 #[test]

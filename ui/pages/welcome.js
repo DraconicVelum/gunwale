@@ -19,12 +19,16 @@
   };
 
   var browsersScanned = false;
-  var scanningBrowsers = false;
+  var scanningBrowsers = false; // the question is on its way
+  var saysScanning = false; // and it takes so long that the page says so
+  var scanWait = MB.steady();
   var detectedBrowsers = [];
   var selectedBrowserId = "";
   var currentPreview = null;
   var previewWarning = "";
-  var loadingPreview = false;
+  var saysLoading = false;
+  var previewWait = MB.steady();
+  var importWait = MB.steady();
   var importing = false;
   var imported = false;
   var systemDark = true;
@@ -119,7 +123,7 @@
     next.textContent = MB.t(next.dataset.i18n);
     next.classList.toggle("primary", !waits);
     $("w-import-btn").classList.toggle("primary", waits);
-    $("w-import-btn").disabled = importing || scanningBrowsers || !selectedBrowser();
+    $("w-import-btn").disabled = importing || saysScanning || !selectedBrowser();
     $("welcome-skip").hidden = step === TOTAL_STEPS;
     $("w-back").hidden = step === 1;
     next.hidden = step === TOTAL_STEPS;
@@ -494,25 +498,28 @@
   }
 
   function scanBrowsers() {
-    browsersScanned = true;
+    if (scanningBrowsers) return;
     scanningBrowsers = true;
-    renderBrowsers();
+    scanWait.wait(function () {
+      saysScanning = true;
+      renderBrowsers();
+    });
     MB.send({ cmd: "detectBrowsers" });
   }
 
   function requestPreview() {
     var b = selectedBrowser();
     if (!b) return;
-    loadingPreview = true;
-    currentPreview = null;
-    renderPreview();
+    previewWait.wait(function () {
+      saysLoading = true;
+      currentPreview = null;
+      renderPreview();
+    });
     MB.send({ cmd: "previewBrowser", browserId: b.id, historyRange: "days90" });
   }
 
   function setHint(text) {
-    var hint = $("w-browsers-hint");
-    hint.hidden = !text;
-    hint.textContent = text || "";
+    $("w-browsers-hint").textContent = text || "";
   }
 
   function number(n) {
@@ -520,28 +527,27 @@
   }
 
   function renderPreview() {
-    var p = loadingPreview ? null : currentPreview;
-    $("w-preview-grid").hidden = !p;
-    if (scanningBrowsers || !selectedBrowser()) return;
-    setHint(loadingPreview ? MB.t("settings.migration.previewLoading") : p && previewWarning);
-    if (!p) return;
-    $("w-count-bookmarks").textContent = number(p.bookmarksCount);
-    $("w-count-folders").textContent = number(p.foldersCount);
-    $("w-count-history").textContent = number(p.historyCount);
-    $("w-count-tabs").textContent = number(p.tabsCount);
+    var p = currentPreview;
+    // The rows are there before their numbers, which then move nothing.
+    $("w-preview-grid").hidden = !selectedBrowser();
+    if (saysScanning || !selectedBrowser()) return;
+    setHint(saysLoading ? MB.t("settings.migration.previewLoading") : p && previewWarning);
+    $("w-count-bookmarks").textContent = p ? number(p.bookmarksCount) : "";
+    $("w-count-folders").textContent = p ? number(p.foldersCount) : "";
+    $("w-count-history").textContent = p ? number(p.historyCount) : "";
+    $("w-count-tabs").textContent = p ? number(p.tabsCount) : "";
   }
 
   function renderBrowsers() {
     var cards = $("w-browser-cards");
     cards.textContent = "";
-    if (!scanningBrowsers && detectedBrowsers.length && !selectedBrowser()) selectedBrowserId = detectedBrowsers[0].id;
+    if (detectedBrowsers.length && !selectedBrowser()) selectedBrowserId = detectedBrowsers[0].id;
     renderNavigation();
-    cards.hidden = scanningBrowsers || !detectedBrowsers.length;
-    if (cards.hidden) {
-      setHint(scanningBrowsers ? MB.t("settings.migration.detecting") : browsersScanned ? MB.t("settings.migration.noBrowsers") : "");
-      return;
-    }
+    $("w-step-4").classList.toggle("waits", !browsersScanned);
+    cards.hidden = !detectedBrowsers.length;
     renderPreview();
+    if (saysScanning) setHint(MB.t("settings.migration.detecting"));
+    else if (cards.hidden) setHint(browsersScanned ? MB.t("settings.migration.noBrowsers") : "");
 
     detectedBrowsers.forEach(function (b) {
       var card = document.createElement("button");
@@ -588,10 +594,11 @@
     if (!b || importing) return;
     importing = true;
     renderNavigation();
-    $("w-import-status").hidden = true;
-    $("w-import-progress").hidden = false;
-    $("w-import-progress-label").textContent = MB.t("settings.migration.progressReading");
     $("w-import-progress-bar").style.transform = "scaleX(0.05)";
+    importWait.wait(function () {
+      $("w-import-status").hidden = true;
+      $("w-import-progress").hidden = false;
+    });
     MB.send({
       cmd: "importFromBrowser",
       browserId: b.id,
@@ -638,6 +645,29 @@
 
   window.mbOnLocaleChange = renderAllText;
 
+  function showImported(msg) {
+    importing = false;
+    imported = msg.ok === true;
+    renderNavigation();
+    // The button that was pressed had been off meanwhile.
+    if (document.activeElement === document.body) $(imported ? "w-next" : "w-import-btn").focus();
+    $("w-import-progress").hidden = true;
+    var status = $("w-import-status");
+    status.hidden = false;
+    if (msg.ok !== true) {
+      status.textContent = MB.t("settings.migration.importFailed", { error: msg.error || "" });
+    } else {
+      status.textContent = MB.t("settings.migration.importDone", {
+        bookmarks: number(msg.bookmarksImported != null ? msg.bookmarksImported : msg.bookmarksAdded),
+        history: number(msg.historyImported != null ? msg.historyImported : msg.historyAdded),
+        links: number(msg.quickLinksAdded),
+      });
+      if (msg.bookmarksSkipped) status.textContent += " " + MB.t("settings.migration.duplicatesSkipped") + ": " + number(msg.bookmarksSkipped) + ".";
+      if (msg.workspace) status.textContent += " " + MB.t("settings.migration.tabsIn", { name: msg.workspace });
+      if (msg.warning) status.textContent += " " + msg.warning;
+    }
+  }
+
   window.mbReceive = function (msg) {
     if (!msg) return;
 
@@ -647,58 +677,38 @@
     }
 
     if (msg.type === "browsers") {
-      scanningBrowsers = false;
-      detectedBrowsers = Array.isArray(msg.browsers) ? msg.browsers : [];
-      renderBrowsers();
-      if (detectedBrowsers.length && (!currentPreview || currentPreview.browserId !== selectedBrowserId)) {
-        requestPreview();
-      }
+      scanWait.done(function () {
+        scanningBrowsers = saysScanning = false;
+        browsersScanned = true;
+        detectedBrowsers = Array.isArray(msg.browsers) ? msg.browsers : [];
+        renderBrowsers();
+        if (detectedBrowsers.length && (!currentPreview || currentPreview.browserId !== selectedBrowserId)) {
+          requestPreview();
+        }
+      });
       return;
     }
 
     if (msg.type === "browserPreview") {
       // The answer about the browser chosen before can come last.
       if (msg.preview.browserId !== selectedBrowserId) return;
-      loadingPreview = false;
-      currentPreview = msg.preview;
-      previewWarning = msg.warning || "";
-      renderPreview();
+      previewWait.done(function () {
+        saysLoading = false;
+        currentPreview = msg.preview;
+        previewWarning = msg.warning || "";
+        renderPreview();
+      });
       return;
     }
 
     if (msg.type === "importProgress") {
-      $("w-import-progress").hidden = false;
       var pct = Math.max(0, Math.min(100, Number(msg.percent) || 0));
-      var key = "settings.migration.progressReading";
-      if (msg.stage === "history") key = "settings.migration.progressHistory";
-      else if (msg.stage === "search") key = "settings.migration.progressSearch";
-      else if (msg.stage === "saving") key = "settings.migration.progressSaving";
-      $("w-import-progress-label").textContent = MB.t(key);
       $("w-import-progress-bar").style.transform = "scaleX(" + (pct / 100) + ")";
       return;
     }
 
     if (msg.type === "importResult" || msg.type === "importFailed") {
-      importing = false;
-      imported = msg.ok === true;
-      renderNavigation();
-      // The button that was pressed had been off meanwhile.
-      if (document.activeElement === document.body) $(imported ? "w-next" : "w-import-btn").focus();
-      $("w-import-progress").hidden = true;
-      var status = $("w-import-status");
-      status.hidden = false;
-      if (msg.ok !== true) {
-        status.textContent = MB.t("settings.migration.importFailed", { error: msg.error || "" });
-      } else {
-        status.textContent = MB.t("settings.migration.importDone", {
-          bookmarks: number(msg.bookmarksImported != null ? msg.bookmarksImported : msg.bookmarksAdded),
-          history: number(msg.historyImported != null ? msg.historyImported : msg.historyAdded),
-          links: number(msg.quickLinksAdded),
-        });
-        if (msg.bookmarksSkipped) status.textContent += " " + MB.t("settings.migration.duplicatesSkipped") + ": " + number(msg.bookmarksSkipped) + ".";
-        if (msg.workspace) status.textContent += " " + MB.t("settings.migration.tabsIn", { name: msg.workspace });
-        if (msg.warning) status.textContent += " " + msg.warning;
-      }
+      importWait.done(function () { showImported(msg); });
       return;
     }
 

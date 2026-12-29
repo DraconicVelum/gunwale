@@ -589,7 +589,39 @@
     reader.readAsText(file);
   }
 
+  // The text of a wait, for a question that is mostly answered at once: only a wait that is felt
+  // (`after`, in milliseconds) shows it, and then for long enough to be read. What stood there stays
+  // until one of the two is called, so nothing blinks. No timer is left when the answer is there.
+  function steady() {
+    var READ = 1000;
+    var timer = 0, shown = false, since = 0;
+    return {
+      wait: function (show, after) {
+        clearTimeout(timer);
+        if (shown) return show();
+        var begin = function () {
+          shown = true;
+          since = Date.now();
+          show();
+        };
+        if (after === 0) begin();
+        else timer = setTimeout(begin, after || 400);
+      },
+      done: function (show) {
+        clearTimeout(timer);
+        var left = shown ? since + READ - Date.now() : 0;
+        var end = function () {
+          shown = false;
+          show();
+        };
+        if (left > 0) timer = setTimeout(end, left);
+        else end();
+      },
+    };
+  }
+
   window.MB = {
+    steady: steady,
     readFile: readFile,
     dragRows: dragRows,
     t: t,

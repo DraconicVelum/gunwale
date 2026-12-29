@@ -30,6 +30,7 @@
     shortcuts: {},
   };
   var update = { stage: "idle" }; // the last "updateStatus" from Rust
+  var updateWait = MB.steady();
 
   var SECTIONS = {};
   var mounted = {};
@@ -108,6 +109,12 @@
     setText(node, text || "");
     node.classList.toggle("error", tone === "error");
     node.classList.toggle("ok", tone === "ok");
+  }
+
+  // A check that the person asked for: it says at once that it runs, and long enough to be read.
+  function settle(wait, checking, show) {
+    if (checking) wait.wait(show, 0);
+    else wait.done(show);
   }
 
   function getPath(obj, path) {
@@ -1773,6 +1780,7 @@
   };
 
   SECTIONS.privacy = function () {
+    var listWait = MB.steady();
     var rules = $("adblock-custom-rules");
     var clearError = false;
     var listResult = ""; // of the last check: "" | updated | upToDate | updatedPartly | updateError
@@ -1787,9 +1795,11 @@
     });
     onClick("update-adblock-lists", function () { MB.send({ cmd: "updateAdblockLists" }); });
     handlers.adblockLists = function (msg) {
-      state.adblockLists = msg.lists;
-      listResult = msg.lists.checking ? "" : msg.result || listResult;
-      renderLists();
+      settle(listWait, msg.lists.checking, function () {
+        state.adblockLists = msg.lists;
+        listResult = msg.lists.checking ? "" : msg.result || listResult;
+        renderLists();
+      });
     };
 
     function renderLists() {
@@ -2790,15 +2800,18 @@
     onClick("extension-file", MB.single(function () { act("getFile"); }));
     onClick("extension-folder", MB.single(function () { act("getFolder"); }));
     onClick("extension-update", MB.single(function () { act("update"); }));
+    var updateWait = MB.steady();
     onClick("extensions-restart", MB.single(function () { act("restart"); }));
 
     handlers.extensions = function (msg) {
-      known = msg.extensions;
-      var next = MB.extensionsShape(known);
-      // Only pins changed: every row stays, with the focus that it has.
-      if (shape === next) known.items.forEach(function (e) { if (pins.has(e.id)) pins.get(e.id)(e.pinned); });
-      else render();
-      shape = next;
+      settle(updateWait, msg.extensions && msg.extensions.checking, function () {
+        known = msg.extensions;
+        var next = MB.extensionsShape(known);
+        // Only pins changed: every row stays, with the focus that it has.
+        if (shape === next) known.items.forEach(function (e) { if (pins.has(e.id)) pins.get(e.id)(e.pinned); });
+        else render();
+        shape = next;
+      });
     };
 
     return { render: render, show: function () { act("measure"); } };
@@ -2929,11 +2942,13 @@
   SECTIONS.migration = function () {
     var browsers = [];
     var selectedId = "";
-    var scanning = false;
+    var scanning = false; // the question is on its way
+    var saysScanning = false; // and it takes so long that the page says so
     var scanned = false;
     var preview = null;
     var previewWarning = "";
-    var loadingPreview = false;
+    var scanWait = MB.steady(), previewWait = MB.steady(), importWait = MB.steady();
+    var saysLoading = false;
     var importing = false;
     var pendingFile = null; // "html" | "json"
     var undoArmed = null;
@@ -3004,10 +3019,14 @@
     function selected() {
       return browsers.filter(function (b) { return b.id === selectedId; })[0] || null;
     }
+      if (scanning) return;
 
     function scan() {
       scanned = scanning = true;
-      renderBrowsers();
+      scanWait.wait(function () {
+        saysScanning = true;
+        renderBrowsers();
+      });
       MB.send({ cmd: "detectBrowsers" });
     }
     onClick("scan-browsers", scan);
@@ -3027,22 +3046,24 @@
         row.firstChild.checked = b.id === selectedId;
         list.appendChild(row);
       });
-      list.hidden = scanning || !browsers.length;
-      setStatus($("browsers-hint"), scanning
+      list.hidden = !browsers.length;
+      setText($("browsers-hint"), saysScanning
         ? MB.t("settings.migration.detecting")
-        : scanned && !browsers.length ? MB.t("settings.migration.noBrowsers") : "");
-      $("scan-browsers").disabled = scanning;
-      $("wiz-next-1").disabled = scanning || !selected();
+        : scanned && !scanning && !browsers.length ? MB.t("settings.migration.noBrowsers") : "");
+      $("scan-browsers").disabled = saysScanning;
+      $("wiz-next-1").disabled = saysScanning || !selected();
     }
 
     handlers.browsers = function (msg) {
-      scanning = false;
-      browsers = Array.isArray(msg.browsers) ? msg.browsers : [];
-      if (!selected()) {
-        selectedId = browsers.length ? browsers[0].id : "";
-        preview = null;
-      }
-      renderBrowsers();
+      scanWait.done(function () {
+        scanning = saysScanning = false;
+        browsers = Array.isArray(msg.browsers) ? msg.browsers : [];
+        if (!selected()) {
+          selectedId = browsers.length ? browsers[0].id : "";
+          preview = null;
+        }
+        renderBrowsers();
+      });
     };
 
     onClick("wiz-next-1", function () {
@@ -3056,8 +3077,12 @@
 
     // Step 2: pick what to bring over
     function requestPreview() {
-      loadingPreview = true;
-      preview = null;
+      if (preview && preview.browserId !== selectedId) preview = null;
+      previewWait.wait(function () {
+        saysLoading = true;
+        preview = null;
+        renderPreview();
+      });
       renderPreview();
       MB.send({ cmd: "previewBrowser", browserId: selectedId, historyRange: historyRange.value });
     }
@@ -3066,10 +3091,12 @@
     handlers.browserPreview = function (msg) {
       // The answer about what was chosen before can come last.
       if (msg.preview.browserId !== selectedId || msg.preview.historyRange !== historyRange.value) return;
-      loadingPreview = false;
-      preview = msg.preview;
-      previewWarning = msg.warning || "";
-      renderPreview();
+      previewWait.done(function () {
+        saysLoading = false;
+        preview = msg.preview;
+        previewWarning = msg.warning || "";
+        renderPreview();
+      });
     };
 
     function renderPreview() {
@@ -3078,7 +3105,8 @@
       setText($("wiz-selected-name"), b.profileName && b.profileName !== b.name ? b.name + " (" + b.profileName + ")" : b.name);
       var engineName = preview && preview.detectedDefaultSearch && preview.detectedDefaultSearch.name;
       if (preview && previewWarning) setStatus($("wiz-preview-hint"), previewWarning, "error");
-      else setStatus($("wiz-preview-hint"), loadingPreview
+      else setStatus($("wiz-preview-hint"), saysLoading
+      $("wiz-preview-hint").hidden = false; // its place stays
         ? MB.t("settings.migration.previewLoading")
         : engineName ? MB.t("settings.migration.previewEngine", { name: engineName }) : "");
       $("import-kinds").querySelectorAll("[data-count]").forEach(function (node) {
@@ -3112,29 +3140,24 @@
     $("import-kinds").addEventListener("change", renderImportButton);
 
     // Step 3: progress, then the result
-    var PROGRESS_TEXT = {
-      history: "progressHistory",
-      search: "progressSearch",
-      saving: "progressSaving",
-    };
-
-    function showProgress(stage, percent) {
+    function showProgress(percent) {
       var pct = clamp(percent, 0, 100);
-      setStep(3);
-      $("wiz-progress-area").hidden = false;
-      $("wiz-result-area").hidden = true;
-      setText($("wiz-progress-label"), MB.t("settings.migration." + (PROGRESS_TEXT[stage] || "progressReading")));
       setText($("wiz-progress-pct"), MB.percent(pct));
       $("wiz-progress-bar").style.transform = "scaleX(" + pct / 100 + ")";
     }
-    handlers.importProgress = function (msg) { showProgress(msg.stage, msg.percent); };
+    handlers.importProgress = function (msg) { showProgress(msg.percent); };
 
     onClick("import-browser", function () {
       if (!selected() || importing) return;
       pendingFile = null;
       importing = true;
       renderImportButton();
-      showProgress("reading", 5);
+      showProgress(5);
+      importWait.wait(function () {
+        setStep(3);
+        $("wiz-progress-area").hidden = false;
+        $("wiz-result-area").hidden = true;
+      });
       MB.send({
         cmd: "importFromBrowser",
         browserId: selectedId,
@@ -3212,7 +3235,9 @@
         ["duplicatesSkipped", pick(msg.bookmarksSkipped, msg.duplicatesSkipped)],
       ]);
     }
-    handlers.importResult = handleImport;
+    handlers.importResult = function (msg) {
+      importWait.done(function () { handleImport(msg); });
+    };
     handlers.portableImported = function (msg) { handleImport(Object.assign({ kind: "json" }, msg)); };
     handlers.importUndone = function () {
       state.latestImportBatch = null;
@@ -3435,8 +3460,10 @@
   };
 
   handlers.updateStatus = function (msg) {
-    update = msg;
-    rerender("about");
+    settle(updateWait, msg.stage === "checking", function () {
+      update = msg;
+      rerender("about");
+    });
   };
 
   // ------------------------------------------------------------------

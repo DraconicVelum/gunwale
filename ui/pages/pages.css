@@ -447,6 +447,20 @@ select.field option,
   margin: 0;
 }
 
+/* The place of a text that comes later: what is under it doesn't move. */
+.one-line {
+  min-height: 1.45em;
+}
+
+.two-lines {
+  min-height: 2.9em;
+}
+
+/* Nothing is known yet: all of it appears together. */
+.waits > :not(header):not([role="status"]) {
+  visibility: hidden;
+}
+
 .facts > div {
   min-height: 36px;
   display: flex;
