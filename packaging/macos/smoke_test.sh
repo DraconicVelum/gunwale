@@ -81,14 +81,18 @@ func drag(from: CGPoint, by: CGPoint) -> CGPoint {
     guard let after = place() else { print("no window after it"); exit(2) }
     return CGPoint(x: after.minX - before.minX, y: after.minY - before.minY)
 }
-// A new window fills the screen here, and macOS holds one back at the edges of the screen and at the Dock:
-// the first drag only takes it away from them.
-let free = drag(from: CGPoint(x: 716, y: 14), by: CGPoint(x: -240, y: 120))
-let tabs = drag(from: CGPoint(x: 716, y: 14), by: CGPoint(x: 80, y: -60))
+// A new window fills the screen here, and macOS holds one back at the edges of the screen and at the Dock.
+// So its corner makes it smaller, the first drag takes it away from the edges, and the next ones count.
+guard let full = place() else { print("no window"); exit(2) }
+_ = drag(from: CGPoint(x: full.width - 3, y: full.height - 3), by: CGPoint(x: -300, y: -200))
+guard let small = place() else { print("no window"); exit(2) }
+let free = drag(from: CGPoint(x: 500, y: 14), by: CGPoint(x: 120, y: 120))
+let tabs = drag(from: CGPoint(x: 500, y: 14), by: CGPoint(x: 80, y: -60))
 // Between "Reload" and the address, where the page asks for it a few moves later.
-let bar = drag(from: CGPoint(x: 104, y: 60), by: CGPoint(x: 300, y: 40))
-print("by the row of tabs: asked for -240,120 and went \(Int(free.x)),\(Int(free.y)); asked for 80,-60 and went "
-    + "\(Int(tabs.x)),\(Int(tabs.y)); beside the address: asked for 300,40 and went \(Int(bar.x)),\(Int(bar.y))")
+let bar = drag(from: CGPoint(x: 104, y: 60), by: CGPoint(x: -60, y: 50))
+print("\(Int(small.width))x\(Int(small.height)) after its corner; by the row of tabs: asked for 120,120 and went "
+    + "\(Int(free.x)),\(Int(free.y)); asked for 80,-60 and went \(Int(tabs.x)),\(Int(tabs.y)); "
+    + "beside the address: asked for -60,50 and went \(Int(bar.x)),\(Int(bar.y))")
 exit(abs(tabs.x - 80) <= 10 && abs(tabs.y + 60) <= 10 ? 0 : 1)
 SWIFT
 swiftc -O -o "$WORK/drag" "$WORK/drag.swift" 2>>"$OUT/smoke.log" \

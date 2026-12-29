@@ -379,6 +379,7 @@ fn main() {
                     popup(&engine, &view, &mut check);
                     #[cfg(not(windows))]
                     passkeys(
+                        &window,
                         |script| {
                             let builder = WebViewBuilder::new_with_web_context(&mut context)
                                 .with_url(app_page().replace("127.0.0.1", "localhost"))
@@ -1535,7 +1536,7 @@ fn popup(
 /// WebKit on macOS shows passkeys to every site and refuses each request in a program without Apple's
 /// permission: the site waited for a window that never came. Where none works a site has to find none.
 #[cfg(not(windows))]
-fn passkeys(mut page: impl FnMut(&str) -> WebView, check: &mut dyn FnMut(&str, &str, &str) -> i32) {
+fn passkeys(window: &Window, mut page: impl FnMut(&str) -> WebView, check: &mut dyn FnMut(&str, &str, &str) -> i32) {
     const ASK: &str = "(async function () {
         var end = typeof PublicKeyCredential, key = { challenge: new Uint8Array(16), timeout: 3000 };
         if (window.PublicKeyCredential) end += ' ' + await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
@@ -1551,6 +1552,10 @@ fn passkeys(mut page: impl FnMut(&str) -> WebView, check: &mut dyn FnMut(&str, &
     let mut says = |script| {
         let page = page(script);
         wait_for(Duration::from_secs(10), || ask(&page, "document.title") == "\"app\"");
+        // A page without the keyboard is refused for that alone.
+        window.set_focus();
+        page.focus().unwrap_or_default();
+        wait_for(Duration::from_secs(3), || ask(&page, "document.hasFocus()") == "true");
         page.evaluate_script(ASK).expect("the page runs scripts");
         let mut said = String::new();
         wait_for(Duration::from_secs(20), || {
