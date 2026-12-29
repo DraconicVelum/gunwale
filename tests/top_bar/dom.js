@@ -228,6 +228,7 @@ window.cancelAnimationFrame = clearTimeout;
 window.matchMedia = function () { return { matches: false, addEventListener: function () {} }; };
 window.getComputedStyle = function () { return { colorScheme: "dark", getPropertyValue: function () { return ""; } }; };
 window.navigator = { platform: "Linux" };
+window.CSS = { supports: function () { return false; } };
 window.Image = function () { return new Element("img"); };
 window.innerWidth = 1280;
 window.innerHeight = 800;
@@ -279,10 +280,12 @@ function paste(text) {
 function leave() {
   fire(document.activeElement, "blur");
   document.focused = false;
+  fire(win, "blur");
 }
 function enter() {
   document.focused = true;
   if (document.activeElement !== document.body) fire(document.activeElement, "focus");
+  fire(win, "focus");
 }
 function messages(cmd) {
   return sent.filter(function (m) { return m.cmd === cmd; });

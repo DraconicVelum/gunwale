@@ -437,6 +437,10 @@ pub enum IpcMessage {
         left_reserved: u32,
         right_reserved: u32,
     },
+    /// The keyboard is in the bar, whose text cursor should not blink, or has left it.
+    CaretRests {
+        on: bool,
+    },
     /// Save New Tab preferences directly from the live New Tab drawer.
     SaveNewTabPrefs {
         prefs: NewTabPrefs,
@@ -1056,6 +1060,7 @@ impl IpcMessage {
                 | Self::DetectBrowsers
                 | Self::VaultList
                 | Self::SetTitlebarMetrics { .. }
+                | Self::CaretRests { .. }
                 | Self::PrepareOverlay
                 | Self::OverlayReady
                 | Self::OverlaySize { .. }
@@ -1183,6 +1188,7 @@ impl IpcMessage {
             | Self::CloseWindowNow { .. }
             | Self::WindowDrag
             | Self::SetTitlebarMetrics { .. }
+            | Self::CaretRests { .. }
             | Self::OpenPanel { .. }
             | Self::PrepareOverlay
             | Self::OverlayReady
@@ -1416,6 +1422,7 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
                 | M::CapturePage
                 | M::SetSidebarWidth { .. }
                 | M::SetTitlebarMetrics { .. }
+                | M::CaretRests { .. }
                 | M::SaveNewTabPrefs { .. }
                 | M::GetNewTabSummary
                 | M::SetSearchEngine { .. }
@@ -1964,6 +1971,7 @@ mod tests {
             r#"{"cmd":"setSearchEngine","engine":"brave"}"#,
             r#"{"cmd":"setSidebarWidth","width":240}"#,
             r#"{"cmd":"setTitlebarMetrics","dragHeight":40,"leftReserved":200,"rightReserved":140}"#,
+            r#"{"cmd":"caretRests","on":true}"#,
             r#"{"cmd":"saveNewTabPrefs","prefs":{}}"#,
             r#"{"cmd":"saveNotes","text":"secret","known":"","edit":1}"#,
             r#"{"cmd":"saveDraft","id":1,"field":"omnibox","text":"x"}"#,

@@ -745,6 +745,10 @@ impl TitlebarMetrics {
     }
 }
 
+/// Only the engine of Linux needs help to let a text cursor rest.
+#[cfg(not(target_os = "linux"))]
+pub fn rest_caret(_on: bool) {}
+
 /// Fill the monitor that the window is on (`metrics.fullscreen`), or go back to the place and size from
 /// before. The hooks of the window learn it first: Windows asks them for the inside of the window while
 /// it changes, and with the old answer the page ended where the taskbar begins.

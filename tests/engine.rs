@@ -407,6 +407,8 @@ fn main() {
                     #[cfg(target_os = "linux")]
                     wheel_at_the_edge(&view, &mut check);
                     #[cfg(target_os = "linux")]
+                    steady_cursor(&window, &view, &mut check);
+                    #[cfg(target_os = "linux")]
                     links(&mut check);
                     #[cfg(not(target_os = "macos"))]
                     video_in_full_screen(
@@ -1666,6 +1668,14 @@ fn seen_at(window: &Window, _: &WebView, x: f64) -> &'static str {
 /// The colour of the window, 400 points from its top.
 #[cfg(target_os = "linux")]
 fn color_at(window: &Window, x: f64) -> [u8; 3] {
+    let picture = picture_of(window);
+    let pixel = &picture[picture.len() / 600 * 400 + x as usize * 4..][..3];
+    [pixel[2], pixel[1], pixel[0]]
+}
+
+/// The 800 x 600 points of the window as GTK draws it.
+#[cfg(target_os = "linux")]
+fn picture_of(window: &Window) -> Vec<u8> {
     use gtk::prelude::WidgetExt;
     use tao::platform::unix::WindowExtUnix;
     let mut surface =
@@ -1674,10 +1684,27 @@ fn color_at(window: &Window, x: f64) -> [u8; 3] {
         let canvas = gtk::cairo::Context::new(&surface).expect("a canvas");
         window.gtk_window().draw(&canvas);
     }
-    let row = surface.stride() as usize * 400;
-    let data = surface.data().expect("nobody else has the picture");
-    let pixel = &data[row + x as usize * 4..][..3];
-    [pixel[2], pixel[1], pixel[0]]
+    surface.data().expect("nobody else has the picture").to_vec()
+}
+
+/// The cursor of the bar was drawn twice a second for as long as the New Tab page was open.
+#[cfg(target_os = "linux")]
+fn steady_cursor(window: &Window, view: &WebView, check: &mut dyn FnMut(&str, &str, &str) -> i32) {
+    let pictures = |rests: bool| {
+        platform::rest_caret(rests);
+        let field = "document.body.innerHTML = '<input style=\"width:300px\">'; document.querySelector('input').focus()";
+        view.focus().and_then(|()| view.evaluate_script(field)).expect("the page takes the keyboard");
+        wait_for(Duration::from_millis(400), || false);
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..10 {
+            seen.insert(picture_of(window));
+            wait_for(Duration::from_millis(150), || false);
+        }
+        seen.len().to_string()
+    };
+    check("a text cursor blinks", &pictures(false), "2");
+    check("the one of the bar is not drawn again", &pictures(true), "1");
+    platform::rest_caret(false);
 }
 
 #[cfg(windows)]

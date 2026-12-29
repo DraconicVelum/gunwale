@@ -52,6 +52,19 @@ fn run(scenario: &str) {
     ]);
 }
 
+/// WebKit draws a cursor twice a second for as long as it blinks. Only that of the bar is ours to stop.
+#[test]
+fn the_cursor_of_the_bar_does_not_blink_where_the_engine_cannot_let_it_rest() {
+    run(r#"
+        var told = function () { return messages("caretRests").map(function (m) { return m.on; }); };
+        same(told(), [true], "the bar has the keyboard at the start");
+        show(1, "https://a.example/"); ADDRESS.focus(); leave();
+        same(told(), [true, false], "a page has it: its cursor blinks as the person chose");
+        enter(); type("a"); wait(6000);
+        same(told(), [true, false, true], "and once more for the bar, not for each letter");
+    "#);
+}
+
 #[test]
 fn a_huge_paste_is_cut_before_the_engine_sees_it_and_is_never_sent() {
     run(r#"

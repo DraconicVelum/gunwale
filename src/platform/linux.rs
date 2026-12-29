@@ -546,6 +546,18 @@ pub fn install_window_hooks(window: &Window, proxy_cb: Rc<dyn Fn(WindowEventSign
     }
 }
 
+/// WebKit doesn't know `caret-animation`, and drew the cursor of the bar twice a second for as long as the
+/// New Tab page was open. It follows this setting of GTK at once.
+pub fn rest_caret(on: bool) {
+    let Some(settings) = gtk::Settings::default() else { return };
+    if on {
+        settings.set_gtk_cursor_blink(false);
+    } else {
+        // What the person chose for the whole desktop.
+        settings.reset_property("gtk-cursor-blink");
+    }
+}
+
 /// No-op on Linux (titlebar drag is initiated via [`start_drag_window`]).
 pub fn set_titlebar_metrics(_window: &Window, _metrics: TitlebarMetrics) {}
 

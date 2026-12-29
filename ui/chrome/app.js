@@ -2014,6 +2014,13 @@
   ["focusin", "keydown", "input", "pointerdown"].forEach(function (type) {
     document.addEventListener(type, blinkAgain, true);
   });
+  // WebKit doesn't know how to let it rest: there it doesn't blink while it is in the bar. Stopped later it
+  // could be out of sight just then, and nothing brings it back but a letter.
+  if (!CSS.supports("caret-animation", "manual")) {
+    window.addEventListener("focus", function () { MB.send({ cmd: "caretRests", on: true }); });
+    window.addEventListener("blur", function () { MB.send({ cmd: "caretRests", on: false }); });
+    if (document.hasFocus()) MB.send({ cmd: "caretRests", on: true });
+  }
 
   els.address.addEventListener("focus", function () {
     clearTimeout(blurTimer);

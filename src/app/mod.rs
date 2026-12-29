@@ -3981,6 +3981,7 @@ impl Browser {
                 next.appearance.sidebar_width = width.clamp(160, 360);
                 self.apply_config(next);
             }
+            IpcMessage::CaretRests { on } => platform::rest_caret(on),
             IpcMessage::SetTitlebarMetrics { drag_height, left_reserved, right_reserved } => {
                 self.views.set_titlebar_metrics(TitlebarMetrics {
                     drag_height,
