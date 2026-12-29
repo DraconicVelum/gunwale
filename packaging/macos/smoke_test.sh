@@ -67,24 +67,29 @@ func mouse(_ type: CGEventType, _ at: CGPoint) {
 guard CGPreflightPostEventAccess() else { print("not allowed to move the mouse"); exit(3) }
 NSRunningApplication(processIdentifier: pid)?.activate(options: [])
 sleep(1)
-guard let before = place() else { print("no window"); exit(2) }
-let start = CGPoint(x: before.minX + before.width * 0.7, y: before.minY + 14)
-mouse(.mouseMoved, start)
-mouse(.leftMouseDown, start)
-func moved() -> (Int, Int) {
-    guard let now = place() else { print("no window after it"); exit(2) }
-    return (Int(now.minX - before.minX), Int(now.minY - before.minY))
+// Takes it at a place given from its corner, and says how far it went.
+func drag(from: CGPoint, by: CGPoint) -> CGPoint {
+    guard let before = place() else { print("no window"); exit(2) }
+    let start = CGPoint(x: before.minX + from.x, y: before.minY + from.y)
+    mouse(.mouseMoved, start)
+    mouse(.leftMouseDown, start)
+    for i in 1...20 {
+        mouse(.leftMouseDragged, CGPoint(x: start.x + by.x * CGFloat(i) / 20, y: start.y + by.y * CGFloat(i) / 20))
+    }
+    mouse(.leftMouseUp, CGPoint(x: start.x + by.x, y: start.y + by.y))
+    sleep(1)
+    guard let after = place() else { print("no window after it"); exit(2) }
+    return CGPoint(x: after.minX - before.minX, y: after.minY - before.minY)
 }
-var way = ""
-for i in 1...20 {
-    mouse(.leftMouseDragged, CGPoint(x: start.x - CGFloat(4 * i), y: start.y + CGFloat(3 * i)))
-    if i % 4 == 0 { way += " \(moved().0),\(moved().1)" }
-}
-mouse(.leftMouseUp, CGPoint(x: start.x - 80, y: start.y + 60))
-sleep(1)
-let (x, y) = moved()
-print("asked for -80,60 and the window moved \(x),\(y) (on the way:\(way); window \(before))")
-exit(x <= -60 && y >= 40 ? 0 : 1)
+// A new window fills the screen here, and macOS holds one back at the edges of the screen and at the Dock:
+// the first drag only takes it away from them.
+let free = drag(from: CGPoint(x: 716, y: 14), by: CGPoint(x: -240, y: 120))
+let tabs = drag(from: CGPoint(x: 716, y: 14), by: CGPoint(x: 80, y: -60))
+// Between "Reload" and the address, where the page asks for it a few moves later.
+let bar = drag(from: CGPoint(x: 104, y: 60), by: CGPoint(x: 300, y: 40))
+print("by the row of tabs: asked for -240,120 and went \(Int(free.x)),\(Int(free.y)); asked for 80,-60 and went "
+    + "\(Int(tabs.x)),\(Int(tabs.y)); beside the address: asked for 300,40 and went \(Int(bar.x)),\(Int(bar.y))")
+exit(abs(tabs.x - 80) <= 10 && abs(tabs.y + 60) <= 10 ? 0 : 1)
 SWIFT
 swiftc -O -o "$WORK/drag" "$WORK/drag.swift" 2>>"$OUT/smoke.log" \
   || fail "could not build the helper that drags the window"
