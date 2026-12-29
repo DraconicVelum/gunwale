@@ -78,7 +78,7 @@ Object.assign(Element.prototype, {
     this.children.forEach(function (c) {
       var has = q.split(/, */).some(function (q) {
         return q === "[title]" ? c.title : q === "[data-tip]" ? "tip" in (c.dataset || {})
-          : q[0] === "." ? (" " + c.className + " ").indexOf(" " + q.slice(1) + " ") >= 0 : c.tagName === q.toUpperCase();
+          : q[0] === "." ? (" " + c.className + " ").indexOf(" " + q.slice(1) + " ") >= 0 || (!!c.classList && c.classList.contains(q.slice(1))) : c.tagName === q.toUpperCase();
       });
       if (has) out.push(c);
       if (c.querySelectorAll) out = out.concat(c.querySelectorAll(q));
@@ -172,7 +172,9 @@ Object.defineProperty(Element.prototype, "textContent", {
 });
 // The one observer the top bar has, told at once.
 var observer = null;
-window.ResizeObserver = function () { this.observe = function () {}; };
+var watchers = [];
+window.ResizeObserver = function (fn) { watchers.push(fn); this.observe = function () {}; };
+window.resized = function () { watchers.forEach(function (fn) { fn([]); }); };
 window.MutationObserver = function (fn) {
   this.observe = function () { observer = fn; };
   this.disconnect = function () { observer = null; };

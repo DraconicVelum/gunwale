@@ -86,6 +86,12 @@
     palette: "M8 2.5a5.5 5.5 0 1 0 0 11h.8a1.5 1.5 0 0 0 1.2-2.4 1.3 1.3 0 0 1 1-2.1h1.2a1.8 1.8 0 0 0 1.3-1.8A5.5 5.5 0 0 0 8 2.5ZM5.5 6.8h.01M8 5.2h.01M10.5 6.4h.01",
     edit: "M10.6 3.2l2.2 2.2-7 7H3.6v-2.2Z",
     trash: "M3 4.5h10M6 4.5V3.2a.7.7 0 0 1 .7-.7h2.6a.7.7 0 0 1 .7.7v1.3M4.4 4.5l.6 8a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1l.6-8",
+    download: "M8 3v7M5 7.4 8 10.4l3-3M3.5 12.8h9",
+    hat: "M2 7.5h12M4.3 7.5 5.4 3.5h5.2l1.1 4M7.2 11.2h1.6" + circle(5.2, 11.2, 2) + circle(10.8, 11.2, 2),
+    ribbon: "M4.2 2.8h7.6v10.4L8 10.4l-3.8 2.8Z",
+    photo: "M2.5 5.2h2.4L6 3.5h4l1.1 1.7h2.4v7.6h-11Z" + circle(8, 8.8, 2.2),
+    tabList: box(2.5, 3, 11, 10, 2) + "M5.5 7.2 8 9.7l2.5-2.5",
+    home: "M3 7.2 8 3l5 4.2V13H9.6V9.8H6.4V13H3Z",
     puzzle: "M3 5.4h2.9a1.7 1.7 0 1 1 3.2 0H12v2.9a1.7 1.7 0 1 1 0 3.2v2H3v-2.3a1.5 1.5 0 1 0 0-3Z",
     place: "M8 13.8S3.8 9.9 3.8 6.6a4.2 4.2 0 0 1 8.4 0c0 3.3-4.2 7.2-4.2 7.2Z" + circle(8, 6.6, 1.5),
     camera: box(1.8, 4, 8.6, 8, 1.4) + "M10.4 7.1l3.8-2.1v6l-3.8-2.1",
@@ -1143,6 +1149,13 @@
   function menuIcon(item) {
     if (item.page) return siteIcon(item.favicon, monogram(item.label, item.page));
     var slot = el("span", "menu-icon");
+    if (item.image) {
+      var img = new Image();
+      img.alt = "";
+      img.src = item.image;
+      slot.appendChild(img);
+      return slot;
+    }
     var name = ICONS[item.icon] ? item.icon : ACTION_ICONS[item.action];
     if (item.color) slot.appendChild(colorDot(item.color));
     else if (!name && item.submenu && item.submenu[0]) name = item.submenu[0].action === "groupColor" ? "palette" : "folder";
@@ -1185,6 +1198,12 @@
         row.appendChild(icon("chevron"));
       } else if (item.shortcut) {
         row.appendChild(el("span", "menu-shortcut", item.shortcut));
+      } else if (item.pinned) {
+        row.setAttribute("aria-label", item.label + ": " + MB.t("extensions.pinned"));
+        row.title = MB.t("extensions.pinned");
+        var pin = icon("pin");
+        pin.classList.add("pinned");
+        row.appendChild(pin);
       }
       container.appendChild(row);
       row.entry = { item: item, row: row, parent: parent };

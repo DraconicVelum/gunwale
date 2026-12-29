@@ -11,6 +11,9 @@
     bar: $("bar"),
     tabRow: $("tab-row"),
     toolRow: $("tool-row"),
+    railLeft: $("rail-left"),
+    railRight: $("rail-right"),
+    more: $("more"),
     tabs: $("tabs"),
     newTab: $("new-tab"),
     tabCount: $("tab-count"),
@@ -558,15 +561,15 @@
     if (sidebar) {
       if (els.tabs.parentNode !== els.sidebarScroll) els.sidebarScroll.appendChild(els.tabs);
       if (els.newTab.parentNode !== els.sidebarFooter) els.sidebarFooter.appendChild(els.newTab);
-      if (els.statusPills.parentNode !== els.toolRow) els.toolRow.insertBefore(els.statusPills, els.tabSearch);
-      if (els.windowControls.parentNode !== els.toolRow) els.toolRow.appendChild(els.windowControls);
+      if (els.statusPills.parentNode !== els.railRight) els.railRight.insertBefore(els.statusPills, els.tabCount);
+      if (els.windowControls.parentNode !== els.railRight) els.railRight.appendChild(els.windowControls);
       els.sidebar.hidden = false;
     } else {
       if (els.tabs.parentNode !== els.tabRow) els.tabRow.insertBefore(els.tabs, els.tabRow.firstChild);
       if (els.newTab.parentNode !== els.tabRow) els.tabRow.insertBefore(els.newTab, els.spacer);
       if (els.statusPills.parentNode !== els.tabRow) els.tabRow.appendChild(els.statusPills);
       if (layout === "compact") {
-        if (els.windowControls.parentNode !== els.toolRow) els.toolRow.appendChild(els.windowControls);
+        if (els.windowControls.parentNode !== els.railRight) els.railRight.appendChild(els.windowControls);
       } else if (els.windowControls.parentNode !== els.tabRow) {
         els.tabRow.appendChild(els.windowControls);
       }
@@ -645,10 +648,10 @@
     var key = JSON.stringify(pinned);
     if (key !== pinnedExtensions) {
       pinnedExtensions = key;
-      els.toolRow.querySelectorAll(".extension-btn").forEach(function (b) { b.remove(); });
+      els.railRight.querySelectorAll(".extension-btn").forEach(function (b) { b.remove(); });
       pinned.forEach(function (e) { els.extensions.before(extensionButton(e)); });
     }
-    els.toolRow.querySelectorAll(".extension-btn").forEach(function (b) {
+    els.railRight.querySelectorAll(".extension-btn").forEach(function (b) {
       b.classList.toggle("panel-open", b.dataset.id === ext.open);
     });
   }
@@ -670,6 +673,122 @@
     }
     b.addEventListener("click", function () { MB.send({ cmd: "extension", act: "use", id: e.id }); });
     return b;
+  }
+
+  // ------------------------------------------------------------------
+  // How many buttons have room. The address bar stays in the middle (the grid of #tool-row), so both
+  // sides are as wide as the fuller one. What has no room is in the menu of the last button.
+  // ------------------------------------------------------------------
+
+  var MOST_BUTTONS = 10; // on one side
+  var LEAST = 196; // pixels of the address bar, as in #tool-row
+  // Who goes first when it gets narrow, after the pinned extensions (the last one first).
+  var LEAVES = ["stats", "privateWindow", "capture", "bookmarks", "timeMachine", "tabCount", "splitView", "tabSearch", "extensions", "downloads"];
+  var LEAVES_LEFT = ["home", "forward"];
+  var MORE_BUTTONS = {
+    stats: els.statsBtn, privateWindow: els.newPrivate, capture: els.capture, bookmarks: els.bookmarksBtn,
+    timeMachine: els.timeMachine, tabCount: els.tabCount, splitView: els.splitBtn, tabSearch: els.tabSearch,
+    extensions: els.extensions, downloads: els.downloads, home: els.home, forward: els.forward,
+  };
+
+  // `leaves`: what may go, in that order. `stays`: how many buttons never do. `more`: the menu is there already.
+  // Returns how many go, for `room` pixels.
+  function howManyLeave(leaves, stays, room, slot, more) {
+    var gone = 0;
+    while (gone < leaves) {
+      var shown = stays + leaves - gone + (more || gone ? 1 : 0);
+      if (shown <= MOST_BUTTONS && shown * slot <= room) break;
+      gone += 1;
+    }
+    // The menu takes the place of one: alone it would win nothing.
+    return gone;
+  }
+
+  // The narrowest address bar for a window of this width, before the first button goes.
+  function leastBar(width) {
+    return Math.max(LEAST, Math.min(420, width * 0.32));
+  }
+
+  var barKey = "";
+  function fitBar() {
+    if (!state || state.app || state.fullscreen) return;
+    var pad = 2 * (parseFloat(getComputedStyle(els.toolRow).paddingLeft) || 0);
+    var width = (els.toolRow.clientWidth || els.bar.clientWidth) - pad;
+    var slot = els.settings.offsetWidth;
+    if (width <= 0 || !slot) return;
+    var gap = parseFloat(getComputedStyle(els.railRight).columnGap) || 0;
+    var compact = state.appearance.layout === "compact";
+    var there = function (key) { return !MORE_BUTTONS[key].hidden; };
+    var pinned = Array.from(els.railRight.querySelectorAll(".extension-btn")).reverse();
+    // A running download has to be seen.
+    var right = pinned.concat(LEAVES.filter(function (key) {
+      return there(key) && !(key === "downloads" && els.downloads.classList.contains("active"));
+    }).map(function (key) { return MORE_BUTTONS[key]; }));
+    var left = LEAVES_LEFT.filter(there).map(function (key) { return MORE_BUTTONS[key]; });
+
+    var own = function (list) { return list.filter(function (el) { return !el.hidden; }).length; };
+    var leftStays = own([els.sidebarToggle, els.back, els.reload]);
+    var rightStays = 1 + (els.downloads.classList.contains("active") && there("downloads") ? 1 : 0);
+    // What is there beside the buttons: the state of the tabs, the window's own buttons, the traffic lights.
+    var beside = function (el) { return el.parentNode === els.railRight && el.offsetWidth ? el.offsetWidth + gap : 0; };
+    var rightOther = beside(els.statusPills) + beside(els.windowControls) + (compact || !isSidebarLayout(state.appearance.layout) ? 0 : 16 + gap);
+    var leftOther = parseFloat(getComputedStyle(els.railLeft).paddingLeft) || 0;
+    var step = slot + gap;
+    var half = (width - leastBar(width)) / 2 - gap;
+    var leftRoom = half - leftOther;
+    var rightRoom = half - rightOther;
+    if (compact) {
+      // One row for everything: the tabs keep a quarter of it.
+      leftRoom = width < 620 ? leftStays * step : width;
+      rightRoom = width * 0.66 - Math.max(200, width * 0.26) - (leftStays + left.length) * step - beside(els.windowControls);
+    }
+    var goneLeft = howManyLeave(left.length, leftStays, leftRoom, step, false);
+    var goneRight = howManyLeave(right.length, rightStays, rightRoom, step, goneLeft > 0);
+    // The buttons of the window have to stay. Where they need more than their half, the left side has less.
+    if (!compact && !goneLeft && goneRight === right.length) {
+      var rest = width - LEAST - 2 * gap - rightOther - (rightStays + 1) * step;
+      goneLeft = howManyLeave(left.length, leftStays - 1, Math.min(leftRoom, rest - leftOther) - step, step, true);
+    }
+    var gone = left.slice(0, goneLeft).concat(right.slice(0, goneRight));
+    left.concat(right).forEach(function (el) { el.classList.toggle("in-more", gone.indexOf(el) >= 0); });
+    els.more.hidden = !gone.length;
+
+    var leftWidth = leftOther + (leftStays + left.length - goneLeft) * step;
+    var rightWidth = rightOther + (rightStays + right.length - goneRight + (gone.length ? 1 : 0)) * step;
+    var key = leftWidth + " " + Math.max(leftWidth, rightWidth);
+    if (key === barKey) return;
+    barKey = key;
+    els.toolRow.style.setProperty("--left", leftWidth + "px");
+    els.toolRow.style.setProperty("--rail", Math.max(leftWidth, rightWidth) + "px");
+  }
+  // Most news change no button. The sizes are watched below.
+  var lastButtons = "";
+  function buttonsChanged() {
+    var now = state.appearance.layout + (state.app ? "app" : "") + Array.from(els.railLeft.querySelectorAll(".icon-btn"))
+      .concat(Array.from(els.railRight.querySelectorAll(".icon-btn"))).map(function (b) {
+        return (b.dataset.id || "") + (b === els.more || b.hidden ? 0 : 1) + (b.classList.contains("active") ? "a" : "");
+      }).join();
+    return now !== lastButtons && ((lastButtons = now), true);
+  }
+  // Both answer before the next picture: a button never shows where it has no room.
+  var barWatch = new ResizeObserver(fitBar);
+  barWatch.observe(els.bar);
+  barWatch.observe(els.statusPills);
+
+  function showMore() {
+    var all = Array.from(els.railLeft.querySelectorAll(".in-more")).concat(Array.from(els.railRight.querySelectorAll(".in-more")));
+    var keyOf = function (el) {
+      return Object.keys(MORE_BUTTONS).find(function (key) { return MORE_BUTTONS[key] === el; });
+    };
+    var r = els.more.getBoundingClientRect();
+    MB.send({
+      cmd: "toolbarContextMenu",
+      more: all.filter(function (el) { return !el.hidden; }).map(function (el) {
+        return el.dataset.id ? { extension: el.dataset.id } : { button: keyOf(el), off: el.disabled };
+      }),
+      x: r.right,
+      y: r.bottom,
+    });
   }
 
   function renderToolbar() {
@@ -1115,6 +1234,7 @@
     syncAddress();
     renderTabs();
     renderToolbar();
+    if (buttonsChanged()) fitBar();
     renderBookmarksBar();
     renderProgress();
     // Last, so the strip already has its final width.
@@ -1942,7 +2062,7 @@
     selected = -1;
     var r = el.getBoundingClientRect();
     // A narrow window can drop the button; its shortcut still opens the panel.
-    if (r.width === 0) r = els.settings.getBoundingClientRect();
+    if (r.width === 0) r = (els.more.hidden ? els.settings : els.more).getBoundingClientRect();
     MB.send({ cmd: "openPanel", panel: name, x: r.right, y: r.bottom });
   }
   // The view that shows the panels exists only while it is used, and a new one takes a moment.
@@ -1968,6 +2088,8 @@
       openPanel(panelName, btn);
     });
   }
+  prepareOnHover(els.more);
+  els.more.addEventListener("click", showMore);
   els.addExtension.addEventListener("click", MB.single(function () { MB.send({ cmd: "extension", act: "get" }); }));
   for (var panelName in PANEL_BUTTONS) bindPopoverButton(PANEL_BUTTONS[panelName], panelName);
 
@@ -2344,6 +2466,7 @@
     openPanel: function (name) {
       openPanel(name, PANEL_BUTTONS[name]);
     },
+    pressButton: function (key) { if (MORE_BUTTONS[key]) MORE_BUTTONS[key].click(); },
     onDownloadStarted: showDownloads,
     onDownloadComplete: showDownloads,
   };

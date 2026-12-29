@@ -1059,7 +1059,7 @@ fn pinned_extensions_have_their_own_buttons() {
             return row.children.filter(function (b) { return b.dataset.id; }).map(function (b) { return b.dataset.id; });
         }
         function withExtensions(ext, more) { show(1, "https://a.example/", Object.assign({ extensions: ext }, more)); }
-        var row = document.getElementById("tool-row"), all = document.getElementById("extensions");
+        var row = document.getElementById("rail-right"), all = document.getElementById("extensions");
         var add = document.getElementById("add-extension");
         row.appendChild(all);
         withExtensions(null);
@@ -1079,6 +1079,52 @@ fn pinned_extensions_have_their_own_buttons() {
         same([messages("extension")[1].act, messages("extension")[1].id], ["use", "a"], "its own button");
         withExtensions({ any: true, pinned: [], open: null });
         same(names(), [], "unpinned");
+    "#);
+}
+
+/// The buttons beside the address bar have a limit on each side, and less room in a narrow window. The rest
+/// is in a menu, but never a button that the person hid.
+#[test]
+fn buttons_without_room_go_into_a_menu_and_hidden_ones_do_not() {
+    run(r#"
+        var width = 1280, right = document.getElementById("rail-right"), left = document.getElementById("rail-left");
+        var row = document.getElementById("tool-row"), more = document.getElementById("more"), set = {};
+        window.getComputedStyle = function () { return { colorScheme: "dark", columnGap: "4px", paddingLeft: "0px", getPropertyValue: function () { return ""; } }; };
+        Object.defineProperty(Element.prototype, "clientWidth", { get: function () { return width; } });
+        Object.defineProperty(Element.prototype, "offsetWidth", { get: function () { return 32; } });
+        row.style.setProperty = function (name, value) { set[name] = parseFloat(value); };
+        ["sidebar-toggle", "back", "forward", "reload", "home"].forEach(function (id) { left.appendChild(document.getElementById(id)); });
+        ["tab-search", "extensions", "downloads", "new-private", "stats-btn", "more", "settings"].forEach(function (id) { right.appendChild(document.getElementById(id)); });
+        function bar(pinned, more) {
+            var list = [];
+            for (var i = 0; i < pinned; i++) list.push({ id: "e" + i, name: "E" + i, icon: "data:," });
+            show(1, "https://a.example/", {
+                appearance: { layout: "standard", toolbarButtons: { stats: false } },
+                extensions: { any: pinned > 0, pinned: list }, loading: !!more,
+                downloads: { visible: false, active: more ? 1 : 0, progress: null },
+            });
+        }
+        function seen(side) {
+            return side.children.filter(function (b) { return !b.hidden && !b.classList.contains("in-more"); }).length;
+        }
+        function menu() {
+            sent.length = 0;
+            fire(more, "click");
+            return messages("toolbarContextMenu")[0].more.map(function (m) { return m.extension || m.button; });
+        }
+
+        bar(3);
+        same([more.hidden, set["--rail"]], [true, 36 * seen(right)], "all fit, and both sides are as wide as the fuller one");
+        bar(15);
+        same([more.hidden, seen(right)], [false, 10], "at most ten on a side");
+        same(menu().length + seen(right) - 2, 15 + 4, "and nothing got lost");
+        same(menu().slice(0, 1).concat(menu().indexOf("stats")), ["e4", -1], "the last ones went first; the hidden button isn't there");
+
+        // Narrow: fewer buttons before the address bar gets too small, and a running download stays.
+        bar(15, true); width = 700; resized();
+        same([seen(right) < 10, menu().indexOf("downloads"), 700 - 2 * set["--rail"] >= 196], [true, -1, true], "room for the address");
+        width = 1280; bar(0); resized();
+        same([more.hidden, seen(right)], [true, 4], "all of them are back");
     "#);
 }
 

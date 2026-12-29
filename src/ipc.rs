@@ -271,6 +271,9 @@ pub enum IpcMessage {
         /// The address of the bookmark that was clicked on the bar.
         #[serde(default)]
         bookmark: Option<String>,
+        /// The buttons that have no room: their menu was asked for.
+        #[serde(default)]
+        more: Vec<NoRoom>,
         x: f64,
         y: f64,
     },
@@ -993,6 +996,19 @@ pub enum Panel {
     PasswordAutofill,
     TimeMachine,
     Extensions,
+}
+
+/// A button of the toolbar that has no room: one of ours, or that of a pinned extension.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub enum NoRoom {
+    Extension { extension: String },
+    Button {
+        button: String,
+        /// It can't be used now.
+        #[serde(default)]
+        off: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -2486,11 +2502,24 @@ mod tests {
         }
         assert_eq!(
             authorize(Capability::Chrome, r#"{"cmd":"toolbarContextMenu","button":"stats","x":12,"y":34}"#, None),
-            Ok(IpcMessage::ToolbarContextMenu { button: Some("stats".to_string()), bookmark: None, x: 12.0, y: 34.0 })
+            Ok(IpcMessage::ToolbarContextMenu {
+                button: Some("stats".to_string()),
+                bookmark: None,
+                more: Vec::new(),
+                x: 12.0,
+                y: 34.0
+            })
         );
         assert_eq!(
             authorize(Capability::Chrome, r#"{"cmd":"toolbarContextMenu","x":12,"y":34}"#, None),
-            Ok(IpcMessage::ToolbarContextMenu { button: None, bookmark: None, x: 12.0, y: 34.0 })
+            Ok(IpcMessage::ToolbarContextMenu { button: None, bookmark: None, more: Vec::new(), x: 12.0, y: 34.0 })
         );
+        // The buttons without room, in the order of the bar.
+        let more = r#"{"cmd":"toolbarContextMenu","more":[{"extension":"abc"},{"button":"forward","off":true}],"x":1,"y":2}"#;
+        let Ok(IpcMessage::ToolbarContextMenu { more, .. }) = authorize(Capability::Chrome, more, None) else {
+            panic!("the menu of the buttons without room");
+        };
+        let forward = NoRoom::Button { button: "forward".to_string(), off: true };
+        assert_eq!(more, [NoRoom::Extension { extension: "abc".to_string() }, forward]);
     }
 }

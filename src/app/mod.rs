@@ -1660,6 +1660,23 @@ impl Browser {
         self.exit_requested
     }
 
+    /// The person changes the size of the window: what is open under a button goes along.
+    pub fn resized(&mut self) {
+        let extension = self.views.panel().is_some() && !self.layout().fullscreen;
+        if !extension {
+            self.close_extension();
+        }
+        let moves = self.overlay_goes_along();
+        self.views.relayout(self.layout(), &self.leaving.tabs);
+        self.sync_titlebar_metrics();
+        if !moves {
+            self.reposition_overlay();
+        }
+        if extension {
+            self.place_extension();
+        }
+    }
+
     pub fn relayout(&mut self) {
         self.close_extension();
         let layout = self.layout();
@@ -4262,6 +4279,7 @@ impl Browser {
             IpcMessage::NewTabContextMenu { x, y } => self.show_new_tab_menu(x, y),
             IpcMessage::ToolbarContextMenu { bookmark: Some(url), x, y, .. } => self.show_bookmark_menu(url, x, y),
             IpcMessage::BookmarksMenu { folder, from, x, y } => self.show_bookmarks_menu(folder, from, x, y),
+            IpcMessage::ToolbarContextMenu { more, x, y, .. } if !more.is_empty() => self.show_more_menu(&more, x, y),
             IpcMessage::ToolbarContextMenu { button, x, y, .. } => self.show_toolbar_menu(button.as_deref(), x, y),
             IpcMessage::ContextMenuAction { action, tab_id, group_id, value, url } => {
                 self.handle_context_menu_action(&action, tab_id, group_id, value, url);
@@ -5200,6 +5218,40 @@ impl Browser {
         self.show_context_menu(x, y, items);
     }
 
+    /// The buttons of the toolbar that have no room, under the last one. A hidden button isn't there.
+    fn show_more_menu(&mut self, buttons: &[ipc::NoRoom], x: f64, y: f64) {
+        if self.menu_closed_now(overlay::MORE_MENU) {
+            return;
+        }
+        let lang = self.config.language.as_str();
+        let mut items: Vec<_> = buttons
+            .iter()
+            .filter_map(|button| match button {
+                ipc::NoRoom::Extension { extension } => self.extension_row(extension),
+                ipc::NoRoom::Button { button, off } => {
+                    let label = match button.as_str() {
+                        "extensions" | "forward" => format!("chrome.{button}"),
+                        key => TOOLBAR_MENU_BUTTONS.iter().find(|(k, _)| *k == key)?.1.to_string(),
+                    };
+                    Some(serde_json::json!({
+                        "label": i18n::t(lang, &label),
+                        "icon": more_icon(button),
+                        "action": "pressButton",
+                        "value": button,
+                        "disabled": off,
+                    }))
+                }
+            })
+            .collect();
+        items.push(serde_json::json!({ "type": "separator" }));
+        items.push(serde_json::json!({
+            "label": i18n::t(lang, "contextMenu.customizeToolbar"),
+            "icon": "settings",
+            "action": "customizeToolbar",
+        }));
+        self.show_context_menu(x, y, serde_json::Value::Array(items));
+    }
+
     fn show_toolbar_menu(&mut self, button: Option<&str>, x: f64, y: f64) {
         let lang = self.config.language.as_str();
         let tb = &self.config.appearance.toolbar_buttons;
@@ -5535,6 +5587,16 @@ impl Browser {
             }
             "openStats" => self.open_internal(InternalPage::Stats),
             "openSettings" => self.open_internal(InternalPage::Settings),
+            "pressButton" => {
+                if let Some(key) = value {
+                    self.views.eval_chrome(&format!("window.mb && window.mb.pressButton({});", serde_json::json!(key)));
+                }
+            }
+            "useExtension" => {
+                if let Some(id) = value {
+                    self.on_extension_act(ipc::ExtensionAct::Use, &id, "");
+                }
+            }
             "hideToolbarButton" => {
                 if let Some(key) = value.as_deref() {
                     let mut next = self.config.clone();
@@ -6260,6 +6322,24 @@ const TOOLBAR_MENU_BUTTONS: [(&str, &str); 16] = [
     ("timeMachine", "settings.appearance.btnTimeMachine"),
     ("zoom", "settings.appearance.btnZoom"),
 ];
+
+/// The picture of a button in the menu of those without room, as `ICONS` of the overlay names it.
+fn more_icon(button: &str) -> &str {
+    match button {
+        "downloads" => "download",
+        "privateWindow" => "hat",
+        "stats" => "chart",
+        "home" => "home",
+        "tabSearch" => "tabList",
+        "tabCount" => "tabs",
+        "bookmarks" => "ribbon",
+        "splitView" => "split",
+        "capture" => "photo",
+        "timeMachine" => "rewind",
+        "extensions" => "puzzle",
+        _ => "forward",
+    }
+}
 
 fn toolbar_button_get(tb: &ToolbarButtons, key: &str) -> Option<bool> {
     toolbar_button_mut(&mut tb.clone(), key).map(|on| *on)

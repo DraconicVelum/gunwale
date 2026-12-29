@@ -40,6 +40,13 @@ const TIME_MACHINE_WIDTH: f64 = 320.0;
 const MARGIN: f64 = 8.0;
 /// A popover closed this recently by losing focus counts as "toggled off".
 const REOPEN_GUARD: Duration = Duration::from_millis(300);
+/// What `bar_menu` says for the menu of the buttons without room.
+pub(super) const MORE_MENU: (Option<i64>, usize) = (None, usize::MAX);
+
+/// Where a panel begins that keeps its distance from the right edge of a window of this width.
+fn beside_the_edge(from_right: f64, width: f64, window: f64) -> f64 {
+    (window - from_right - width).clamp(MARGIN, (window - width - MARGIN).max(MARGIN))
+}
 /// Ignore unsolicited blur closes right after a popover opens (WebView2 focus handoff race).
 const OPEN_GRACE: Duration = Duration::from_millis(320);
 
@@ -80,6 +87,8 @@ pub(super) struct OverlayState {
     pub question: Option<(TabId, u64, usize)>,
     /// Where the panel goes (height comes from the page).
     anchor: Option<LogicalRect>,
+    /// How far it is from the right edge of the window.
+    from_right: f64,
     /// Horizontal offset (px from right edge) of the caret pointer for anchored popovers.
     caret_right: f64,
     last_height: f64,
@@ -210,6 +219,7 @@ impl Browser {
         self.overlay.first_list = None;
         self.overlay.panel = Some(kind);
         self.overlay.anchor = Some(anchor);
+        self.overlay.from_right = self.views.window_size().0 - anchor.x - anchor.width;
         self.overlay.opened_at = Some(Instant::now());
         // The find bar stays for as long as the person reads: the top bar keeps its tooltips.
         self.quiet_tooltips(kind != PanelKind::Find);
@@ -399,6 +409,29 @@ impl Browser {
         if focus {
             self.focus_active();
         }
+    }
+
+    /// The window has another width: a panel under a button of the toolbar stays as far from the right
+    /// edge. Returns whether one is open that does.
+    pub(super) fn overlay_goes_along(&mut self) -> bool {
+        let hangs = self.overlay.panel.is_some_and(|kind| {
+            kind.has_button() || matches!(kind, PanelKind::PasswordAutofill | PanelKind::Workspaces | PanelKind::WebApps)
+        });
+        let (Some(anchor), true) = (self.overlay.anchor, hangs && !self.layout().fullscreen) else { return false };
+        let (w, h) = self.views.window_size();
+        let anchor = LogicalRect { x: beside_the_edge(self.overlay.from_right, anchor.width, w), ..anchor };
+        self.overlay.anchor = Some(anchor);
+        if self.views.overlay_visible() {
+            let height = self.overlay.last_height.min(h - anchor.y - MARGIN).max(1.0);
+            self.views.show_overlay(LogicalRect { height, ..anchor }, false);
+        }
+        true
+    }
+
+    /// A click on the button of a menu that is open closes it first: it must not open again.
+    pub(super) fn menu_closed_now(&mut self, menu: (Option<i64>, usize)) -> bool {
+        let again = std::mem::replace(&mut self.overlay.bar_menu, menu) == menu;
+        again && self.overlay.closed.is_some_and(|(k, at)| k == PanelKind::ContextMenu && at.elapsed() < REOPEN_GUARD)
     }
 
     /// Window resized or layout changed: move the find bar and an open question, close the rest.
@@ -974,10 +1007,7 @@ impl Browser {
 
     /// The menu of a folder on the bookmarks bar, or of the bar from the entry `from` on.
     pub(super) fn show_bookmarks_menu(&mut self, folder: Option<i64>, from: usize, x: f64, y: f64) {
-        let again = std::mem::replace(&mut self.overlay.bar_menu, (folder, from)) == (folder, from);
-        let closed_now =
-            self.overlay.closed.is_some_and(|(k, at)| k == PanelKind::ContextMenu && at.elapsed() < REOPEN_GUARD);
-        if !(again && closed_now) {
+        if !self.menu_closed_now((folder, from)) {
             self.fill_bookmarks_menu(folder, x, y);
         }
     }
@@ -1271,6 +1301,14 @@ mod tests {
         let open_panel = code.split("fn open_panel(").nth(1).and_then(|c| c.split("fn panel_content(").next()).unwrap();
         assert!(open_panel.contains("self.add_bookmark("), "this is the code of the star");
         assert!(!open_panel.contains("remove_bookmark") && !open_panel.contains("RemoveBookmark"));
+    }
+
+    #[test]
+    fn a_panel_keeps_its_place_under_the_button_while_the_window_changes() {
+        assert_eq!(beside_the_edge(40.0, 368.0, 1280.0), 872.0);
+        assert_eq!(beside_the_edge(40.0, 368.0, 900.0), 492.0);
+        assert_eq!(beside_the_edge(400.0, 368.0, 600.0), MARGIN, "never past the left edge");
+        assert_eq!(beside_the_edge(-20.0, 368.0, 900.0), 900.0 - 368.0 - MARGIN, "nor the right one");
     }
 
     #[test]

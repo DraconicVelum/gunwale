@@ -122,7 +122,28 @@ body {
   padding-bottom: 2px;
 }
 
-.tool-spacer {
+/* The address bar is in the middle of the window because both sides have the same width: that of the
+   fuller one (`fitBar` in app.js counts the buttons). In a window too narrow for that, the left side
+   gives way first, and the bar keeps its smallest width. */
+:root:not([data-layout="compact"]) #tool-row {
+  --side: var(--rail, 200px);
+  display: grid;
+  grid-template-columns: minmax(var(--left, 0px), var(--side)) minmax(196px, 1fr) var(--side);
+}
+
+.rail {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  min-width: 0;
+}
+
+.spacer.tool-spacer {
+  min-width: 0;
+}
+
+/* It has no room, and is in the menu of `#more`. */
+.icon-btn.in-more {
   display: none;
 }
 
@@ -980,7 +1001,7 @@ button.pill:hover {
 
 #omnibox {
   flex: 1 1 auto;
-  min-width: 120px;
+  min-width: 0;
   height: var(--ctl-h);
   display: flex;
   align-items: center;
@@ -1035,16 +1056,8 @@ button.pill:hover {
   text-align: left;
 }
 
-:root:not([data-layout="compact"])[data-omnibox-style="centered"] .tool-spacer {
-  display: block;
-  flex: 1 1 0;
-  min-width: 8px;
-}
-
-:root:not([data-layout="compact"])[data-omnibox-style="centered"] #omnibox {
-  flex: 0 1 560px;
-  max-width: 560px;
-  min-width: 200px;
+:root:not([data-layout="compact"])[data-omnibox-style="centered"] #tool-row {
+  --side: max(var(--rail, 200px), calc((100% - 560px) / 2 - var(--gap)));
 }
 
 .security {
@@ -1323,7 +1336,7 @@ button.pill:hover {
   padding-left: calc(var(--pad-x) + var(--mac-pad-left));
 }
 
-:root[data-layout="compact"] .row {
+:root[data-layout="compact"] :is(.row, .rail) {
   display: contents;
 }
 
@@ -1349,6 +1362,7 @@ button.pill:hover {
 :root[data-layout="compact"] #downloads { order: 12; }
 :root[data-layout="compact"] #new-private { order: 13; }
 :root[data-layout="compact"] #stats-btn { order: 15; }
+:root[data-layout="compact"] #more { order: 15; }
 :root[data-layout="compact"] #settings { order: 16; }
 :root[data-layout="compact"] #window-controls { order: 20; margin-top: 0; }
 
@@ -1358,7 +1372,7 @@ button.pill:hover {
 
 /* ---------- Window of an installed site: back, reload, its name ---------- */
 
-:root[data-app] :is(#tabs, #new-tab, #omnibox, #status-pills, #forward:disabled, #home, #tool-row > .icon-btn:not(#downloads.active)) {
+:root[data-app] :is(#tabs, #new-tab, #omnibox, #status-pills, #forward:disabled, #home, #sidebar-toggle, #rail-right > .icon-btn:not(#downloads.active)) {
   display: none;
 }
 
@@ -1401,24 +1415,17 @@ button.pill:hover {
   height: var(--single-row-h);
   flex: 1 1 auto;
   padding-bottom: 0;
-  padding-left: calc(var(--pad-x) + var(--mac-pad-left));
 }
 
-:root[data-layout="sidebarLeft"] #tool-row .tool-spacer,
-:root[data-layout="sidebarRight"] #tool-row .tool-spacer {
-  display: block;
-  flex: 1 1 0;
-  min-width: 8px;
+/* In the rail and not beside it, or the address bar would leave the middle. */
+:root[data-layout="sidebarLeft"] #rail-left,
+:root[data-layout="sidebarRight"] #rail-left {
+  padding-left: var(--mac-pad-left);
 }
 
-:root[data-layout="sidebarLeft"][data-omnibox-style="full"] #tool-row #tool-spacer-left,
-:root[data-layout="sidebarRight"][data-omnibox-style="full"] #tool-row #tool-spacer-left {
-  display: none;
-}
-
-:root[data-layout="sidebarLeft"][data-omnibox-style="full"] #tool-row #tool-spacer-right,
-:root[data-layout="sidebarRight"][data-omnibox-style="full"] #tool-row #tool-spacer-right {
-  flex: 0 0 24px;
+/* The window is moved by it: there is always some. */
+:root[data-layout="sidebarLeft"] #tool-spacer-right,
+:root[data-layout="sidebarRight"] #tool-spacer-right {
   min-width: 16px;
 }
 
@@ -1988,7 +1995,7 @@ button.pill:hover {
    gives way is reachable elsewhere: shortcuts, Settings and the New Tab menu. */
 
 @media (max-width: 1160px) {
-  :root[data-layout="compact"] :is(#stats-btn, #new-private, #energy-indicator, #sleep-indicator, #tab-count, #bookmarks-btn, #split-btn, #capture, #time-machine, .extension-btn) {
+  :root[data-layout="compact"] :is(#energy-indicator, #sleep-indicator) {
     display: none;
   }
 }
@@ -2004,21 +2011,15 @@ button.pill:hover {
 }
 
 @media (max-width: 800px) {
-  :root[data-layout="compact"] :is(#forward, #tab-search, #shield, #split-swap, #downloads:not(.active), #extensions),
-  .extension-btn,
+  :root[data-layout="compact"] #split-swap,
   #add-extension span,
-  #tab-count,
-  #bookmarks-btn,
-  #split-btn,
-  #capture,
-  #time-machine,
   #energy-indicator,
   #sleep-indicator,
   #update-pill:not(.ready) {
     display: none;
   }
 
-  :root:not([data-layout="standard"]) #omnibox {
+  :root[data-layout="compact"] #omnibox {
     min-width: 96px;
   }
 
@@ -2030,8 +2031,24 @@ button.pill:hover {
 
 /* Side tabs leave the bar to the toolbar, so its buttons give way much later. */
 @media (max-width: 680px) {
-  :root:not([data-layout="compact"], [data-layout="standard"]) :is(#stats-btn, #new-private, #split-swap, #tab-search) {
+  :root:not([data-layout="compact"], [data-layout="standard"]) #split-swap {
     display: none;
+  }
+}
+
+/* The narrowest windows, where the window's own buttons are in the row of the address bar: closer
+   together, whatever the density. The heights stay, because Rust counts with them. */
+@media (max-width: 640px) {
+  :root:not([data-layout="standard"]) #tool-row {
+    --gap: 3px;
+  }
+
+  :root:not([data-layout="standard"]) #tool-row .icon-btn {
+    width: 28px;
+  }
+
+  :root:not([data-layout="standard"]) #tool-row .win-btn {
+    width: 40px;
   }
 }
 

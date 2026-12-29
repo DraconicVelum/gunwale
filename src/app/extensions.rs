@@ -81,6 +81,8 @@ pub(super) struct ExtensionPanels {
     /// To run in the panel once its page is there: it can't show anything before.
     first: Option<String>,
     closed: Option<(String, Instant)>,
+    /// What the page of the open panel asked for. Zero until it did.
+    size: (f64, f64),
     /// It starts again with what the person allowed. `true`: its panel comes back then.
     restarts: Option<(String, bool)>,
     /// When to ask the stores.
@@ -647,6 +649,7 @@ impl Browser {
             return;
         };
         self.hide_overlay();
+        self.extensions.size = (0.0, 0.0);
         self.extensions.first = first;
         if let Err(e) = self.views.open_panel(id, &url, script) {
             tracing::error!("the panel of an extension did not open: {e}");
@@ -661,6 +664,25 @@ impl Browser {
         self.chrome_dirty |= open.is_some();
         self.extensions.closed = open.map(|id| (id, Instant::now()));
         self.views.close_panel()
+    }
+
+    /// Its panel, as large as it said, under the toolbar.
+    pub(super) fn place_extension(&mut self) {
+        let (width, height) = self.extensions.size;
+        if width <= 0.0 {
+            return;
+        }
+        let (_, window) = self.views.window_size();
+        let anchor = self.top_right_anchor(width);
+        let height = height.min(window - anchor.y - 8.0).max(1.0);
+        self.views.place_panel(LogicalRect { height, ..anchor });
+    }
+
+    /// A pinned one in the menu of the buttons without room.
+    pub(super) fn extension_row(&self, id: &str) -> Option<Value> {
+        self.extension(id, |e| {
+            json!({ "label": e.now.name, "image": e.now.icon, "pinned": e.pinned, "action": "useExtension", "value": e.id })
+        })
     }
 
     pub(super) fn on_extension_panel(&mut self, news: PanelNews) {
@@ -679,10 +701,8 @@ impl Browser {
             }
             // The page that only tells of the click shows nothing.
             PanelNews::Size(width, height) if self.extensions.first.is_none() => {
-                let (_, window) = self.views.window_size();
-                let anchor = self.top_right_anchor(width);
-                let height = height.min(window - anchor.y - 8.0).max(1.0);
-                self.views.place_panel(LogicalRect { height, ..anchor });
+                self.extensions.size = (width, height);
+                self.place_extension();
             }
             // Another program has the keyboard, or a question of the engine about this extension.
             PanelNews::Over(false) if !platform::is_active(&self.views.window) => {}

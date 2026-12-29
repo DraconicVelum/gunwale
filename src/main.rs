@@ -583,7 +583,7 @@ fn main() {
                 }
                 WindowEvent::Resized(_) => {
                     if let Some(b) = windows.get_mut(&window_id) {
-                        b.relayout();
+                        b.resized();
                     }
                 }
                 WindowEvent::ScaleFactorChanged { .. } => {
