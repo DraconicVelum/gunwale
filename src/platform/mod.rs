@@ -70,6 +70,7 @@ use std::rc::Rc;
 
 use crate::keys::Pressed;
 use crate::loads::{LoadId, LoadSeq};
+use crate::prompts::Question;
 use crate::adblock::{NativeFilter, ResourceType};
 
 mod instance;
@@ -92,6 +93,8 @@ mod linux_copy;
 mod linux_egl;
 #[cfg(target_os = "linux")]
 mod linux_engine_end;
+#[cfg(target_os = "linux")]
+mod linux_questions;
 #[cfg(target_os = "linux")]
 pub use keyring::keyring;
 #[cfg(target_os = "linux")]
@@ -117,6 +120,10 @@ pub use windows_downloads::{
 };
 #[cfg(target_os = "windows")]
 pub use windows_edge::DrawerEdge;
+#[cfg(target_os = "windows")]
+mod windows_questions;
+#[cfg(target_os = "windows")]
+pub use windows_questions::{OWN_QUESTIONS, engine_answers, forget_answer, open_in_program};
 #[cfg(target_os = "windows")]
 mod windows_extensions;
 #[cfg(target_os = "windows")]
@@ -177,6 +184,19 @@ mod no_extensions {
 pub use no_extensions::*;
 
 /// Elsewhere the engine asks where a file goes before it writes, and tells the end of each download.
+/// Only WebView2 keeps answers about sites by itself.
+#[cfg(not(target_os = "windows"))]
+mod no_engine_answers {
+    /// Scripts for the pages that take the place of questions of the engine.
+    pub const OWN_QUESTIONS: &str = "";
+
+    pub fn engine_answers(_: &wry::WebView, _: impl FnOnce(Vec<crate::storage::SiteAnswer>) + 'static) {}
+
+    pub fn forget_answer(_: &wry::WebView, _origin: &str, _name: &str) {}
+}
+#[cfg(not(target_os = "windows"))]
+pub use no_engine_answers::*;
+
 #[cfg(not(target_os = "windows"))]
 mod no_offers {
     use std::path::Path;
@@ -212,6 +232,8 @@ mod macos_loads;
 mod macos_menu;
 #[cfg(target_os = "macos")]
 mod macos_popups;
+#[cfg(target_os = "macos")]
+mod macos_questions;
 #[cfg(target_os = "macos")]
 pub use macos::*;
 #[cfg(target_os = "macos")]
@@ -545,6 +567,8 @@ pub enum TabSignal {
     /// An element of the page fills it now (a video in full screen), or no longer does. WebView2 leaves
     /// the window to us, WebKitGTK the bars around the page. (WKWebView does all of it.)
     FullScreen(bool),
+    /// The page wants the person to answer something. The engine waits for [`crate::prompts::settle`].
+    Asks(Question),
     /// The address of the page, or its place in the history, may have changed without a load.
     AddressChanged,
     /// The content blocker stopped a request on this page.

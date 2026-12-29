@@ -303,6 +303,26 @@ pub enum IpcMessage {
         #[serde(default)]
         entry_id: Option<i64>,
     },
+    /// What the person answered to the question of a page (Overlay only).
+    PromptAnswer {
+        id: u64,
+        yes: bool,
+        #[serde(default)]
+        remember: bool,
+        /// No more messages from this page.
+        #[serde(default)]
+        stop: bool,
+        #[serde(default)]
+        text: String,
+        #[serde(default)]
+        password: String,
+    },
+    /// What was decided for each site (Settings only), and one of them taken back.
+    GetSiteAnswers,
+    ForgetSiteAnswer {
+        origin: String,
+        name: String,
+    },
     /// Launch the native uninstaller (Settings only).
     UninstallApp {
         delete_data: bool,
@@ -651,6 +671,13 @@ pub enum IpcMessage {
     },
     /// The person clicked, typed or scrolled in the page of a tab (any tab, with its token).
     PageUsed {
+        token: String,
+    },
+    /// The site wants to open the links of this kind (`navigator.registerProtocolHandler`; any tab, with
+    /// its token).
+    AskHandler {
+        scheme: String,
+        url: String,
         token: String,
     },
     /// The person wrote in a field of the page, for the first time since it opened (any tab, with its
@@ -1020,6 +1047,8 @@ impl IpcMessage {
                 // Counts once its token is checked.
                 | Self::PageUsed { .. }
                 | Self::PageTyped { .. }
+                | Self::AskHandler { .. }
+                | Self::GetSiteAnswers
                 | Self::NewTabShown { .. }
                 | Self::TabHover { .. }
                 | Self::TabHoverEnd
@@ -1105,6 +1134,8 @@ impl IpcMessage {
             | Self::VaultDeleteDocument { .. }
             | Self::VaultWipeAll { .. }
             | Self::PasswordPromptAction { .. }
+            | Self::GetSiteAnswers
+            | Self::ForgetSiteAnswer { .. }
             // Neither saves nor shows anything there.
             | Self::TimeMachine { .. } => false,
             // Its page asks by itself, and gets nothing.
@@ -1161,6 +1192,8 @@ impl IpcMessage {
             | Self::PageDrawn { .. }
             | Self::PageUsed { .. }
             | Self::PageTyped { .. }
+            | Self::PromptAnswer { .. }
+            | Self::AskHandler { .. }
             | Self::NewTabShown { .. }
             | Self::FocusPage => true,
 
@@ -1291,6 +1324,7 @@ pub fn authorize(cap: Capability, body: &str, tab_token: Option<&str>) -> Result
             | IpcMessage::PageDrawn { token }
             | IpcMessage::PageUsed { token }
             | IpcMessage::PageTyped { token }
+            | IpcMessage::AskHandler { token, .. }
             | IpcMessage::LinkClicked { token, .. } => Some(token.as_str()),
             _ => return Err(Denied::NotAllowed),
         };
@@ -1320,6 +1354,9 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
     }
     if let M::Extension { act, .. } = msg {
         return act.is_allowed(cap);
+    }
+    if matches!(msg, M::AskHandler { .. }) {
+        return cap == Capability::Web;
     }
     if matches!(msg, M::PageDrawn { .. } | M::PageUsed { .. } | M::PageTyped { .. } | M::LinkClicked { .. }) {
         return !matches!(cap, Capability::Chrome | Capability::Overlay);
@@ -1437,11 +1474,14 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
                 | M::ReopenClosedAt { .. }
                 | M::ContextMenuAction { .. }
                 | M::PasswordPromptAction { .. }
+                | M::PromptAnswer { .. }
                 | M::CloseWindowNow { .. }
         ),
         Capability::Settings => matches!(
             msg,
             M::GetState
+                | M::GetSiteAnswers
+                | M::ForgetSiteAnswer { .. }
                 | M::NewTab { .. }
                 | M::SaveConfig { .. }
                 | M::ResetConfig
@@ -1994,6 +2034,25 @@ mod tests {
         }
     }
 
+    /// Only a website asks to open the links of a kind, and only Settings sees and takes back what was decided.
+    #[test]
+    fn questions_and_answers_of_sites_go_one_way() {
+        let asks = r#"{"cmd":"askHandler","scheme":"mailto","url":"https://a.com/?to=%s","token":"t"}"#;
+        assert!(authorize(Capability::Web, asks, Some("t")).is_ok_and(|msg| !msg.is_action()));
+        assert_eq!(authorize(Capability::Web, asks, Some("other")), Err(Denied::BadToken));
+        let mine = [r#"{"cmd":"getSiteAnswers"}"#, r#"{"cmd":"forgetSiteAnswer","origin":"https://a.com","name":"camera"}"#];
+        for cap in [Capability::Chrome, Capability::Overlay, Capability::About, Capability::Stats] {
+            assert_eq!(authorize(cap, asks, Some("t")), Err(Denied::NotAllowed), "{cap:?}");
+            for msg in mine {
+                assert_eq!(authorize(cap, msg, None), Err(Denied::NotAllowed), "{cap:?}: {msg}");
+            }
+        }
+        for msg in mine {
+            assert_eq!(authorize(Capability::Web, msg, Some("t")), Err(Denied::NotAllowed), "{msg}");
+            assert!(authorize(Capability::Settings, msg, None).is_ok_and(|msg| !msg.allowed_in_private()), "{msg}");
+        }
+    }
+
     #[test]
     fn internal_pages_have_narrow_capabilities() {
         let save = r#"{"cmd":"saveConfig","config":{}}"#;
@@ -2299,6 +2358,7 @@ mod tests {
             r#"{"cmd":"contextMenuAction","action":"reload"}"#,
             r#"{"cmd":"closeWindowNow","askAgain":false}"#,
             r#"{"cmd":"passwordPromptAction","action":"notNow","origin":"https://a.com"}"#,
+            r#"{"cmd":"promptAnswer","id":1,"yes":true,"remember":true}"#,
         ] {
             assert!(authorize(Capability::Overlay, ov_cmd, None).is_ok(), "{ov_cmd}");
             for denied_cap in [Capability::Web, Capability::Chrome, Capability::Settings, Capability::Stats] {

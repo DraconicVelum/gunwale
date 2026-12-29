@@ -32,9 +32,9 @@ use webkit2gtk::ffi as wk;
 use webkit2gtk::{
     CacheModel, ContextMenuExt, CookieAcceptPolicy, CookieManagerExt, DownloadExt, HardwareAccelerationPolicy,
     HitTestResultExt, LoadEvent,
-    NavigationPolicyDecision, NavigationPolicyDecisionExt, NavigationType, NetworkError, PermissionRequestExt, PluginError, PolicyDecisionExt, PolicyDecisionType,
-    PolicyError, ResponsePolicyDecision, ResponsePolicyDecisionExt, ScriptDialogType, SettingsExt, URIRequestExt, URIResponseExt,
-    UserContentInjectedFrames, UserContentManagerExt, UserMediaPermissionRequestExt, UserMessage, UserMessageExt,
+    NavigationPolicyDecision, NavigationPolicyDecisionExt, NavigationType, NetworkError, PluginError, PolicyDecisionExt, PolicyDecisionType,
+    PolicyError, ResponsePolicyDecision, ResponsePolicyDecisionExt, SettingsExt, URIRequestExt, URIResponseExt,
+    UserContentInjectedFrames, UserContentManagerExt, UserMessage, UserMessageExt,
     UserScript, UserScriptInjectionTime, WebContextExt,
     WebProcessTerminationReason,
     WebViewExt, WebsiteDataManagerExtManual, WebsiteDataTypes, WindowPropertiesExt,
@@ -46,15 +46,16 @@ use super::{
     AddressWatch, ClearKinds, Cut, DownloadHooks, EngineOptions, Enough, FilesDone, LinkClick, MemoryDone, NativeFilterFn, PageText,
     PictureDone, PrivacyRequestPolicy, TabHooks, TabSignal,
     TitlebarMetrics, WebContextMenuInfo, WindowEventSignal, WindowThemeColors, linux_chooser, linux_copy, linux_egl,
+    linux_questions::{self, PermissionAnswers},
 };
 use crate::adblock::NativeFilter;
 use crate::config::Paths;
-use crate::dialogs::{self, Dialog, DialogGuard};
 use crate::drawer;
 use crate::energy::PowerStatus;
 use crate::keys::{self, Combo, Key};
 use crate::loads::{LoadEnd, LoadTracker};
 use crate::memory::{PageMemory, Pressure};
+use crate::prompts::{self, Ask, Question};
 use crate::timemachine::files::PageFiles;
 
 /// WebKitGTK popups are created natively (see [`Engine::attach_tab`]).
@@ -471,7 +472,7 @@ fn key_of(event: &gdk::EventKey) -> Option<Key> {
 }
 
 /// What the browser does with the keys of this event.
-fn keys_pressed(event: &gdk::EventKey) -> Option<keys::Pressed> {
+pub(super) fn keys_pressed(event: &gdk::EventKey) -> Option<keys::Pressed> {
     use gdk::ModifierType as Held;
     let held = event.state();
     // The right Alt key writes letters on many keyboards, and the desktop has the key with the logo.
@@ -808,6 +809,16 @@ pub fn focus_view(view: &WebView) {
     let wv = view.webview();
     wv.grab_focus();
     glib::idle_add_local_once(move || wv.grab_focus());
+}
+
+/// Whether what is typed goes to `view`, or does once its window is active again.
+pub fn has_keyboard(_window: &Window, view: &WebView) -> bool {
+    view.webview().is_focus()
+}
+
+/// An address that is for another program, from [`prompts::outside_address`].
+pub fn open_in_program(address: &str) -> bool {
+    spawn_detached("xdg-open", &[address.as_ref()])
 }
 
 /// GTK doesn't activate a window because a view in it asks for the keyboard.
@@ -1667,11 +1678,7 @@ impl Engine {
         });
 
         self.attach_menu(view, Rc::clone(&hooks.signal));
-        limit_dialogs(&wv, &hooks);
-
-        // Permission guard: silently deny invasive permission requests when enabled, else ask.
-        // (WebKitGTK has no prompt of its own: what nobody answers is refused.)
-        guard_permissions(&wv, &hooks, &self.permissions);
+        linux_questions::attach(&wv, &hooks);
 
         // Our own error page on TLS or load errors.
         // WebKit has no ids for loads: count the ones that start. It reports the main frame only.
@@ -2074,20 +2081,6 @@ fn swipe_when_used(wv: &webkit2gtk::WebView) {
     });
 }
 
-fn guard_permissions(wv: &webkit2gtk::WebView, hooks: &TabHooks, answers: &PermissionAnswers) {
-    let (policy, text, answers) = (Rc::clone(&hooks.privacy_policy), Rc::clone(&hooks.text), Rc::clone(answers));
-    wv.connect_permission_request(move |wv, request| {
-        // The engine decides the rest: the pointer lock of games works, the others are refused.
-        let Some(question) = permission_question(request) else { return false };
-        if (policy)().clipboard_permissions_guard {
-            request.deny();
-        } else {
-            ask_permission(wv, request, question, &text, &answers);
-        }
-        true
-    });
-}
-
 /// `create` signal: `target="_blank"` links become tabs; `window.open()`
 /// becomes a small window if the page asked for a sized popup (sign-in
 /// flows), otherwise a tab.
@@ -2126,8 +2119,7 @@ fn create_popup(
     let popup = webkit2gtk::WebView::with_related_view(opener);
     linux_chooser::attach(&popup, Rc::clone(&hooks.text));
     linux_copy::give_pictures(&popup);
-    guard_permissions(&popup, &hooks, &answers);
-    limit_dialogs(&popup, &hooks);
+    linux_questions::attach_window(&popup, &hooks, &answers);
     let text = Rc::clone(&hooks.text);
     popup.connect_load_failed_with_tls_errors(move |popup, url, _, _| {
         let host = crate::navigation::host_of(url).unwrap_or_default();
@@ -2239,7 +2231,7 @@ fn decide_navigation_of(
     may_load: Rc<dyn Fn(&str) -> bool>,
     signal: Rc<dyn Fn(TabSignal)>,
 ) {
-    view.connect_decide_policy(move |_, decision, kind| {
+    view.connect_decide_policy(move |view, decision, kind| {
         if !matches!(kind, PolicyDecisionType::NavigationAction | PolicyDecisionType::NewWindowAction) {
             return false;
         }
@@ -2264,13 +2256,20 @@ fn decide_navigation_of(
                 return true;
             }
         }
-        if kind == PolicyDecisionType::NewWindowAction {
+        let is_outside = prompts::outside_address(&url).is_some();
+        if kind == PolicyDecisionType::NewWindowAction && !is_outside {
             return false; // `on_create` answers
         }
-        if may_load(&url) {
-            decision.use_();
-        } else {
+        if !may_load(&url) {
             decision.ignore();
+        } else if is_outside {
+            decision.ignore();
+            let clicked = action.is_user_gesture();
+            let address = view.uri().unwrap_or_default().to_string();
+            let ask = Ask::Outside { url: url.to_string(), clicked };
+            signal(TabSignal::Asks(Question { id: prompts::hold(|_| {}), address, ask }));
+        } else {
+            decision.use_();
         }
         true
     });
@@ -2378,194 +2377,6 @@ fn ask_where_to_save(folder: &Path, name: &str) -> Option<PathBuf> {
         .find(|w| w.is_active());
     let name = crate::downloads::sanitize_file_name(name);
     linux_chooser::pick(parent.as_ref(), gtk::FileChooserAction::Save, Some(folder), &name)
-}
-
-/// What the person answered to `(origin, question)` since the window opened.
-type PermissionAnswers = Rc<RefCell<HashMap<(String, &'static str), bool>>>;
-
-/// The engine shows the messages of a page, one after the other for as long as the page wants.
-/// From the third in a row on they are ours, with the choice of refusing the rest.
-fn limit_dialogs(wv: &webkit2gtk::WebView, hooks: &TabHooks) {
-    let guard = Rc::new(RefCell::new(DialogGuard::default()));
-    let page = Rc::clone(&guard);
-    wv.connect_load_changed(move |_, event| {
-        if event == LoadEvent::Committed {
-            page.borrow_mut().new_page();
-        }
-    });
-    let text = Rc::clone(&hooks.text);
-    wv.connect_script_dialog(move |wv, dialog| {
-        if !matches!(dialog.dialog_type(), ScriptDialogType::Alert | ScriptDialogType::Confirm | ScriptDialogType::Prompt) {
-            return false;
-        }
-        let answer = guard.borrow_mut().opens(Instant::now());
-        match answer {
-            Dialog::Plain => return false,
-            Dialog::WithChoice => show_dialog(wv, dialog, &guard, &text),
-            // Closed without an answer: the same as "Cancel".
-            Dialog::Refused => {}
-        }
-        true
-    });
-}
-
-/// A message of the page with "stop showing more". The rest of the window keeps working meanwhile,
-/// so the tab can be closed or left.
-fn show_dialog(
-    view: &webkit2gtk::WebView,
-    page_dialog: &webkit2gtk::ScriptDialog,
-    guard: &Rc<RefCell<DialogGuard>>,
-    text: &Rc<dyn Fn(&str) -> String>,
-) {
-    let kind = page_dialog.dialog_type();
-    let site = view.uri().and_then(|uri| crate::navigation::host_of(&uri)).unwrap_or_default();
-    let window = view.toplevel().and_then(|w| w.downcast::<gtk::Window>().ok());
-    let dialog = gtk::MessageDialog::new(
-        window.as_ref(),
-        gtk::DialogFlags::DESTROY_WITH_PARENT,
-        gtk::MessageType::Other,
-        gtk::ButtonsType::None,
-        &text("dialogs.from").replace("{site}", &site),
-    );
-    let message = page_dialog.message().unwrap_or_default();
-    dialog.set_secondary_text(Some(crate::tabs::cut(&message, dialogs::MESSAGE_LIMIT)));
-    if kind != ScriptDialogType::Alert {
-        dialog.add_button(&text("dialogs.cancel"), gtk::ResponseType::Cancel);
-    }
-    dialog.add_button(&text("dialogs.ok"), gtk::ResponseType::Ok);
-    dialog.set_default_response(gtk::ResponseType::Ok);
-    let area = dialog.content_area();
-    let answer = (kind == ScriptDialogType::Prompt).then(|| {
-        let entry = gtk::Entry::new();
-        entry.set_text(&page_dialog.prompt_get_default_text().unwrap_or_default());
-        entry.set_activates_default(true);
-        area.add(&entry);
-        entry
-    });
-    let stop = gtk::CheckButton::with_label(&text("dialogs.stop"));
-    area.add(&stop);
-    area.show_all();
-
-    // Only on screen with its tab, and gone with it. The page waits until the message is closed.
-    let (hidden, shown, gone) = (dialog.downgrade(), dialog.downgrade(), dialog.downgrade());
-    let handlers = Cell::new(Some([
-        view.connect_unmap(move |_| hidden.upgrade().iter().for_each(|d| d.hide())),
-        view.connect_map(move |_| shown.upgrade().iter().for_each(|d| d.show())),
-        view.connect_destroy(move |_| gone.upgrade().iter().for_each(|d| d.response(gtk::ResponseType::DeleteEvent))),
-    ]));
-    // The shortcuts work from here too: the window gets the keys again.
-    dialog.connect_key_press_event(move |_, event| match (&window, keys_pressed(event)) {
-        (Some(window), Some(_)) => {
-            window.event(event);
-            glib::Propagation::Stop
-        }
-        _ => glib::Propagation::Proceed,
-    });
-    let (guard, view, page_dialog) = (Rc::clone(guard), view.downgrade(), page_dialog.clone());
-    dialog.connect_response(move |dialog, response| {
-        let Some(handlers) = handlers.take() else { return };
-        if let Some(view) = view.upgrade() {
-            for handler in handlers {
-                view.disconnect(handler);
-            }
-        }
-        guard.borrow_mut().closed(Instant::now(), stop.is_active());
-        if response == gtk::ResponseType::Ok {
-            match (&answer, kind) {
-                (Some(entry), _) => page_dialog.prompt_set_text(&entry.text()),
-                (None, ScriptDialogType::Confirm) => page_dialog.confirm_set_confirmed(true),
-                _ => {}
-            }
-        }
-        page_dialog.close();
-        // SAFETY: the dialog is not used after this, its last event.
-        unsafe { dialog.destroy() };
-    });
-    dialog.show();
-}
-
-/// The locale key of the question for a request that people have to decide, as on Windows.
-fn permission_question(request: &webkit2gtk::PermissionRequest) -> Option<&'static str> {
-    if request.is::<webkit2gtk::GeolocationPermissionRequest>() {
-        return Some("permissions.location");
-    }
-    if request.is::<webkit2gtk::NotificationPermissionRequest>() {
-        return Some("permissions.notifications");
-    }
-    let media = request.downcast_ref::<webkit2gtk::UserMediaPermissionRequest>()?;
-    match (media.is_for_video_device(), media.is_for_audio_device()) {
-        (true, true) => Some("permissions.cameraAndMicrophone"),
-        (true, false) => Some("permissions.camera"),
-        (false, true) => Some("permissions.microphone"),
-        (false, false) => None,
-    }
-}
-
-fn answer_permission(request: &webkit2gtk::PermissionRequest, allow: bool) {
-    if allow {
-        request.allow();
-    } else {
-        request.deny();
-    }
-}
-
-/// The page that asks: its origin, under which the answer is kept, and how the question names it. An answer
-/// for `https://a.example` says nothing about `http://a.example` or another port, which can be somebody else.
-/// A file of the disk is asked about each time, and other pages without a site get nothing.
-///
-/// WebKit doesn't tell which frame asks, and it refuses the frames of other sites by itself unless the
-/// page passes the right on to them (`allow="camera"`): then the page is the one to ask about.
-fn who_asks(address: &str) -> Option<(Option<String>, String)> {
-    let page = url::Url::parse(address).ok()?;
-    match page.scheme() {
-        "http" | "https" => {
-            let origin = page.origin().ascii_serialization();
-            let name = origin.strip_prefix("https://").unwrap_or(&origin).to_string();
-            Some((Some(origin), name))
-        }
-        "file" => Some((None, page.path().chars().take(100).collect())),
-        _ => None,
-    }
-}
-
-fn ask_permission(
-    view: &webkit2gtk::WebView,
-    request: &webkit2gtk::PermissionRequest,
-    question: &'static str,
-    text: &Rc<dyn Fn(&str) -> String>,
-    answers: &PermissionAnswers,
-) {
-    let Some((origin, site)) = view.uri().and_then(|uri| who_asks(&uri)) else {
-        return answer_permission(request, false);
-    };
-    let known = origin.map(|origin| (origin, question));
-    if let Some(allow) = known.as_ref().and_then(|known| answers.borrow().get(known).copied()) {
-        answer_permission(request, allow);
-        return;
-    }
-    let window = view.toplevel().and_then(|w| w.downcast::<gtk::Window>().ok());
-    let dialog = gtk::MessageDialog::new(
-        window.as_ref(),
-        gtk::DialogFlags::MODAL | gtk::DialogFlags::DESTROY_WITH_PARENT,
-        gtk::MessageType::Question,
-        gtk::ButtonsType::None,
-        &text(question).replace("{site}", &site),
-    );
-    dialog.add_button(&text("permissions.block"), gtk::ResponseType::Reject);
-    dialog.add_button(&text("permissions.allow"), gtk::ResponseType::Accept);
-    dialog.set_default_response(gtk::ResponseType::Reject);
-    let (request, answers) = (request.clone(), Rc::clone(answers));
-    dialog.connect_response(move |dialog, response| {
-        let allow = response == gtk::ResponseType::Accept;
-        // Closing the question answers it only this time.
-        if let Some(known) = known.clone().filter(|_| allow || response == gtk::ResponseType::Reject) {
-            answers.borrow_mut().insert(known, allow);
-        }
-        answer_permission(&request, allow);
-        // SAFETY: the dialog is not used after this, its last event.
-        unsafe { dialog.destroy() };
-    });
-    dialog.show();
 }
 
 /// Remove every `decide-destination` handler connected to this download so far.
@@ -2754,23 +2565,6 @@ fn pressure_in(meminfo: &str) -> Pressure {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_permission_is_for_one_origin() {
-        let key = |address: &str| who_asks(address).and_then(|(origin, _)| origin);
-        let name = |address: &str| who_asks(address).map(|(_, name)| name).unwrap_or_default();
-        assert_eq!(key("https://a.example/x?y#z").as_deref(), Some("https://a.example"));
-        assert_eq!(key("https://a.example:443/"), key("https://a.example/other"));
-        for other in ["http://a.example/", "https://a.example:8443/", "https://b.a.example/"] {
-            assert_ne!(key(other), key("https://a.example/"), "{other}");
-        }
-        assert_eq!(name("https://a.example/x"), "a.example");
-        assert_eq!(name("http://localhost:3000/x"), "http://localhost:3000", "the question says what is unusual");
-        assert_eq!(who_asks("file:///home/a/page.html"), Some((None, "/home/a/page.html".into())), "asked each time");
-        for nobody in ["about:blank", "data:text/html,x", "blob:null/1", ""] {
-            assert_eq!(who_asks(nobody), None, "{nobody}");
-        }
-    }
 
     #[test]
     fn american_keys_by_number() {

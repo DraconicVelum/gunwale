@@ -409,6 +409,22 @@ const LINK_CLICK_SCRIPT: &str = r#"
   window.addEventListener("click", clicked, true);
   window.addEventListener("auxclick", clicked, true);"#;
 
+/// Part of [`shortcut_script`] where the engine would ask by itself whether a site may open the links of a
+/// kind ([`platform::OWN_QUESTIONS`]). It asks after a click only, and so do we. What it was allowed to keep
+/// before goes, or nobody could take it back.
+const HANDLER_SCRIPT: &str = r#"
+  var nav = window.Navigator && window.Navigator.prototype;
+  if (nav && nav.registerProtocolHandler) {
+    var text = String, quote = JSON.stringify, Address = window.URL, forget = nav.unregisterProtocolHandler;
+    nav.registerProtocolHandler = function registerProtocolHandler(scheme, url) {
+      scheme = text(scheme).toLowerCase();
+      url = new Address(url, document.baseURI).href;
+      try { forget.call(navigator, scheme, url); } catch (_) {}
+      if (navigator.userActivation && !navigator.userActivation.isActive) return;
+      send('{"cmd":"askHandler","scheme":' + quote(scheme) + ',"url":' + quote(text(url)) + ',"token":"' + TOKEN + '"}');
+    };
+  }"#;
+
 /// Part of [`shortcut_script`] where the program doesn't see the clicks and keys of a page
 /// (`platform::SEES_INPUT`): the page tells, at most once in [`TOLD_EVERY`]. Scrolling counts only
 /// `until` that time (Unix milliseconds): after it no update restarts the browser by itself any more.
@@ -552,12 +568,13 @@ fn shortcut_script(token: &str, used_until: u64) -> String {
         token,
         if platform::TELLS_LINK_CLICKS { "" } else { LINK_CLICK_SCRIPT },
         if platform::SHOWS_BEFORE_DRAWING { DRAWN_SCRIPT } else { "" },
+        if platform::OWN_QUESTIONS.is_empty() { "" } else { HANDLER_SCRIPT },
         &if platform::SEES_INPUT { String::new() } else { used_script(used_until) },
     )
 }
 
 /// The parts of [`shortcut_script`] share one closure, and so their names.
-fn page_script(token: &str, clicks: &str, drawn: &str, used: &str) -> String {
+fn page_script(token: &str, clicks: &str, drawn: &str, handlers: &str, used: &str) -> String {
     format!(
         r#"(function () {{
   "use strict";
@@ -587,7 +604,7 @@ fn page_script(token: &str, clicks: &str, drawn: &str, used: &str) -> String {
       typed = true;
       send('{{"cmd":"pageTyped","token":"' + TOKEN + '"}}');
     }}
-  }}, true);{clicks}{drawn}{used}
+  }}, true);{clicks}{drawn}{handlers}{used}
 }})();"#
     )
 }
@@ -1042,7 +1059,7 @@ impl Views {
                 let mut builder =
                     builder.with_devtools(true).with_initialization_script_for_main_only(shortcuts, true);
                 // Performance rule: inject zero bytes when a script is empty. In frames too.
-                for script in [privacy_script, video_script, platform::HIDE_PASSKEYS].into_iter().filter(|script| !script.is_empty()) {
+                for script in [privacy_script, video_script, platform::HIDE_PASSKEYS, platform::OWN_QUESTIONS].into_iter().filter(|script| !script.is_empty()) {
                     builder = builder.with_initialization_script(script);
                 }
                 if !self.is_private && inject_login_detector {
@@ -1368,6 +1385,44 @@ impl Views {
 
     pub fn focus_chrome(&self) {
         platform::focus_view(&self.chrome);
+    }
+
+    /// Whether what is typed goes to the top bar.
+    pub fn chrome_has_keyboard(&self) -> bool {
+        platform::has_keyboard(&self.window, &self.chrome)
+    }
+
+    pub fn overlay_has_keyboard(&self) -> bool {
+        self.overlay.as_ref().is_some_and(|o| platform::has_keyboard(&self.window, &o.view))
+    }
+
+    /// Where the page of `tab` is, or goes, in the window.
+    pub fn page_area(&self, layout: Layout, tab: TabId) -> LogicalRect {
+        let half = self.split.filter(|sv| sv.has(tab) && !layout.alone).map(|sv| {
+            let (first, second) = split_rects(&self.window, layout, sv);
+            if sv.primary == tab { first } else { second }
+        });
+        let area = half.unwrap_or_else(|| content_rect(&self.window, layout));
+        let scale = self.window.scale_factor();
+        let (at, size) = (area.position.to_logical::<f64>(scale), area.size.to_logical::<f64>(scale));
+        LogicalRect { x: at.x, y: at.y, width: size.width, height: size.height }
+    }
+
+    /// The answers about sites that the engine keeps by itself: `tab` gets them as an event.
+    pub fn engine_answers(&mut self, tab: TabId) {
+        let (proxy, window) = (self.proxy.clone(), self.window_id);
+        if let Ok((needed, view)) = self.lasting_site_view() {
+            platform::engine_answers(view, move |answers| {
+                let _ = proxy.send_event(UserEvent::EngineAnswers { window, tab, answers });
+                drop(needed);
+            });
+        }
+    }
+
+    pub fn forget_answer(&mut self, origin: &str, name: &str) {
+        if let Ok((_, view)) = self.lasting_site_view() {
+            platform::forget_answer(view, origin, name);
+        }
     }
 
     /// The two tabs that share the window from now on. Returns the ones that did until now.
@@ -2065,7 +2120,7 @@ mod tests {
             clock += 5000;
             said.push(fire("pointerover", body, false), fire("pointerover", frame, false));
             JSON.stringify(said);"#;
-        let script = page_script("t", LINK_CLICK_SCRIPT, DRAWN_SCRIPT, &used_script(0));
+        let script = page_script("t", LINK_CLICK_SCRIPT, DRAWN_SCRIPT, HANDLER_SCRIPT, &used_script(0));
         let context = Context::new();
         let mut answer = String::new();
         for code in [PAGE, "var clock = 1e6; Date.now = function () { return clock; };", &script, TEST] {
@@ -2075,6 +2130,48 @@ mod tests {
             }
         }
         assert_eq!(answer, r#"["","","","pageUsed","","pageUsed"]"#);
+    }
+
+    /// The engine never hears of it, or it would ask in a window of its own.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_site_that_wants_the_links_of_a_kind_asks_us() {
+        use javascriptcore::{Context, ContextExt, ExceptionExt};
+        const PAGE: &str = r#"
+            var sent = [], engine = [];
+            function Navigator() { this.userActivation = { isActive: false }; }
+            Navigator.prototype.registerProtocolHandler = function () { engine.push("asked"); };
+            Navigator.prototype.unregisterProtocolHandler = function (scheme, url) { engine.push(scheme + " " + url); };
+            var navigator = new Navigator(), document = { baseURI: "https://mail.example/inbox/" };
+            function URL(url, base) { this.href = base + url; }
+            var window = {
+              Navigator: Navigator, URL: URL,
+              addEventListener: function () {},
+              webkit: { messageHandlers: { ipc: { postMessage: function (text) { sent.push(text); } } } }
+            };"#;
+        const TEST: &str = r#"
+            navigator.registerProtocolHandler("mailto", "?to=%s");
+            var quiet = sent.length;
+            navigator.userActivation.isActive = true;
+            navigator.registerProtocolHandler("MAILTO", "?\"to=%s");
+            JSON.stringify([quiet, sent.map(JSON.parse), engine]);"#;
+        let script = page_script("t", "", "", HANDLER_SCRIPT, "");
+        let context = Context::new();
+        let mut answer = String::new();
+        for code in [PAGE, &script, TEST] {
+            answer = context.evaluate(code).map(|a| a.to_string()).unwrap_or_default();
+            if let Some(e) = context.exception() {
+                panic!("{}", e.report().unwrap_or_default());
+            }
+        }
+        let answer: serde_json::Value = serde_json::from_str(&answer).expect("an answer");
+        assert_eq!(answer[0], 0, "without a click nobody is asked");
+        assert_eq!(answer[1], serde_json::json!([{
+            "cmd": "askHandler", "scheme": "mailto", "url": "https://mail.example/inbox/?\"to=%s", "token": "t",
+        }]));
+        let of_the_engine = answer[2].as_array().expect("a list");
+        assert!(of_the_engine.iter().all(|call| call != "asked"), "{of_the_engine:?}");
+        assert_eq!(of_the_engine.len(), 2, "what it kept from before goes: {of_the_engine:?}");
     }
 
     #[test]

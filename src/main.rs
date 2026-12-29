@@ -599,6 +599,7 @@ fn event_window_id(event: &UserEvent) -> Option<WindowId> {
         | UserEvent::Download { window, .. }
         | UserEvent::CardPicture { window, .. }
         | UserEvent::TimeMachine { window, .. }
+        | UserEvent::EngineAnswers { window, .. }
         | UserEvent::TabMemory { window, .. }
         | UserEvent::DrawerMoves { window }
         | UserEvent::WallpaperSoftened { window, .. }

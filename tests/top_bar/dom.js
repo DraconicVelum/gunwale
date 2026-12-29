@@ -25,8 +25,10 @@ function fire(target, type, init) {
   }
   call(window, path.length ? true : null);
   if (path.length === 2) call(document, true);
-  path.forEach(function (node, i) { call(node, i === 0 ? null : false); });
-  if (path.length) call(window, false);
+  // These two stay with their element.
+  var bubbles = type !== "focus" && type !== "blur";
+  path.forEach(function (node, i) { if (!i || bubbles) call(node, i === 0 ? null : false); });
+  if (path.length && bubbles) call(window, false);
   return e;
 }
 
@@ -70,12 +72,14 @@ Object.assign(Element.prototype, {
   setAttribute: function (k, v) { this.attrs[k] = String(v); },
   getAttribute: function (k) { return k in this.attrs ? this.attrs[k] : null; },
   removeAttribute: function (k) { delete this.attrs[k]; },
-  // Only what the scripts ask for: everything with a `title`, a `data-tip` or a class.
+  // Only what the scripts ask for: everything with a `title`, a `data-tip` or a class, and names of elements.
   querySelectorAll: function (q) {
     var out = [];
     this.children.forEach(function (c) {
-      var has = q === "[title]" ? c.title : q === "[data-tip]" ? "tip" in (c.dataset || {})
-        : q[0] === "." && (" " + c.className + " ").indexOf(" " + q.slice(1) + " ") >= 0;
+      var has = q.split(/, */).some(function (q) {
+        return q === "[title]" ? c.title : q === "[data-tip]" ? "tip" in (c.dataset || {})
+          : q[0] === "." ? (" " + c.className + " ").indexOf(" " + q.slice(1) + " ") >= 0 : c.tagName === q.toUpperCase();
+      });
       if (has) out.push(c);
       if (c.querySelectorAll) out = out.concat(c.querySelectorAll(q));
     });
@@ -109,6 +113,7 @@ Object.assign(Element.prototype, {
   closest: function () { return null; },
   matches: function (q) { return q === ":hover" && document.hovered === this; },
   querySelector: function (q) { return (this.found = this.found || {})[q] || (this.found[q] = new Element("div")); },
+  getClientRects: function () { return this.hidden ? [] : [this.getBoundingClientRect()]; },
   getBoundingClientRect: function () { return { left: 0, top: 0, right: 100, bottom: 30, width: 100, height: 30 }; },
   scrollIntoView: function () {},
   setPointerCapture: function () {},
@@ -118,6 +123,11 @@ Object.assign(Element.prototype, {
     document.activeElement = this;
     if (old !== document.body && document.focused) fire(old, "blur");
     if (document.focused) { fire(this, "focus"); fire(this, "focusin"); }
+  },
+  click: function () {
+    if (this.disabled) return;
+    if (this.type === "checkbox") { this.checked = !this.checked; fire(this, "change"); }
+    fire(this, "click");
   },
   blur: function () {
     if (document.activeElement !== this) return;

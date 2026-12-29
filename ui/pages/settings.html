@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="/settings.css">
   <script src="/i18n.js"></script>
   <script src="/shared/common.js"></script>
+  <script src="/shared/question.js" defer></script>
   <script src="/shared/newtab.js" defer></script>
   <script src="/settings-search.js" defer></script>
   <script src="/settings.js" defer></script>
@@ -1224,51 +1225,6 @@
   </div>
 
   <!-- Dialogs, mounted the first time one opens -->
-  <template id="dialogs">
-    <div class="modal-backdrop" id="modal-backdrop" hidden>
-      <div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" aria-describedby="modal-desc">
-        <h3 id="modal-title"></h3>
-        <p class="modal-desc" id="modal-desc"></p>
-        <ul class="modal-items" id="modal-list" hidden></ul>
-        <div class="import-sum" id="modal-extra" tabindex="0" hidden></div>
-        <label class="modal-ack" id="modal-check-row" hidden>
-          <input type="checkbox" class="check" id="modal-ack">
-          <span id="modal-ack-label"></span>
-        </label>
-        <div class="field-group" id="modal-type-row" hidden>
-          <label for="modal-type-input" id="modal-type-label"></label>
-          <input class="field" id="modal-type-input" type="text" spellcheck="false" autocomplete="off">
-        </div>
-        <div class="modal-actions">
-          <button class="btn" id="modal-cancel" type="button" data-i18n="modal.cancel"></button>
-          <button class="btn" id="modal-confirm" type="button"></button>
-        </div>
-      </div>
-    </div>
-    <div class="modal-backdrop" id="uninstall-modal" hidden>
-      <div class="modal" id="uninstall-dialog" role="dialog" aria-modal="true" aria-labelledby="uninstall-title" aria-describedby="uninstall-body">
-        <h3 id="uninstall-title" data-i18n="uninstall.title"></h3>
-        <p class="modal-desc" id="uninstall-body" data-i18n="uninstall.body"></p>
-        <label class="modal-ack">
-          <input type="checkbox" class="check" id="uninstall-delete-data" aria-describedby="uninstall-data-desc">
-          <span data-i18n="uninstall.deleteDataLabel"></span>
-        </label>
-        <p class="modal-sub" id="uninstall-data-desc" data-i18n="uninstall.deleteDataDesc"></p>
-        <div class="modal-warning" id="uninstall-danger-box" hidden>
-          <p role="alert" data-i18n="uninstall.deleteDataWarning"></p>
-          <label class="modal-ack">
-            <input type="checkbox" class="check" id="uninstall-confirm-wipe">
-            <span data-i18n="uninstall.confirmSecondStep"></span>
-          </label>
-        </div>
-        <p class="modal-status" id="uninstall-status" role="status" hidden></p>
-        <div class="modal-actions">
-          <button class="btn" id="btn-uninstall-cancel" type="button" data-i18n="uninstall.cancel"></button>
-          <button class="btn confirm" id="btn-uninstall-confirm" type="button" data-i18n="uninstall.confirm"></button>
-        </div>
-      </div>
-    </div>
-  </template>
 
   <div class="toast" id="toast" role="status"></div>
 </body>

@@ -310,7 +310,6 @@
   }
 
   function render() {
-    renderResetButton();
     if (!stats && !isPrivate) return;
     var s = stats || {};
     document.querySelectorAll('input[name="stats-range"]').forEach(function (input) {
@@ -383,44 +382,14 @@
     request();
   });
 
-  // ---------- Reset, confirmed twice ----------
-
-  var modal = $("stats-reset-modal");
-  var confirmBtn = $("stats-reset-confirm");
-  var armed = false;
-
-  function renderResetButton() {
-    confirmBtn.textContent = MB.t(armed ? "stats.resetConfirmSecond" : "stats.resetConfirmAction");
-    confirmBtn.className = armed ? "btn confirm" : "btn danger";
-  }
-
-  function toggleModal(open) {
-    armed = false;
-    renderResetButton();
-    modal.hidden = !open;
-    $(open ? "stats-reset-cancel" : "stats-reset-btn").focus();
-  }
-
-  $("stats-reset-btn").addEventListener("click", function () { toggleModal(true); });
-  $("stats-reset-cancel").addEventListener("click", function () { toggleModal(false); });
-  // Not with the second click of a double click, which opened the dialog.
-  modal.addEventListener("click", MB.single(function (e) {
-    if (e.target === modal) toggleModal(false);
-  }));
-  confirmBtn.addEventListener("click", function () {
-    if (!armed) {
-      armed = true;
-      renderResetButton();
-      return;
-    }
-    toggleModal(false);
-    MB.send({ cmd: "resetStats", confirm: true });
-  });
-  document.addEventListener("keydown", function (e) {
-    if (e.key !== "Escape" || modal.hidden) return;
-    e.preventDefault();
-    e.stopPropagation();
-    toggleModal(false);
+  $("stats-reset-btn").addEventListener("click", function () {
+    MB.confirm({
+      title: MB.t("stats.resetConfirmTitle"),
+      desc: MB.t("stats.resetConfirmBody"),
+      ack: MB.t("modal.clearAcknowledge"),
+      confirmLabel: MB.t("stats.resetConfirmAction"),
+      onConfirm: function () { MB.send({ cmd: "resetStats", confirm: true }); },
+    });
   });
 
   // ---------- Messages ----------
@@ -445,6 +414,5 @@
     if (!document.hidden) request();
   });
 
-  renderResetButton();
   MB.send({ cmd: "ready" });
 })();

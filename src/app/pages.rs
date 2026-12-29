@@ -22,6 +22,7 @@ use crate::import_preview;
 use crate::ipc::{self, Capability, ClearRange, ExtensionAct, IpcMessage, Source};
 use crate::migration::{self, BrowserPreview, DuplicatePolicy, HistoryRange, ImportOptions};
 use crate::platform::{self, ClearKinds};
+use crate::prompts::Known;
 use crate::protocol::{self, InternalPage};
 use crate::startup;
 use crate::storage::{
@@ -498,9 +499,21 @@ impl Browser {
             },
             Answer::StatsLoaded(snap) => self.on_stats_loaded(*snap),
             Answer::StatsReset => self.on_stats_reset(),
+            Answer::KnownAnswers(known) => {
+                if let Some(QueryTarget::Question(id)) = target {
+                    self.on_known_answers(id, known);
+                }
+            }
+            Answer::SiteAnswers(answers) => {
+                if let Some(QueryTarget::Page(tab, cap)) = target {
+                    self.on_site_answers(tab, cap, &answers, false);
+                }
+            }
             Answer::Failed => {
                 let failed = json!({ "type": "readFailed" });
                 match target {
+                    // Nothing is known: the person decides.
+                    Some(QueryTarget::Question(id)) => self.on_known_answers(id, Known::default()),
                     Some(QueryTarget::Page(tab, cap)) => self.send_to_page(tab, cap, &failed),
                     // The numbers of the statistics come without a tag.
                     None if event.tag == 0 => {
@@ -1299,6 +1312,7 @@ impl Browser {
                 zoom: site_prefs,
                 favicons: clear_favicons,
                 bookmarks: false,
+                permissions: site_prefs,
                 since: cutoff,
             };
             self.storage.send(Job::Clear { tag, what });
@@ -1328,6 +1342,8 @@ impl Browser {
             self.chrome_dirty = true;
         }
         if site_prefs {
+            self.prompts.forget(None);
+            self.tell_windows(News::ForgetAnswers(None));
             self.zoom_levels.clear();
             let mut next = self.config.clone();
             next.privacy.paused_sites.clear();
@@ -1479,6 +1495,7 @@ impl Browser {
                 zoom: true,
                 favicons: true,
                 bookmarks: true,
+                permissions: true,
                 since: None,
             },
         });

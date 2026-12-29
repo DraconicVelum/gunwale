@@ -1,5 +1,5 @@
 //! What only the real engine of each system can answer, in a real window: scroll bars, colour
-//! scheme, failed loads, clipboard, page menu and the windows of sites. `cargo test` skips it; run
+//! scheme, failed loads, clipboard, page menu, the windows of sites and what a page asks. `cargo test` skips it; run
 //! it with `MB_ENGINE_TESTS=1 cargo test --test engine`. It uses the clipboard;
 //! `MB_KEEP_CLIPBOARD=1` leaves out what does.
 
@@ -17,6 +17,7 @@ use gunwale::platform::{
 };
 #[cfg(not(windows))]
 use gunwale::platform::WindowEventSignal;
+use gunwale::prompts::{Question, Reply, settle};
 use tao::dpi::LogicalSize;
 use tao::event::{Event, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
@@ -312,7 +313,7 @@ fn main() {
         );
         failed
     };
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + Duration::from_secs(90);
     let mut over = false;
     event_loop.run(move |event, target, flow| {
         let _alive = &profile;
@@ -359,6 +360,7 @@ fn main() {
                     later_script(&page, &mut check);
                     drop(page);
                     ads(|hooks| page_of_a_tab(&engine, &host, &window, &mut context, options, hooks), &mut check);
+                    questions(|hooks| page_of_a_tab(&engine, &host, &window, &mut context, options, hooks), &mut check);
                     #[cfg(windows)]
                     programs(|hooks| page_of_a_tab(&engine, &host, &window, &mut context, options, hooks), &mut check);
                     if std::env::var_os("MB_KEEP_CLIPBOARD").is_none() {
@@ -1261,6 +1263,175 @@ fn ads(page_with: impl FnOnce(TabHooks) -> WebView, check: &mut dyn FnMut(&str, 
     });
     check("their boxes are gone, and only theirs", &seen.unwrap_or_default(), "\"0 0 60 60 60\"");
 }
+
+/// What a page asks comes to the program, with the address that the engine knows, and the page gets the
+/// answer: no window of the engine or of the toolkit has a part in it.
+fn questions(page_with: impl FnOnce(TabHooks) -> WebView, check: &mut dyn FnMut(&str, &str, &str) -> i32) {
+    use std::io::{Read, Write};
+    // As in `web+test`: a kind that no program opens. Windows only tells of kinds that one is there for.
+    const KIND: &str = "gw-engine-test";
+    #[cfg(windows)]
+    let _known = test_program(KIND);
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
+    let address = format!("http://{}", listener.local_addr().expect("its address"));
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut request = [0; 4096];
+                let read = stream.read(&mut request).unwrap_or_default();
+                let request = String::from_utf8_lossy(&request[..read]).to_string();
+                // `ana:secret`
+                let locked = request.starts_with("GET /auth ") && !request.contains("Basic YW5hOnNlY3JldA==");
+                let head = if locked { "401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"Router\"" } else { "200 OK" };
+                let body = "<!doctype html><title>page</title>text";
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {head}\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            });
+        }
+    });
+
+    let asked: Rc<RefCell<Vec<Question>>> = Rc::default();
+    let mut hooks = failure_hooks(Told::default(), |_| {});
+    let into = Rc::clone(&asked);
+    hooks.signal = Rc::new(move |signal| {
+        if let TabSignal::Asks(question) = signal {
+            into.borrow_mut().push(question);
+        }
+    });
+    let signal = Rc::clone(&hooks.signal);
+    let view = page_with(hooks);
+    platform::decide_navigation(&view, Rc::new(|_| true), signal);
+    let settled = |path: &str| {
+        let there = format!("location.pathname + document.readyState === '{path}complete'");
+        wait_for(Duration::from_secs(10), || ask(&view, &there) == "true");
+    };
+    view.load_url(&address).expect("the engine loads it");
+    settled("/");
+
+    // What was asked, and what the page got for `reply`.
+    let turn = |script: &str, reply: Reply| {
+        asked.take();
+        view.evaluate_script(&format!("window.said = '';setTimeout(function () {{ {script} }})")).expect("the page runs scripts");
+        wait_for(Duration::from_secs(10), || !asked.borrow().is_empty());
+        let Some(question) = asked.take().pop() else { return "nothing asked".to_string() };
+        let from = if question.address.starts_with(&address) { "" } else { " from elsewhere" };
+        settle(question.id, reply);
+        let mut said = String::new();
+        wait_for(Duration::from_secs(5), || {
+            said = ask(&view, "window.said").trim_matches('"').to_string();
+            !said.is_empty()
+        });
+        format!("{:?}{from}: {said}", question.ask)
+    };
+    let yes = |text: &str| Reply { yes: true, text: text.into(), ..Reply::default() };
+    let no = Reply::default;
+
+    check("a message of a page comes to the program", &turn("alert('Hi'); said = 'read'", yes("")), "Message(\"Hi\"): read");
+    let confirm = "said = String(confirm('Sure?'))";
+    check("a page that asks gets the yes", &turn(confirm, yes("")), "Confirm(\"Sure?\"): true");
+    check("and the no", &turn(confirm, no()), "Confirm(\"Sure?\"): false");
+    let prompt = "said = String(prompt('Name?', 'Ana'))";
+    let shown = "Input { message: \"Name?\", text: \"Ana\" }";
+    check("and what was written", &turn(prompt, yes("Z\u{e9}")), &format!("{shown}: Z\u{e9}"));
+    check("or nothing at all", &turn(prompt, no()), &format!("{shown}: null"));
+
+    // WKWebView has no location for sites, and the engine there asks before a page reads what was copied.
+    if !cfg!(target_os = "macos") {
+        let place = "navigator.geolocation.getCurrentPosition(function () { said = 'place' }, function (e) { said = 'code ' + e.code })";
+        check("a site gets no location after a no", &turn(place, no()), "Rights([Location]): code 1");
+    }
+    camera(&view, turn, check);
+
+    let outside = turn(&format!("location.href = '{KIND}:hello'; said = 'on'"), no());
+    let want = format!("Outside {{ url: \"{KIND}:hello\", clicked: ");
+    check("an address for another program is asked about", outside.get(..want.len()).unwrap_or(&outside), &want);
+    check("and the page stays", &ask(&view, "location.pathname"), "\"/\"");
+
+    let leave = "addEventListener('beforeunload', function (e) { e.preventDefault(); e.returnValue = 'x' }); location.href = '/next'; said = 'x'";
+    let stays = turn(leave, no());
+    wait_for(Duration::from_secs(1), || false);
+    check("a page with something unsaved asks before it goes", &format!("{stays}, {}", ask(&view, "location.pathname")), "Leave: x, \"/\"");
+    let goes = turn("location.href = '/next'", yes(""));
+    settled("/next");
+    check("and goes after a yes", &format!("{}, {}", goes.starts_with("Leave"), ask(&view, "location.pathname")), "true, \"/next\"");
+
+    view.load_url(&format!("{address}/auth")).expect("the engine loads it");
+    let mut seen = Vec::new();
+    for password in ["wrong", "secret"] {
+        wait_for(Duration::from_secs(10), || !asked.borrow().is_empty());
+        if let Some(question) = asked.take().pop() {
+            seen.push(format!("{:?}", question.ask));
+            settle(question.id, Reply { password: password.into(), ..yes("ana") });
+        }
+    }
+    settled("/auth");
+    let realm = "SignIn { realm: \"Router\" }";
+    let end = format!("{}, {}", seen.join(", "), ask(&view, "document.title"));
+    check("a server that wants a password asks until it is right", &end, &format!("{realm}, {realm}, \"page\""));
+}
+
+/// A program of this person that opens the addresses of `kind`: it does nothing.
+#[cfg(windows)]
+fn test_program(kind: &str) -> impl Drop + use<> {
+    struct Gone(String);
+    impl Drop for Gone {
+        fn drop(&mut self) {
+            let _ = std::process::Command::new("reg").args(["delete", &self.0, "/f"]).output();
+        }
+    }
+    let key = format!("HKCU\\Software\\Classes\\{kind}");
+    for value in [vec!["/v", "URL Protocol", "/d", ""], vec![]] {
+        let place = if value.is_empty() { format!("{key}\\shell\\open\\command") } else { key.clone() };
+        let command = if value.is_empty() { vec!["/ve", "/d", "cmd /c exit"] } else { value };
+        let _ = std::process::Command::new("reg").arg("add").arg(place).args(command).arg("/f").output();
+    }
+    Gone(key)
+}
+
+/// The engine has a camera that shows a test picture.
+#[cfg(target_os = "linux")]
+fn camera(view: &WebView, turn: impl Fn(&str, Reply) -> String, check: &mut dyn FnMut(&str, &str, &str) -> i32) {
+    use webkit2gtk::{SettingsExt, WebViewExt};
+    use wry::WebViewExtUnix;
+    let settings = view.webview().settings().expect("the settings of the view");
+    settings.set_enable_media_stream(true);
+    settings.set_enable_mock_capture_devices(true);
+    check("a site gets no camera after a no", &turn(CAMERA, Reply::default()), "Rights([Camera]): NotAllowedError");
+    let both = CAMERA.replace("video: true", "video: true, audio: true");
+    let given = turn(&both, Reply { yes: true, ..Reply::default() });
+    check("and camera and microphone after one yes", &given, "Rights([Camera, Microphone]): 2 live");
+}
+
+/// The camera of Windows is tried by hand, with `--use-fake-device-for-media-stream`.
+#[cfg(windows)]
+fn camera(_: &WebView, _: impl Fn(&str, Reply) -> String, _: &mut dyn FnMut(&str, &str, &str) -> i32) {}
+
+#[cfg(target_os = "macos")]
+fn camera(view: &WebView, turn: impl Fn(&str, Reply) -> String, _: &mut dyn FnMut(&str, &str, &str) -> i32) {
+    use objc2::{msg_send, sel};
+    use wry::WebViewExtMacOS;
+    // SAFETY: a property of the live view, and a setter of the engine for its own tests, if it is there.
+    unsafe {
+        let preferences = view.webview().configuration().preferences();
+        let there: bool = msg_send![&preferences, respondsToSelector: sel!(_setMockCaptureDevicesEnabled:)];
+        if !there {
+            return println!("engine: note - no camera to try here");
+        }
+        let _: () = msg_send![&preferences, _setMockCaptureDevicesEnabled: true];
+    }
+    println!("engine: note - the camera after a no: {}", turn(CAMERA, Reply::default()));
+    println!("engine: note - and after a yes: {}", turn(CAMERA, Reply { yes: true, ..Reply::default() }));
+}
+
+#[cfg(not(windows))]
+const CAMERA: &str = "if (!navigator.mediaDevices) said = 'no devices';
+  else navigator.mediaDevices.getUserMedia({ video: true }).then(function (stream) {
+    said = stream.getTracks().filter(function (track) { return track.readyState === 'live' }).length + ' live';
+  }, function (e) { said = e.name })";
 
 /// The engine keeps what a site gives only once, and a program ends although the engine never says so
 /// (SmartScreen off): 1.0-b7.1 asked the site again, and showed "0 B" for two minutes.

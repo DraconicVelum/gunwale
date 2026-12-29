@@ -303,7 +303,7 @@
 .hint.error,
 .footnote.error,
 .label.error,
-.modal-status.error {
+.modal .note.error {
   color: var(--danger);
 }
 
@@ -1530,11 +1530,6 @@ a.kv {
 }
 
 /* ---------- Dialogs ---------- */
-.modal-items {
-  margin: 0;
-  padding-left: 20px;
-}
-
 /* What a file with settings would change. */
 .modal.wide {
   width: min(560px, 100%);
@@ -1605,23 +1600,13 @@ a.kv {
   color: var(--warning);
 }
 
-.modal-ack {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-}
-
-.modal-ack .check {
-  margin-top: 1px;
-}
-
-.modal-sub {
+/* Under the label of the box above it. */
+.modal .under-check {
   margin: -8px 0 0 24px;
-  color: var(--text-secondary);
   font-size: var(--text-sm);
 }
 
-.modal-warning {
+.danger-part {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -1629,12 +1614,11 @@ a.kv {
   border-top: 1px solid var(--border-subtle);
 }
 
-.modal-warning p {
-  margin: 0;
-  color: var(--danger);
+.danger-part[hidden] {
+  display: none;
 }
 
-.modal-status {
+.danger-part p {
   margin: 0;
-  color: var(--text-secondary);
+  color: var(--danger);
 }

@@ -12,6 +12,7 @@
   <script src="/i18n.js"></script>
   <script src="/shared/common.js"></script>
   <script src="/shared/lists.js"></script>
+  <script src="/shared/question.js"></script>
   <script src="/stats.js" defer></script>
 </head>
 <body>
@@ -136,16 +137,5 @@
       <button type="button" class="btn danger" id="stats-reset-btn" data-i18n="stats.resetButton"></button>
     </footer>
   </main>
-
-  <div class="modal-backdrop mb-fade-enter" id="stats-reset-modal" hidden>
-    <div class="modal mb-modal-enter" id="stats-reset-dialog" role="dialog" aria-modal="true" aria-labelledby="stats-reset-title" aria-describedby="stats-reset-body">
-      <h2 id="stats-reset-title" data-i18n="stats.resetConfirmTitle"></h2>
-      <p class="modal-desc" id="stats-reset-body" data-i18n="stats.resetConfirmBody"></p>
-      <div class="modal-actions">
-        <button type="button" class="btn ghost" id="stats-reset-cancel" data-i18n="stats.cancel"></button>
-        <button type="button" class="btn danger" id="stats-reset-confirm"></button>
-      </div>
-    </div>
-  </div>
 </body>
 </html>

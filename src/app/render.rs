@@ -202,6 +202,7 @@ impl Browser {
         if self.downloads_dirty {
             self.flush_downloads();
         }
+        self.sync_question();
         if self.overlay.refresh_pending {
             self.refresh_panel();
         }
@@ -254,6 +255,7 @@ impl Browser {
             Some(super::overlay::PanelKind::PasswordPrompt) => Some("passwordPrompt"),
             Some(super::overlay::PanelKind::PasswordAutofill) => Some("passwordAutofill"),
             Some(super::overlay::PanelKind::CloseQuestion) => Some("closeQuestion"),
+            Some(super::overlay::PanelKind::Prompt) => Some("prompt"),
             None => None,
         };
         let on_new_tab = is_new_tab(url);

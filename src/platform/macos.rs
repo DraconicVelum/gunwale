@@ -798,6 +798,19 @@ pub fn focus_view(view: &WebView) {
     let _ = view.focus();
 }
 
+/// Whether what is typed goes to `view`, or does once its window is active again.
+pub fn has_keyboard(window: &Window, view: &WebView) -> bool {
+    // SAFETY: `ns_window` is the live NSWindow of our tao window, on the main thread.
+    let ns_window = unsafe { &*window.ns_window().cast::<NSWindow>() };
+    let first = ns_window.firstResponder().and_then(|first| first.downcast::<NSView>().ok());
+    first.is_some_and(|first| first.isDescendantOf(&view.webview()))
+}
+
+/// An address that is for another program, from [`crate::prompts::outside_address`].
+pub fn open_in_program(address: &str) -> bool {
+    std::process::Command::new("/usr/bin/open").arg(address).spawn().is_ok()
+}
+
 /// AppKit doesn't activate a window because a view in it asks for the keyboard.
 pub fn is_active(_window: &Window) -> bool {
     true
@@ -1336,6 +1349,7 @@ impl Engine {
     pub fn new(chrome: &WebView, _paths: &Paths, _downloads: DownloadHooks, rules: NativeFilterFn) -> Self {
         super::macos_loads::extend_delegate(chrome);
         super::macos_popups::extend_delegate(chrome);
+        super::macos_questions::extend_delegates(chrome);
         let filter = SharedState::default();
         FILTERS.with_borrow_mut(|all| {
             all.retain(|filter| filter.strong_count() > 0);
@@ -1377,6 +1391,7 @@ impl Engine {
         // SAFETY: called on the main thread on a live WKWebView, whose preferences these are.
         unsafe { wk_ref.configuration().preferences().setJavaScriptCanOpenWindowsAutomatically(false) };
         super::macos_loads::watch(wk_ref, &hooks);
+        super::macos_questions::attach(wk_ref, &hooks);
         let initial_url = MacFilterState::current_url(wk_ref);
         self.filter.borrow_mut().watch(view, Rc::clone(&hooks.filter_active), &initial_url);
         if (hooks.filter_active)("") || (hooks.filter_active)(&initial_url) {

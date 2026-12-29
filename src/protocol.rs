@@ -264,6 +264,7 @@ const TOKENS_CSS: Packed = packed!("ui/shared/tokens.css");
 const MOTION_CSS: Packed = packed!("ui/shared/motion.css");
 const COMMON_JS: Packed = packed!("ui/shared/common.js");
 const NEW_TAB_JS: Packed = packed!("ui/shared/newtab.js");
+const QUESTION_JS: Packed = packed!("ui/shared/question.js");
 const CHROME_HTML: Packed = packed!("ui/chrome/index.html");
 const CHROME_CSS: Packed = packed!("ui/chrome/styles.css");
 const CHROME_JS: Packed = packed!("ui/chrome/app.js");
@@ -432,6 +433,7 @@ fn asset(page: Option<InternalPage>, path: &str, lang: &str) -> Option<(Cow<'sta
         "/shared/motion.css" => Some((MOTION_CSS, CSS)),
         "/shared/common.js" => Some((COMMON_JS, JS)),
         "/shared/newtab.js" => Some((NEW_TAB_JS, JS)),
+        "/shared/question.js" => Some((QUESTION_JS, JS)),
         "/shared/lists.js" => Some((LISTS_JS, JS)),
         _ => None,
     };
@@ -805,6 +807,7 @@ mod tests {
             ("pages/lists.js", LISTS_JS),
             ("shared/common.js", COMMON_JS),
             ("shared/newtab.js", NEW_TAB_JS),
+            ("shared/question.js", QUESTION_JS),
             ("shared/motion.css", MOTION_CSS),
             ("pages/notfound.html", NOT_FOUND_HTML),
             ("pages/notfound.js", NOT_FOUND_JS),

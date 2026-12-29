@@ -15,6 +15,7 @@
 //! bookmarks        (id, url UNIQUE, title, added_at, position, folder_id, import_batch_id) idx folder_id, import_batch_id
 //! import_batches   (id PRIMARY KEY, source_name, created_at, *_count)
 //! zoom             (host PRIMARY KEY, level)
+//! site_answers     (origin, name, allow, url, decided_at) PRIMARY KEY (origin, name)
 //! favicons         (origin PRIMARY KEY, key UNIQUE, mime, data BLOB, fetched_at)
 //! downloads        (id, url, path, file_name, state, received, total, started_at, finished_at)
 //! stats_daily      (day PRIMARY KEY, ads_blocked, trackers_blocked, ..., tod_0..tod_3)
@@ -34,8 +35,9 @@ use serde::{Deserialize, Serialize};
 use crate::autocomplete::{Candidates, Typed};
 use crate::favicons::{self, FaviconCache, SharedFavicons};
 use crate::navigation::{lower_host, without_credentials};
+use crate::prompts::Known;
 
-pub const SCHEMA_VERSION: i32 = 5;
+pub const SCHEMA_VERSION: i32 = 6;
 
 /// A time from another program or a file (Unix seconds). Nothing was visited before 1970 or in the
 /// future, and the pages can't show a year far from now.
@@ -202,6 +204,15 @@ pub struct DownloadRecord {
     pub finished_at: Option<i64>,
 }
 
+/// What the person decided about a site for good ([`crate::prompts`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SiteAnswer {
+    pub origin: String,
+    /// See [`crate::prompts::Ask::names`].
+    pub name: String,
+    pub allow: bool,
+}
+
 /// What to clear from "Clear browsing data".
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ClearSelection {
@@ -210,6 +221,8 @@ pub struct ClearSelection {
     pub zoom: bool,
     pub favicons: bool,
     pub bookmarks: bool,
+    /// What the person answered to sites ([`SiteAnswer`]).
+    pub permissions: bool,
     /// When set, only entries at or after this Unix timestamp are deleted.
     pub since: Option<i64>,
 }
@@ -537,6 +550,21 @@ impl Store {
                 let _ = self.conn.execute_batch("ROLLBACK");
                 return Err(e);
             }
+        }
+        if version < 6 {
+            self.conn.execute_batch(
+                "BEGIN;
+                 CREATE TABLE IF NOT EXISTS site_answers (
+                     origin TEXT NOT NULL,
+                     name TEXT NOT NULL,
+                     allow INTEGER NOT NULL,
+                     url TEXT NOT NULL DEFAULT '',
+                     decided_at INTEGER NOT NULL,
+                     PRIMARY KEY (origin, name)
+                 ) WITHOUT ROWID;
+                 PRAGMA user_version = 6;
+                 COMMIT;",
+            )?;
         }
         Ok(())
     }
@@ -955,6 +983,51 @@ impl Store {
         let mut stmt = self.conn.prepare_cached("SELECT host, level FROM zoom")?;
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         rows.collect()
+    }
+
+    // ----------------------------------------------------------- site answers
+
+    /// Keep an answer about `origin`. One site opens the links of a kind: another one takes its place.
+    pub fn set_site_answers(&self, origin: &str, names: &[String], allow: bool, url: &str, at: i64) -> rusqlite::Result<()> {
+        for name in names {
+            if allow && name.starts_with("handler:") {
+                self.conn.execute("DELETE FROM site_answers WHERE name = ?1 AND allow", params![name])?;
+            }
+            self.conn.execute(
+                "INSERT OR REPLACE INTO site_answers (origin, name, allow, url, decided_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![origin, name, allow, url, at],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// What is known about `origin`, and which site opens the links of the kind `scheme`.
+    pub fn known_answers(&self, origin: &str, scheme: Option<&str>) -> rusqlite::Result<Known> {
+        let mut stmt = self.conn.prepare("SELECT name, allow, url FROM site_answers WHERE origin = ?1")?;
+        let answers = stmt.query_map([origin], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<Result<_, _>>()?;
+        let handler = match scheme {
+            Some(scheme) => self
+                .conn
+                .query_row(
+                    "SELECT url FROM site_answers WHERE name = ?1 AND allow",
+                    [format!("handler:{scheme}")],
+                    |r| r.get(0),
+                )
+                .optional()?,
+            None => None,
+        };
+        Ok(Known { answers, handler })
+    }
+
+    pub fn site_answers(&self) -> rusqlite::Result<Vec<SiteAnswer>> {
+        let mut stmt = self.conn.prepare("SELECT origin, name, allow FROM site_answers ORDER BY origin, name LIMIT 2000")?;
+        let rows = stmt.query_map([], |r| Ok(SiteAnswer { origin: r.get(0)?, name: r.get(1)?, allow: r.get(2)? }))?;
+        rows.collect()
+    }
+
+    pub fn forget_site_answer(&self, origin: &str, name: &str) -> rusqlite::Result<()> {
+        self.conn.execute("DELETE FROM site_answers WHERE origin = ?1 AND name = ?2", params![origin, name])?;
+        Ok(())
     }
 
     // --------------------------------------------------------------- favicons
@@ -1806,6 +1879,12 @@ impl Store {
         if what.zoom {
             self.conn.execute("DELETE FROM zoom", [])?;
         }
+        if what.permissions {
+            self.conn.execute(
+                "DELETE FROM site_answers WHERE ?1 IS NULL OR decided_at >= ?1",
+                params![what.since],
+            )?;
+        }
         if what.favicons {
             match what.since {
                 Some(cutoff) => {
@@ -1867,6 +1946,12 @@ pub enum Query {
         limit: usize,
     },
     ZoomLevels,
+    /// What the person decided about a site, and who opens the links of a kind.
+    KnownAnswers {
+        origin: String,
+        scheme: Option<String>,
+    },
+    SiteAnswers,
     /// Favicon keys for these origins (tabs restored from the session).
     FaviconKeys {
         origins: Vec<String>,
@@ -1901,6 +1986,8 @@ pub enum Answer {
     },
     Downloads(Vec<DownloadRecord>),
     ZoomLevels(Vec<(String, f64)>),
+    KnownAnswers(Known),
+    SiteAnswers(Vec<SiteAnswer>),
     /// `origin -> key` for every origin that has a stored icon.
     FaviconKeys(Vec<(String, String)>),
     /// A favicon was stored (after a download) under this key.
@@ -1982,6 +2069,16 @@ pub enum Job {
     SetZoom {
         host: String,
         level: f64,
+    },
+    SetSiteAnswers {
+        origin: String,
+        names: Vec<String>,
+        allow: bool,
+        url: String,
+    },
+    ForgetSiteAnswer {
+        origin: String,
+        name: String,
     },
     /// Favicons downloaded by the favicon fetcher.
     PutFavicon {
@@ -2255,6 +2352,10 @@ fn handle(
                 }
                 Query::Downloads { limit } => Answer::Downloads(store.downloads(limit)?),
                 Query::ZoomLevels => Answer::ZoomLevels(store.zoom_levels()?),
+                Query::KnownAnswers { origin, scheme } => {
+                    Answer::KnownAnswers(store.known_answers(&origin, scheme.as_deref())?)
+                }
+                Query::SiteAnswers => Answer::SiteAnswers(store.site_answers()?),
                 Query::FaviconKeys { origins } => {
                     let mut out = Vec::new();
                     for o in origins {
@@ -2293,6 +2394,10 @@ fn handle(
             sink(StorageEvent { tag: 0, answer: Answer::BookmarksChanged });
         }
         Job::SetZoom { host, level } => store.set_zoom(&host, level)?,
+        Job::SetSiteAnswers { origin, names, allow, url } => {
+            store.set_site_answers(&origin, &names, allow, &url, now)?;
+        }
+        Job::ForgetSiteAnswer { origin, name } => store.forget_site_answer(&origin, &name)?,
         Job::PutFavicon { origin, mime, data } => {
             let key = store.put_favicon(&origin, &mime, &data, now)?;
             if let Ok(mut c) = cache.lock() {
@@ -2899,6 +3004,37 @@ mod tests {
         s.clear(ClearSelection { downloads: true, zoom: true, ..Default::default() }).unwrap();
         assert!(s.zoom_levels().unwrap().is_empty());
         assert_eq!(s.downloads(10).unwrap().len(), 1, "running downloads are kept");
+    }
+
+    #[test]
+    fn an_answer_about_a_site_is_kept_until_it_is_taken_back() {
+        let s = store();
+        let set = |origin: &str, name: &str, allow, url: &str, at| {
+            s.set_site_answers(origin, &[name.to_string()], allow, url, at).unwrap();
+        };
+        let (mail, other) = ("https://mail.example", "https://other.example");
+        set(mail, "camera", true, "", 10);
+        set(mail, "camera", false, "", 20);
+        set("http://mail.example", "camera", true, "", 20);
+        set(mail, "handler:mailto", true, "https://mail.example/?u=%s", 30);
+        let known = s.known_answers(mail, None).unwrap();
+        assert_eq!(known.answers.len(), 2);
+        assert!(known.answers.contains(&("camera".into(), false, String::new())), "the last answer counts");
+        assert_eq!(known.handler, None, "only asked for with a kind of link");
+        assert_eq!(s.known_answers(other, Some("mailto")).unwrap().handler.as_deref(), Some("https://mail.example/?u=%s"));
+
+        set(other, "handler:mailto", true, "https://other.example/%s", 40);
+        let mailto = |s: &Store| s.site_answers().unwrap().into_iter().filter(|a| a.name == "handler:mailto").map(|a| a.origin).collect::<Vec<_>>();
+        assert_eq!(mailto(&s), [other], "one site opens them");
+        set(mail, "handler:mailto", false, "", 50);
+        assert_eq!(s.known_answers(mail, Some("mailto")).unwrap().handler.as_deref(), Some("https://other.example/%s"));
+
+        s.forget_site_answer(other, "handler:mailto").unwrap();
+        assert_eq!(s.known_answers(mail, Some("mailto")).unwrap().handler, None);
+        s.clear(ClearSelection { permissions: true, since: Some(30), ..Default::default() }).unwrap();
+        assert_eq!(s.site_answers().unwrap().len(), 2, "what is older stays");
+        s.clear(ClearSelection { permissions: true, ..Default::default() }).unwrap();
+        assert_eq!(s.site_answers().unwrap(), []);
     }
 
     #[test]

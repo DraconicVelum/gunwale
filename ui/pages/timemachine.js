@@ -146,72 +146,23 @@
     return b;
   }
 
-  function closeModal() {
-    var open = document.querySelector(".modal-backdrop");
-    if (open) open.remove();
-  }
-  // `fill(modal, close)` puts the content in and returns what gets the focus.
-  function modal(title, fill) {
-    var last = document.activeElement;
-    closeModal();
-    var back = el("div", "modal-backdrop");
-    var box = el("div", "modal");
-    box.setAttribute("role", "dialog");
-    box.setAttribute("aria-modal", "true");
-    var head = el("h2", null, title);
-    head.id = "modal-title";
-    box.setAttribute("aria-labelledby", head.id);
-    box.appendChild(head);
-    function close() {
-      back.remove();
-      if (last && last.isConnected) last.focus();
-    }
-    var first = fill(box, close);
-    back.appendChild(box);
-    back.addEventListener("mousedown", function (e) { if (e.target === back) close(); });
-    back.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") { e.stopPropagation(); close(); }
-      if (e.key !== "Tab") return;
-      var all = box.querySelectorAll("button, input, textarea, a[href]");
-      var end = e.shiftKey ? all[0] : all[all.length - 1];
-      if (document.activeElement !== end) return;
-      e.preventDefault();
-      (e.shiftKey ? all[all.length - 1] : all[0]).focus();
-    });
-    document.body.appendChild(back);
-    if (first) first.focus();
-  }
-  function confirm(title, text, yes, run) {
-    modal(title, function (box, close) {
-      box.appendChild(el("p", "modal-desc", text));
-      var row = el("div", "modal-actions");
-      var no = L.button("btn", t("cancel"), close);
-      row.append(no, L.button("btn danger", yes, function () { close(); run(); }));
-      box.appendChild(row);
-      return no;
-    });
-  }
+  function confirm(title, text, yes, run) { MB.confirm({ title: title, desc: text, confirmLabel: yes, onConfirm: run }); }
   function askText(title, value, hint, limit, run) {
-    modal(title, function (box, close) {
-      var form = el("form");
-      var input = el("input", "field");
-      input.type = "text";
-      input.value = value;
-      input.maxLength = limit;
-      input.placeholder = hint;
-      input.setAttribute("aria-label", title);
-      var row = el("div", "modal-actions");
-      var save = el("button", "btn primary", t("save"));
-      save.type = "submit";
-      row.append(L.button("btn", t("cancel"), close), save);
-      form.append(input, row);
-      form.addEventListener("submit", function (e) {
-        e.preventDefault();
-        close();
-        run(input.value.trim());
-      });
-      box.appendChild(form);
-      return input;
+    var input = el("input", "field");
+    input.type = "text";
+    input.value = value;
+    input.maxLength = limit;
+    input.placeholder = hint;
+    input.setAttribute("aria-label", title);
+    var dialog = MB.dialog({
+      title: title, content: [input], focus: input,
+      answers: [
+        { label: t("cancel") },
+        { label: t("save"), kind: "primary", run: function () { run(input.value.trim()); } },
+      ],
+    });
+    input.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" && !e.repeat) dialog.buttons[1].click();
     });
   }
 
@@ -451,7 +402,7 @@
 
   document.addEventListener("keydown", function (e) {
     if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || $("pages-view").hidden) return;
-    if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || document.querySelector(".modal-backdrop")) return;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || MB.dialogOpen()) return;
     if (e.target.closest('[role="tablist"]')) return;
     var by = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
     if (!by) return;
@@ -724,14 +675,14 @@
   function saveImage(s, image) { ask("saveImage", { id: s.id, hash: image.file }, tellSaved); }
 
   function enlarge(s, image) {
-    modal(image.alt || C.nameOf(image.url), function (box, close) {
-      box.classList.add("tm-large");
-      var row = el("div", "modal-actions");
-      var end = L.button("btn", t("close"), close);
-      if (image.url) row.appendChild(L.button("btn", t("copyUrl"), function () { copy(image.url); }));
-      row.append(L.button("btn", t("saveImage"), function () { saveImage(s, image); }), end);
-      box.append(C.picture(image), el("p", "modal-desc tm-mono", [facts(image), image.url].filter(Boolean).join("\n")), row);
-      return end;
+    MB.dialog({
+      cls: "tm-large",
+      title: image.alt || C.nameOf(image.url),
+      content: [C.picture(image), el("p", "note tm-mono", [facts(image), image.url].filter(Boolean).join("\n"))],
+      answers: [
+        { label: t("close") },
+        { label: t("saveImage"), stays: true, run: function () { saveImage(s, image); } },
+      ].concat(image.url ? { label: t("copyUrl"), stays: true, run: function () { copy(image.url); } } : []),
     });
   }
 

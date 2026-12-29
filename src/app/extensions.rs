@@ -106,7 +106,7 @@ impl Browser {
         work(&mut self.windows.borrow_mut().extensions)
     }
 
-    fn extension<T>(&self, id: &str, of: impl FnOnce(&Extension) -> T) -> Option<T> {
+    pub(super) fn extension<T>(&self, id: &str, of: impl FnOnce(&Extension) -> T) -> Option<T> {
         self.windows.borrow().extensions.all.find(id).map(of)
     }
 

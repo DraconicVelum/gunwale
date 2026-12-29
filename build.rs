@@ -148,6 +148,7 @@ mod asset_minify {
     const JS_FILES: &[&str] = &[
         "ui/shared/common.js",
         "ui/shared/newtab.js",
+        "ui/shared/question.js",
         "ui/shared/link_preview.js",
         "ui/chrome/app.js",
         "ui/chrome/ntp.js",

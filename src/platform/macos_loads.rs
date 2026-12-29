@@ -27,6 +27,7 @@ use wry::{WebView, WebViewExtMacOS};
 
 use super::{LinkClick, TabHooks, TabSignal};
 use crate::loads::{LoadEnd, LoadTracker, wkwebview_error_code};
+use crate::prompts::{self, Ask, Question};
 
 struct TabLoads {
     view: Weak<WKWebView>,
@@ -207,7 +208,7 @@ pub fn watch_address(view: &WebView, signal: Rc<dyn Fn(TabSignal)>) -> AddressWa
 ///
 /// # Safety
 /// `ours` must have the signature of the method.
-unsafe fn put_in_front(class: &AnyClass, name: Sel, ours: Imp, keep: impl FnOnce(Imp) -> bool) {
+pub(super) unsafe fn put_in_front(class: &AnyClass, name: Sel, ours: Imp, keep: impl FnOnce(Imp) -> bool) {
     let Some(method) = class.instance_method(name) else {
         tracing::warn!("the navigation delegate has no {name:?}");
         return;
@@ -362,14 +363,14 @@ unsafe extern "C-unwind" fn decide(
     action: &WKNavigationAction,
     answer: &Block<dyn Fn(WKNavigationActionPolicy)>,
 ) {
-    if let Some(own_tab) = own_tab(action) {
+    if let Some(told) = own_tab(action).or_else(|| other_program(view, action)) {
         let signal = LINKS.with_borrow(|links| {
             let tab = links.iter().find(|t| t.view.load().is_some_and(|v| std::ptr::eq(&*v, view)))?;
             Some(Rc::clone(&tab.signal))
         });
         if let Some(signal) = signal {
             answer.call((WKNavigationActionPolicy::Cancel,));
-            signal(own_tab);
+            signal(told);
             return;
         }
     }
@@ -380,14 +381,28 @@ unsafe extern "C-unwind" fn decide(
     }
 }
 
+/// A person was at work a moment ago.
+fn is_click() -> bool {
+    super::last_input().is_some_and(|at| at.elapsed() < CLICK_LOADS_WITHIN)
+}
+
+/// An address for another program. WebKit would only say that it can't show it.
+fn other_program(view: &WKWebView, action: &WKNavigationAction) -> Option<TabSignal> {
+    // SAFETY: plain properties of live objects, on the main thread.
+    let (request, page) = unsafe { (action.request(), view.URL()) };
+    let url = address(&*request.URL()?).filter(|url| prompts::outside_address(url).is_some())?;
+    let address = page.and_then(|page| address(&page)).unwrap_or_default();
+    let ask = Ask::Outside { url, clicked: is_click() };
+    Some(TabSignal::Asks(Question { id: prompts::hold(|_| {}), address, ask }))
+}
+
 /// What a click on a link asks for, unless it is to follow it in the same tab.
 fn own_tab(action: &WKNavigationAction) -> Option<TabSignal> {
     // SAFETY: plain properties of a live object, on the main thread.
     let (kind, button, keys, request) =
         unsafe { (action.navigationType(), action.buttonNumber(), action.modifierFlags(), action.request()) };
     // A page can make up a click with any key, but not the person who clicks.
-    let clicked = super::last_input().is_some_and(|at| at.elapsed() < CLICK_LOADS_WITHIN);
-    if kind != WKNavigationType::LinkActivated || !clicked {
+    if kind != WKNavigationType::LinkActivated || !is_click() {
         return None;
     }
     let url = address(&*request.URL()?).filter(|url| super::opens_in_tab(url))?;

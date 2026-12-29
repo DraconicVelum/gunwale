@@ -858,7 +858,7 @@
   max-height: 62vh;
 }
 
-.modal-desc {
+.modal .note {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

@@ -178,7 +178,7 @@ impl PageBucket {
     fn namespaces(self) -> Option<&'static [&'static str]> {
         match self {
             Self::Chrome => Some(&["chrome", "newtab", "tabs", "contextMenu"]),
-            Self::Overlay => Some(&["chrome", "overlay", "tabs", "contextMenu", "loginPopup", "downloads", "machine", "workspaces", "webApps", "extensions"]),
+            Self::Overlay => Some(&["chrome", "overlay", "tabs", "contextMenu", "loginPopup", "permissions", "dialogs", "downloads", "machine", "workspaces", "webApps", "extensions"]),
             Self::About => Some(&["about"]),
             Self::Welcome => Some(&["welcome", "settings"]),
             Self::History => Some(&["history", "pages"]),
@@ -189,8 +189,8 @@ impl PageBucket {
             Self::NotFound => Some(&["notFound"]),
             Self::ErrorPage => Some(&["errorPage"]),
             // Sizes and speeds are written like the ones of the downloads.
-            Self::Stats => Some(&["stats", "pages", "downloads"]),
-            Self::TimeMachine => Some(&["timeMachine", "machine", "pages", "downloads", "history"]),
+            Self::Stats => Some(&["modal", "stats", "pages", "downloads"]),
+            Self::TimeMachine => Some(&["modal", "timeMachine", "machine", "pages", "downloads", "history"]),
             Self::Full => None,
         }
     }

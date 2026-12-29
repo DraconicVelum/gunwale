@@ -22,6 +22,7 @@ mod extensions;
 mod lists;
 mod overlay;
 mod pages;
+mod prompts;
 mod render;
 mod timemachine;
 mod titles;
@@ -76,11 +77,12 @@ use crate::platform::{
 use crate::preload;
 use crate::privacy::{self, PrivacySettings};
 use crate::private_mode::{PrivateProfile, StoragePolicy};
+use crate::prompts::{Ask, Prompts, Question, Reply, hold, outside_address};
 use crate::protocol::{self, InternalPage};
 use crate::stats::{StatsRange, StatsRecorder};
 use crate::storage::{
     Bookmark, BookmarkFolder, DownloadRecord, ImportBatchSummary, Job,
-    Query, StorageEvent, StorageHandle, Tag, unix_now,
+    Query, SiteAnswer, StorageEvent, StorageHandle, Tag, unix_now,
 };
 use crate::tabs::{
     self, Activation, DraftField, Placement, SOUND_MAY_COME_BACK, SplitOrientation, TabGroupColor, TabGroupId, TabId,
@@ -369,6 +371,12 @@ pub enum UserEvent {
         url: String,
         picture: Vec<u8>,
     },
+    /// What the engine keeps for each site, for the list in Settings.
+    EngineAnswers {
+        window: WindowId,
+        tab: TabId,
+        answers: Vec<SiteAnswer>,
+    },
     /// What the process of a page takes, for the card of its tab.
     TabMemory {
         window: WindowId,
@@ -508,6 +516,8 @@ enum QueryTarget {
     /// Reply to an internal page in a tab.
     Page(TabId, Capability),
     Suggest,
+    /// What was decided before about this question of a page.
+    Question(u64),
     /// Full bookmark list (bookmarks bar, star state).
     BookmarkCache,
     /// Recent stored downloads for the Downloads popover.
@@ -704,6 +714,8 @@ pub struct Browser {
     settling: HashMap<TabId, Settling>,
     /// The last window that a page tried to open by itself.
     refused_windows: HashMap<TabId, String>,
+    /// What the pages ask the person.
+    prompts: Prompts,
     /// Pictures and frames that the blocker stopped, and when their boxes are hidden.
     boxes: HashMap<TabId, (Instant, Vec<String>)>,
     overlay: OverlayState,
@@ -1216,6 +1228,7 @@ impl Browser {
             settling: HashMap::new(),
             boxes: HashMap::new(),
             refused_windows: HashMap::new(),
+            prompts: Prompts::default(),
             overlay: OverlayState::default(),
             find: FindState::default(),
             leaving: Leaving::default(),
@@ -1837,6 +1850,8 @@ impl Browser {
             return false;
         }
         self.old_protections.remove(&id);
+        // The view that held them is gone.
+        self.page_questions_end(id, url);
         if kind == ViewKind::Web {
             self.blank_views.insert(id);
             self.website_opens();
@@ -2706,6 +2721,12 @@ impl Browser {
                 }
             }
             Shortcut::ReopenClosedTab => self.reopen_closed(),
+            // The second time to the question of the page.
+            Shortcut::FocusAddressBar
+                if self.overlay.panel == Some(overlay::PanelKind::Prompt) && self.views.chrome_has_keyboard() =>
+            {
+                self.views.focus_overlay();
+            }
             Shortcut::FocusAddressBar => self.focus_address_bar(),
             Shortcut::Reload => self.reload(),
             Shortcut::NextTab => self.select_tab(self.tabs.next_id_for_ctrl_tab(true, self.config.tabs.mru_ctrl_tab)),
@@ -2760,7 +2781,9 @@ impl Browser {
             Shortcut::CapturePage => self.capture_page(),
             Shortcut::CloseWindow => self.views.close_window(),
             Shortcut::Escape => {
-                if self.views.overlay_visible() {
+                if self.overlay.panel == Some(overlay::PanelKind::Prompt) {
+                    self.refuse_question();
+                } else if self.views.overlay_visible() {
                     self.hide_overlay();
                     if let Some(id) = active {
                         self.views.focus_tab(id);
@@ -2953,6 +2976,7 @@ impl Browser {
             UserEvent::DrawerMoves { .. } => {
                 self.views.slide_drawer(self.layout());
             }
+            UserEvent::EngineAnswers { tab, answers, .. } => self.on_site_answers(tab, Capability::Settings, &answers, true),
             UserEvent::TabMemory { tab, memory, .. } => {
                 self.measured.keep(tab, memory, Instant::now());
                 self.overlay.card_changed(tab);
@@ -3152,6 +3176,7 @@ impl Browser {
             }
         }
         if !finished {
+            self.page_questions_end(tab, &display);
             if let Some(t) = self.tabs.get_mut(tab) {
                 t.typed = false;
                 t.stays_awake_until = None;
@@ -3236,6 +3261,11 @@ impl Browser {
         // Websites may only open websites.
         let ours = self.views.kind(opener) == Some(ViewKind::Internal) && protocol::loads_in_internal_view(&display);
         if !is_web(&display) && !ours {
+            // `target="_blank"` with an address for another program (the other engines don't come here with it).
+            if let (Some(tab), Some(_)) = (self.tabs.get(opener), outside_address(&display)) {
+                let (id, address) = (hold(|_| {}), tab.url.clone());
+                self.on_question(opener, Question { id, address, ask: Ask::Outside { url: display, clicked: true } });
+            }
             return;
         }
         let placement = match self.config.tabs.placement {
@@ -3247,9 +3277,11 @@ impl Browser {
 
     fn on_tab_signal(&mut self, id: TabId, signal: TabSignal) {
         if self.tabs.get(id).is_none() {
-            if let TabSignal::DownloadRequested(request) = signal {
+            match signal {
                 // The tab closed at once, but its file is wanted.
-                self.on_download_requested(request);
+                TabSignal::DownloadRequested(request) => self.on_download_requested(request),
+                TabSignal::Asks(question) => crate::prompts::settle(question.id, Reply::default()),
+                _ => {}
             }
             return;
         }
@@ -3264,6 +3296,7 @@ impl Browser {
                 }
             }
             TabSignal::FullScreen(on) => self.on_page_full_screen(id, on),
+            TabSignal::Asks(question) => self.on_question(id, question),
             TabSignal::AddressChanged => {
                 if self.views.has_view(id) && !self.tab_errors.contains_key(&id) {
                     self.follow_address(id);
@@ -4164,6 +4197,20 @@ impl Browser {
             IpcMessage::PasswordPromptAction { action, origin, username, password, entry_id } => {
                 self.handle_password_prompt_action(&action, &origin, username, password, entry_id);
             }
+            IpcMessage::PromptAnswer { id, yes, remember, stop, text, password } => {
+                self.answer_question(id, Reply { yes, remember, text, password }, stop);
+            }
+            IpcMessage::AskHandler { scheme, url, token } => {
+                if let Some(id) = source_tab.filter(|&id| self.views.verify_tab_token(id, &token)) {
+                    self.on_handler_asked(id, scheme, url);
+                }
+            }
+            IpcMessage::GetSiteAnswers => {
+                if let Some(id) = source_tab {
+                    self.send_site_answers(id, cap);
+                }
+            }
+            IpcMessage::ForgetSiteAnswer { origin, name } => self.forget_site_answer(origin, name),
             IpcMessage::UninstallApp { delete_data } => {
                 self.uninstall_app(source_tab.map(|t| (t, cap)), delete_data);
             }

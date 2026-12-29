@@ -411,123 +411,6 @@
     save();
   });
 
-  // ------------------------------------------------------------------
-  // Dialogs: focus starts on the safe control, stays inside, and returns
-  // ------------------------------------------------------------------
-
-  var openDialog = null; // { root, close, returnTo }
-
-  function mountDialogs() {
-    var template = $("dialogs");
-    if (!template) return;
-    template.replaceWith(template.content);
-    ["modal-backdrop", "uninstall-modal"].forEach(function (id) {
-      var root = $(id);
-      MB.applyI18n(root);
-      root.addEventListener("mousedown", function (e) {
-        // Not with the second press of a double click, which opened the dialog.
-        if (e.target !== root || !openDialog) return;
-        if (e.detail < 2) openDialog.close();
-        else e.preventDefault(); // the focus stays in the dialog
-      });
-    });
-    wireConfirmDialog();
-    wireUninstallDialog();
-  }
-
-  function showDialog(root, focusTarget, close) {
-    openDialog = { root: root, close: close, returnTo: document.activeElement };
-    root.hidden = false;
-    root.classList.add("mb-fade-enter");
-    root.firstElementChild.classList.add("mb-modal-enter");
-    focusTarget.focus();
-  }
-
-  function hideDialog() {
-    if (!openDialog) return;
-    var closing = openDialog;
-    openDialog = null;
-    closing.root.hidden = true;
-    if (closing.returnTo && document.contains(closing.returnTo)) closing.returnTo.focus();
-  }
-
-  document.addEventListener("keydown", function (e) {
-    if (!openDialog) return;
-    if (e.key === "Escape") {
-      e.preventDefault();
-      e.stopPropagation();
-      openDialog.close();
-    } else if (e.key === "Tab") {
-      var stops = Array.prototype.filter.call(openDialog.root.querySelectorAll("button, input, .import-sum"), function (node) {
-        return !node.disabled && node.offsetParent !== null;
-      });
-      if (!stops.length) return e.preventDefault();
-      var edge = e.shiftKey ? stops[0] : stops[stops.length - 1];
-      if (document.activeElement === edge || !openDialog.root.contains(document.activeElement)) {
-        e.preventDefault();
-        (e.shiftKey ? stops[stops.length - 1] : stops[0]).focus();
-      }
-    }
-  });
-
-  var confirmation = null;
-
-  // opts: title, desc, confirmLabel, onConfirm; optional onCancel, items (list), extra (a node that
-  // scrolls), and one of ack (tick a box first) or word (type it first). `safe` marks a harmless action.
-  function confirmAction(opts) {
-    mountDialogs();
-    confirmation = opts;
-    $("modal-title").textContent = opts.title;
-    $("modal-desc").textContent = opts.desc || "";
-    $("modal-desc").hidden = !opts.desc;
-
-    var list = $("modal-list");
-    list.textContent = "";
-    (opts.items || []).forEach(function (text) { list.appendChild(el("li", "", text)); });
-    list.hidden = !list.childNodes.length;
-
-    $("modal-extra").replaceChildren();
-    if (opts.extra) $("modal-extra").appendChild(opts.extra);
-    $("modal-extra").hidden = !opts.extra;
-    $("modal").classList.toggle("wide", !!opts.extra);
-
-    $("modal-check-row").hidden = !opts.ack;
-    $("modal-ack").checked = false;
-    $("modal-ack-label").textContent = opts.ack || "";
-
-    $("modal-type-row").hidden = !opts.word;
-    $("modal-type-label").textContent = opts.word ? MB.t("modal.typeToConfirm", { word: opts.word }) : "";
-    $("modal-type-input").value = "";
-
-    $("modal-confirm").textContent = opts.confirmLabel;
-    $("modal-confirm").className = "btn " + (opts.safe ? "primary" : "confirm");
-    updateConfirmButton();
-    showDialog($("modal-backdrop"), $(opts.word ? "modal-type-input" : "modal-cancel"), cancelConfirm);
-  }
-
-  function cancelConfirm() {
-    hideDialog();
-    if (confirmation.onCancel) confirmation.onCancel();
-  }
-
-  function updateConfirmButton() {
-    $("modal-confirm").disabled =
-      (!!confirmation.ack && !$("modal-ack").checked) ||
-      (!!confirmation.word && $("modal-type-input").value.trim() !== confirmation.word);
-  }
-
-  function wireConfirmDialog() {
-    var confirm = $("modal-confirm");
-    $("modal-ack").addEventListener("change", updateConfirmButton);
-    $("modal-type-input").addEventListener("input", updateConfirmButton);
-    onEnter($("modal-type-input"), function () { confirm.click(); });
-    onClick("modal-cancel", cancelConfirm);
-    confirm.addEventListener("click", function () {
-      hideDialog();
-      confirmation.onConfirm();
-    });
-  }
-
   // The name of a setting, as its row says it. The rows of a section that was not opened yet are in
   // its template.
   function nameOf(path) {
@@ -588,7 +471,7 @@
     }
 
     function answer(accept) { MB.send({ cmd: "answerImport", number: msg.number, accept: accept }); }
-    confirmAction({
+    MB.confirm({
       title: text(msg.whole ? "title" : "titleLook"),
       desc: text("text"),
       extra: sum,
@@ -599,49 +482,62 @@
     });
   };
 
-  var uninstalling = false;
+  // ------------------------------------------------------------------
+  // Uninstall
+  // ------------------------------------------------------------------
 
-  function setUninstalling(on, message, isError) {
-    uninstalling = on;
-    setStatus($("uninstall-status"), message, isError ? "error" : "");
-    updateUninstallDialog();
-  }
-
-  function updateUninstallDialog() {
-    var erase = $("uninstall-delete-data");
-    var sure = $("uninstall-confirm-wipe");
-    if (!erase.checked) sure.checked = false;
-    $("uninstall-danger-box").hidden = !erase.checked;
-    erase.disabled = sure.disabled = $("btn-uninstall-cancel").disabled = uninstalling;
-    $("btn-uninstall-confirm").disabled = uninstalling || (erase.checked && !sure.checked);
-  }
+  var uninstall = null; // the dialog: { set(message, isError), busy }
 
   function openUninstallDialog() {
-    mountDialogs();
-    $("uninstall-delete-data").checked = false;
-    setUninstalling(false, "");
-    showDialog($("uninstall-modal"), $("btn-uninstall-cancel"), closeUninstallDialog);
-  }
+    function tick(key) {
+      var input = el("input", "check"), row = el("label", "check-row");
+      input.type = "checkbox";
+      row.append(input, el("span", "", MB.t(key)));
+      input.addEventListener("change", function () { set(""); });
+      return { input: input, row: row };
+    }
+    var erase = tick("uninstall.deleteDataLabel"), sure = tick("uninstall.confirmSecondStep");
+    var danger = el("div", "danger-part"), warning = el("p", "", MB.t("uninstall.deleteDataWarning"));
+    warning.setAttribute("role", "alert");
+    danger.append(warning, sure.row);
+    var status = el("p", "note");
+    status.setAttribute("role", "status");
+    var me = { busy: false, set: set };
 
-  function closeUninstallDialog() {
-    if (!uninstalling) hideDialog();
-  }
-
-  function wireUninstallDialog() {
-    $("uninstall-delete-data").addEventListener("change", function () { setUninstalling(false, ""); });
-    $("uninstall-confirm-wipe").addEventListener("change", function () { setUninstalling(false, ""); });
-    onClick("btn-uninstall-cancel", closeUninstallDialog);
-    onClick("btn-uninstall-confirm", function () {
-      setUninstalling(true, MB.t("uninstall.starting"));
-      MB.send({ cmd: "uninstallApp", deleteData: $("uninstall-delete-data").checked });
+    function set(message, isError) {
+      if (!erase.input.checked) sure.input.checked = false;
+      danger.hidden = !erase.input.checked;
+      setStatus(status, message, isError ? "error" : "");
+      erase.input.disabled = sure.input.disabled = dialog.buttons[0].disabled = me.busy;
+      dialog.buttons[1].disabled = me.busy || (erase.input.checked && !sure.input.checked);
+    }
+    var dialog = MB.dialog({
+      title: MB.t("uninstall.title"),
+      content: [MB.t("uninstall.body"), erase.row, el("p", "note under-check", MB.t("uninstall.deleteDataDesc")), danger, status],
+      stays: function () { return me.busy; },
+      no: function () { uninstall = null; },
+      answers: [
+        { label: MB.t("uninstall.cancel") },
+        {
+          label: MB.t("uninstall.confirm"), kind: "confirm", stays: true,
+          run: function () {
+            me.busy = true;
+            set(MB.t("uninstall.starting"));
+            MB.send({ cmd: "uninstallApp", deleteData: erase.input.checked });
+          },
+        },
+      ],
     });
+    set("");
+    uninstall = me;
   }
 
   handlers.uninstallResult = function (msg) {
-    if (msg.ok || !uninstalling) return;
+    if (msg.ok || !uninstall || !uninstall.busy) return;
     var key = msg.private ? "settings.privacy.privateNotice" : msg.errorKey;
     var text = key ? MB.t(key) : MB.t("uninstall.error", { error: msg.error || "" });
-    setUninstalling(false, text, true);
+    uninstall.busy = false;
+    uninstall.set(text, true);
   };
 
   // ------------------------------------------------------------------
@@ -754,7 +650,7 @@
       else lookStatus(MB.t("settings.customization.imported"));
     };
     onClick("look-restore", function () {
-      confirmAction({
+      MB.confirm({
         title: MB.t("settings.customization.restoreTitle"),
         desc: MB.t("settings.customization.restoreText"),
         confirmLabel: MB.t("settings.customization.restoreConfirm"),
@@ -1442,7 +1338,7 @@
     }
 
     function removeEngine(engine) {
-      confirmAction({
+      MB.confirm({
         title: MB.t("modal.deleteItemTitle", { name: engine.name }),
         confirmLabel: MB.t("modal.delete"),
         onConfirm: function () {
@@ -1570,7 +1466,7 @@
         return other !== id && state.shortcuts[other].keys.indexOf(keys) !== -1;
       })[0];
       if (!holder) return change(id, keys);
-      confirmAction({
+      MB.confirm({
         safe: true,
         title: MB.t("settings.shortcuts.takenTitle", { keys: label }),
         desc: MB.t("settings.shortcuts.takenText", { command: nameOf(holder), other: nameOf(id) }),
@@ -1591,7 +1487,7 @@
     function onKey(e) {
       if (waiting !== this.closest("[data-command]").dataset.command) return;
       var held = e.ctrlKey || e.metaKey || e.altKey;
-      if (e.key === "Tab" && !held) return;
+      if (MB.isTab(e) && !held) return;
       e.preventDefault();
       e.stopPropagation();
       if (e.key === "Escape") stop();
@@ -1643,7 +1539,7 @@
     }
 
     onClick("shortcuts-restore", function () {
-      confirmAction({
+      MB.confirm({
         safe: true,
         title: MB.t("settings.shortcuts.restoreAll"),
         desc: MB.t("settings.shortcuts.restoreAllText"),
@@ -1880,6 +1776,8 @@
     var rules = $("adblock-custom-rules");
     var clearError = false;
     var listResult = ""; // of the last check: "" | updated | upToDate | updatedPartly | updateError
+    var ours = null; // what was decided for each site, and what the engine keeps itself (Windows)
+    var engines = [];
 
     // Filter lists
     rules.addEventListener("input", function () {
@@ -1957,7 +1855,7 @@
       clearError = !items.length;
       renderClearHint();
       if (clearError) return;
-      confirmAction({
+      MB.confirm({
         title: MB.t("modal.clearTitle"),
         desc: MB.t("modal.clearSummary", { range: MB.t("settings.privacy.ranges." + message.range) }),
         items: items,
@@ -1968,7 +1866,7 @@
     });
 
     onClick("delete-all-bookmarks", function () {
-      confirmAction({
+      MB.confirm({
         title: MB.t("modal.dangerTitleBookmarks"),
         desc: MB.t("modal.dangerDescBookmarks"),
         word: MB.t("modal.confirmWordDelete"),
@@ -1977,7 +1875,7 @@
       });
     });
     onClick("factory-reset", function () {
-      confirmAction({
+      MB.confirm({
         title: MB.t("modal.dangerTitleFactory"),
         desc: MB.t("modal.dangerDescFactory"),
         word: MB.t("modal.confirmWordReset"),
@@ -2049,7 +1947,7 @@
     }
 
     onClick("machine-clear", function () {
-      confirmAction({
+      MB.confirm({
         title: MB.t("settings.machine.clearTitle"),
         desc: MB.t("settings.machine.clearDesc", { count: usage ? usage.snapshots - usage.pinned : 0 }),
         confirmLabel: MB.t("settings.machine.clearYes"),
@@ -2444,7 +2342,7 @@
           });
         });
         var remove = iconButton("remove", "settings.autofill.delete", function () {
-          confirmAction({
+          MB.confirm({
             title: MB.t("modal.deleteItemTitle", { name: info.title }),
             desc: MB.t("modal.deleteVaultItemDesc"),
             confirmLabel: MB.t("modal.delete"),
@@ -2525,7 +2423,7 @@
       MB.readFile(file, function (csv) { MB.send({ cmd: "vaultImportPasswordsCsv", csv: csv }); }, vaultImportFailed);
     });
     onClick("vp-export-csv", function () {
-      confirmAction({
+      MB.confirm({
         safe: true,
         title: MB.t("modal.exportPasswordsTitle"),
         desc: MB.t("settings.autofill.exportCsvWarning"),
@@ -2535,7 +2433,7 @@
       });
     });
     onClick("vp-clear-all", function () {
-      confirmAction({
+      MB.confirm({
         title: MB.t("modal.deletePasswordsTitle"),
         desc: MB.t("modal.deletePasswordsDesc"),
         word: MB.t("modal.confirmWordDelete"),
@@ -2544,7 +2442,7 @@
       });
     });
     onClick("vault-wipe-all", function () {
-      confirmAction({
+      MB.confirm({
         title: MB.t("modal.eraseVaultTitle"),
         desc: MB.t("modal.eraseVaultDesc"),
         word: MB.t("modal.confirmWordReset"),
@@ -2686,7 +2584,7 @@
 
     onClick("open-downloads-page", function () { MB.send({ cmd: "openPage", page: "downloads" }); });
     onClick("clear-downloads-history", function () {
-      confirmAction({
+      MB.confirm({
         title: MB.t("modal.clearDownloadsTitle"),
         desc: MB.t("modal.clearDownloadsDesc"),
         ack: MB.t("modal.clearAcknowledge"),
@@ -2755,7 +2653,7 @@
         }
       }
       tools.appendChild(iconButton("remove", "settings.extensions.remove", function () {
-        confirmAction({
+        MB.confirm({
           title: MB.t("settings.extensions.removeTitle", { name: e.name }),
           desc: MB.t("settings.extensions.removeDesc"),
           confirmLabel: MB.t("settings.extensions.remove"),
@@ -2861,7 +2759,7 @@
       var tools = el("div", "row-tools");
       tools.appendChild(iconButton("edit", "settings.scripts.edit", function () { openEditor(rule); }));
       tools.appendChild(iconButton("remove", "settings.scripts.delete", function () {
-        confirmAction({
+        MB.confirm({
           title: MB.t("modal.deleteItemTitle", { name: name }),
           desc: MB.t("modal.deleteRuleDesc"),
           confirmLabel: MB.t("modal.delete"),
@@ -3314,7 +3212,7 @@
     $("about-repo").href = MB.meta.repository || "#";
 
     onClick("reset", function () {
-      confirmAction({
+      MB.confirm({
         title: MB.t("modal.dangerTitleReset"),
         desc: MB.t("modal.dangerDescReset"),
         word: MB.t("modal.confirmWordReset"),
@@ -3629,7 +3527,7 @@
   });
 
   function focusSearch() {
-    if (openDialog) return;
+    if (MB.dialogOpen()) return;
     window.scrollTo(0, window.innerWidth > 720 ? window.scrollY : 0);
     searchField.focus();
     searchField.select();
@@ -3651,7 +3549,7 @@
 
   window.mbOnLocaleChange = function () {
     document.title = MB.t("settings.title");
-    if (openDialog) openDialog.close();
+    MB.closeDialog();
     // What was said about a file or a past change was in the other language.
     ["files-status", "import-status"].forEach(function (id) { if ($(id)) setStatus($(id), ""); });
     if (saidLater) toast(MB.t("settings.saved"));

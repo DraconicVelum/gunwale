@@ -120,6 +120,8 @@ pub enum News {
     Downloads { cleared: bool },
     /// The vault is gone: a window that has it open must not write to it any more.
     VaultErased,
+    /// The person took back what was decided for this site, or for all.
+    ForgetAnswers(Option<String>),
     /// The list of extensions is another one.
     Extensions,
     /// The note of the New Tab page has another text.
@@ -212,6 +214,7 @@ impl Browser {
             }
             News::ForgetVisits => self.forget_visits(),
             News::Downloads { cleared } => self.read_downloads_again(cleared),
+            News::ForgetAnswers(origin) => self.prompts.forget(origin.as_deref()),
             News::VaultErased => self.close_erased_vault(),
             News::Notes => self.chrome_dirty = true,
             News::Extensions => {

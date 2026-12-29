@@ -97,6 +97,41 @@ body::after {
   color: var(--warning);
 }
 
+.note.quiet {
+  color: var(--text-tertiary);
+}
+
+/* A row right above takes the gap already. */
+.switch-row + .note.quiet {
+  margin-top: -10px;
+}
+
+/* A title of two lines keeps the room under it that one line has. */
+#panel[role="alertdialog"] .title {
+  padding: 5px 0;
+}
+
+/* The words of a site, which nobody checked: set apart, so that they never pass for a text of ours. */
+.said {
+  max-height: 240px;
+  margin: 0;
+  padding: 10px 12px;
+  overflow-y: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  background: var(--bg-page);
+  font-size: var(--text-md);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.said.address {
+  max-height: 84px;
+  font-size: var(--text-sm);
+}
+
 .section {
   padding: 12px 15px;
   border-top: 1px solid var(--border-subtle);

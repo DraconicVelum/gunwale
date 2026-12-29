@@ -34,7 +34,7 @@ use webview2_com::{
     GetNonDefaultPermissionSettingsCompletedHandler, GetProcessExtendedInfosCompletedHandler, HistoryChangedEventHandler,
     IsDocumentPlayingAudioChangedEventHandler, NavigationCompletedEventHandler, NavigationStartingEventHandler,
     NewWindowRequestedEventHandler,
-    PermissionRequestedEventHandler, SetPermissionStateCompletedHandler, SourceChangedEventHandler,
+    SetPermissionStateCompletedHandler, SourceChangedEventHandler,
     TrySuspendCompletedHandler,
     WebResourceRequestedEventHandler, WebResourceResponseReceivedEventHandler, WindowCloseRequestedEventHandler,
     ZoomFactorChangedEventHandler, take_pwstr,
@@ -1768,6 +1768,11 @@ fn track_focus(view: &WebView) {
     }
 }
 
+/// Whether what is typed goes to `view`, or does once its window is active again.
+pub fn has_keyboard(window: &Window, view: &WebView) -> bool {
+    LAST_FOCUS.with_borrow(|last| last.get(&window.hwnd()).is_some_and(|last| *last == view.controller()))
+}
+
 /// Whether `window` is the active one of this program now. `MoveFocus` in another one activates it.
 pub fn is_active(window: &Window) -> bool {
     // SAFETY: a plain query about the windows of this thread.
@@ -2657,7 +2662,7 @@ fn is_from_main_frame(args: &ICoreWebView2NewWindowRequestedEventArgs) -> window
 }
 
 /// The page that a request belongs to: the address that the tab loads or shows.
-fn page_of(view: &ICoreWebView2, loading: &RefCell<String>) -> String {
+pub(super) fn page_of(view: &ICoreWebView2, loading: &RefCell<String>) -> String {
     let is_web = |url: &String| url.starts_with("http://") || url.starts_with("https://");
     let tracked = Some(loading.borrow().clone()).filter(is_web);
     tracked.or_else(|| source_of(view).filter(is_web)).unwrap_or_default()
@@ -2875,41 +2880,7 @@ fn attach(
             )?;
         }
 
-        // Permissions guard: silently deny invasive prompts and clipboard reads
-        // when enabled, else let WebView2 ask (wry allows every clipboard read).
-        {
-            let privacy_policy = Rc::clone(&hooks.privacy_policy);
-            webview.add_PermissionRequested(
-                &PermissionRequestedEventHandler::create(Box::new(move |_, args| {
-                    let Some(args) = args else { return Ok(()) };
-                    let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
-                    args.PermissionKind(&mut kind)?;
-                    if !(privacy_policy)().clipboard_permissions_guard {
-                        if kind == COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ {
-                            args.SetState(COREWEBVIEW2_PERMISSION_STATE_DEFAULT)?;
-                        }
-                        return Ok(());
-                    }
-                    if let Ok(args3) = args.cast::<ICoreWebView2PermissionRequestedEventArgs3>() {
-                        let _ = args3.SetSavesInProfile(false);
-                    }
-                    // Sound that plays by itself and a second download tell a site nothing: the engine
-                    // goes on answering for them. Everything else is refused, also what is new.
-                    if !matches!(
-                        kind,
-                        COREWEBVIEW2_PERMISSION_KIND_AUTOPLAY
-                            | COREWEBVIEW2_PERMISSION_KIND_MULTIPLE_AUTOMATIC_DOWNLOADS
-                    ) {
-                        args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?;
-                        if let Ok(args2) = args.cast::<ICoreWebView2PermissionRequestedEventArgs2>() {
-                            let _ = args2.SetHandled(true);
-                        }
-                    }
-                    Ok(())
-                })),
-                &mut token,
-            )?;
-        }
+        super::windows_questions::attach(&webview, &hooks, &current_doc_url)?;
 
         // Detect binary / attachment document responses BEFORE NavigationCompleted
         // fires CONNECTION_ABORTED during WebView2's navigation-to-download conversion.

@@ -17,6 +17,7 @@
   var refs = null; // nodes and state owned by that panel
   var timer = 0; // the panel's only timer (typing pause, submenu dwell, toast)
   var openedAt = 0; // guards against the WebView2 focus-handoff blur
+  var shownAt = 0; // when what is on the screen now appeared
   var width = 320; // last width sent by Rust
   var lastHeight = 0;
 
@@ -86,6 +87,16 @@
     edit: "M10.6 3.2l2.2 2.2-7 7H3.6v-2.2Z",
     trash: "M3 4.5h10M6 4.5V3.2a.7.7 0 0 1 .7-.7h2.6a.7.7 0 0 1 .7.7v1.3M4.4 4.5l.6 8a1 1 0 0 0 1 1h4a1 1 0 0 0 1-1l.6-8",
     puzzle: "M3 5.4h2.9a1.7 1.7 0 1 1 3.2 0H12v2.9a1.7 1.7 0 1 1 0 3.2v2H3v-2.3a1.5 1.5 0 1 0 0-3Z",
+    place: "M8 13.8S3.8 9.9 3.8 6.6a4.2 4.2 0 0 1 8.4 0c0 3.3-4.2 7.2-4.2 7.2Z" + circle(8, 6.6, 1.5),
+    camera: box(1.8, 4, 8.6, 8, 1.4) + "M10.4 7.1l3.8-2.1v6l-3.8-2.1",
+    microphone: box(6, 2, 4, 7, 2) + "M3.8 7.4a4.2 4.2 0 0 0 8.4 0M8 11.6V14",
+    bell: "M4.2 11V7a3.8 3.8 0 0 1 7.6 0v4M2.8 11h10.4M6.8 13.4h2.4",
+    mail: box(2, 3.6, 12, 8.8, 1.3) + "M2.4 4.6 8 8.8l5.6-4.2",
+    keys: box(2, 3.5, 12, 9, 1.2) + "M6 3.5V9M10 3.5V9M6 9v3.5M10 9v3.5",
+    letter: "M3.4 13 8 3l4.6 10M5 9.6h6",
+    download: "M8 2.5v7.6M4.9 7.2 8 10.3l3.1-3.1M2.8 13.3h10.4",
+    external: "M9 2.8h4.2V7M13 3 7.6 8.4M11.5 9.2v3a1 1 0 0 1-1 1H3.8a1 1 0 0 1-1-1V5.5a1 1 0 0 1 1-1h3",
+    message: "M3.6 3h8.8c.6 0 1.1.5 1.1 1.1v5.8c0 .6-.5 1.1-1.1 1.1H8.2L5 13.6V11H3.6c-.6 0-1.1-.5-1.1-1.1V4.1c0-.6.5-1.1 1.1-1.1Z",
     private: "M2 7.5h12M4.3 7.5 5.4 3.5h5.2l1.1 4M7.2 11.2h1.6" + circle(5.2, 11.2, 2) + circle(10.8, 11.2, 2),
   };
 
@@ -157,6 +168,44 @@
     input.placeholder = MB.t(placeholderKey);
     input.setAttribute("aria-label", MB.t(labelKey));
     return input;
+  }
+
+  // Returns the field; `label` is the row with its name.
+  function labelled(key, field) {
+    field.label = el("label", "field-label", MB.t(key));
+    field.label.appendChild(field.wrap || field);
+    return field;
+  }
+
+  // A password, with a button that shows it.
+  function secretField(value) {
+    var input = textField(value);
+    var eye = button("icon-btn", null, function () { show(input.type === "password"); });
+    function show(on) {
+      input.type = on ? "text" : "password";
+      eye.replaceChildren(icon(on ? "eyeOff" : "eye"));
+      setLabel(eye, MB.t(on ? "loginPopup.hidePassword" : "loginPopup.showPassword"));
+    }
+    show(false);
+    input.wrap = el("span", "field-wrap");
+    input.wrap.append(input, eye);
+    return input;
+  }
+
+  function switchRow(key, on) {
+    var input = el("input", "switch");
+    input.type = "checkbox";
+    input.checked = !!on;
+    var row = el("label", "switch-row", MB.t(key));
+    row.appendChild(input);
+    return { row: row, input: input };
+  }
+
+  // The panel is a question (`shared/question.js`). Parts that are not there are left out.
+  function ask(q) {
+    q.content = q.content.filter(Boolean);
+    var made = MB.question(panel, q);
+    refs = { input: made.focus, buttons: made.buttons, isQuestion: true, no: close, snapshot: function () { return {}; } };
   }
 
   function setText(node, text) {
@@ -1283,7 +1332,7 @@
   function menuKey(e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return false;
     var entry = refs.focus;
-    switch (e.key) {
+    switch (MB.isTab(e) ? "Tab" : e.key) {
       case "ArrowDown": moveMenu(1); break;
       case "ArrowUp": moveMenu(-1); break;
       case "Tab": moveMenu(e.shiftKey ? -1 : 1); break;
@@ -1322,70 +1371,137 @@
       MB.send(Object.assign({ cmd: "passwordPromptAction", action: action, origin: content.origin || "" }, extra));
       close();
     }
-    function notNow() { act("notNow"); }
     function save() { act("save", { username: user.value, password: pass.value }); }
 
-    var user = textField(content.username);
-    var userLabel = el("label", "field-label", MB.t("loginPopup.usernameLabel"));
-    userLabel.appendChild(user);
-
-    var pass = textField(content.password);
-    pass.type = "password";
-    var eye = button("icon-btn", null, function () {
-      pass.type = pass.type === "password" ? "text" : "password";
-      syncEye();
-    });
-    function syncEye() {
-      var shown = pass.type === "text";
-      eye.replaceChildren(icon(shown ? "eyeOff" : "eye"));
-      setLabel(eye, MB.t(shown ? "loginPopup.hidePassword" : "loginPopup.showPassword"));
-    }
-    syncEye();
-    var passWrap = el("span", "field-wrap");
-    passWrap.append(pass, eye);
-    var passLabel = el("label", "field-label", MB.t("loginPopup.passwordLabel"));
-    passLabel.appendChild(passWrap);
-
+    var user = labelled("loginPopup.usernameLabel", textField(content.username));
+    var pass = labelled("loginPopup.passwordLabel", secretField(content.password));
     onEnter(user, save);
     onEnter(pass, save);
-
-    var actions = el("div", "actions");
-    actions.append(
-      button("btn ghost push", MB.t("loginPopup.neverSite"), function () { act("never"); }),
-      button("btn", MB.t("loginPopup.notNow"), notNow),
-      button("btn primary", MB.t(isUpdate ? "loginPopup.update" : "loginPopup.save"), save)
-    );
-
-    var body = el("div", "body");
-    body.append(userLabel, passLabel, actions);
-    var title = MB.t(isUpdate ? "loginPopup.updateTitle" : "loginPopup.saveTitle", { host: content.host || "" });
-    panel.append(head(icon("key"), title, [iconButton("close", "overlay.close", notNow)]), body);
-    refs = {
-      input: user.value ? null : user,
-      snapshot: function () { return { username: user.value, password: pass.value }; },
-    };
+    ask({
+      glyph: icon("key"),
+      title: MB.t(isUpdate ? "loginPopup.updateTitle" : "loginPopup.saveTitle", { host: content.host || "" }),
+      content: [user.label, pass.label],
+      answers: [
+        { label: MB.t("loginPopup.neverSite"), kind: "ghost push", run: function () { act("never"); } },
+        { label: MB.t("loginPopup.notNow"), run: function () { act("notNow"); } },
+        { label: MB.t(isUpdate ? "loginPopup.update" : "loginPopup.save"), kind: "primary", run: save },
+      ],
+    });
+    // The keyboard stays with the page, unless the name is missing. Escape is "Not now".
+    refs.input = user.value ? null : user;
+    refs.no = function () { act("notNow"); };
+    refs.snapshot = function () { return { username: user.value, password: pass.value }; };
   }
 
   // The window has several tabs, and the person wants to be asked before it closes.
   function renderCloseQuestion(content) {
-    var stop = el("input", "switch");
-    stop.type = "checkbox";
-    var actions = el("div", "actions");
-    var yes = button("btn primary", MB.t("overlay.closeWindow"), function () {
-      MB.send({ cmd: "closeWindowNow", askAgain: !stop.checked });
+    var stop = switchRow("overlay.dontAskAgain", content.stop);
+    ask({
+      glyph: icon("tabs"),
+      title: MB.plural("overlay.closeTabs", Number(content.tabs) || 0),
+      content: [content.comeBack && MB.t("overlay.closeTabsBack"), content.canStopAsking && stop.row],
+      answers: [
+        { label: MB.t("overlay.cancel"), kind: "primary", run: close },
+        { label: MB.t("overlay.closeWindow"), run: function () { MB.send({ cmd: "closeWindowNow", askAgain: !stop.input.checked }); } },
+      ],
     });
-    actions.append(button("btn", MB.t("overlay.cancel"), close), yes);
-    var body = el("div", "body");
-    if (content.comeBack) body.appendChild(el("p", "note", MB.t("overlay.closeTabsBack")));
-    if (content.canStopAsking) {
-      var row = el("label", "switch-row", MB.t("overlay.dontAskAgain"));
-      row.appendChild(stop);
-      body.appendChild(row);
+    refs.snapshot = function () { return { stop: stop.input.checked }; };
+  }
+
+  // ------------------------------------------------------------------
+  // What a site asks (`src/prompts.rs`)
+  // ------------------------------------------------------------------
+
+  var RIGHT_ICONS = {
+    location: "place", camera: "camera", microphone: "microphone", cameraAndMicrophone: "camera", notifications: "bell",
+    clipboard: "paste", midi: "keys", screens: "window", fonts: "letter", files: "file", downloads: "download",
+  };
+
+  // A page may show this right where the person is about to click or type: for this long no answer counts.
+  var UNREADY = 500;
+
+  function renderPrompt(content) {
+    var kind = content.kind, isMail = content.scheme === "mailto";
+    var vars = { site: content.site, scheme: content.scheme || "", name: content.message || "" };
+    var t = function (key) { return MB.t("permissions." + key, vars); };
+    var d = function (key) { return MB.t("dialogs." + key, vars); };
+    var isRight = kind === "right" || kind === "handler" || kind === "outside";
+    var row = null, given = false;
+
+    function answer(yes, more, now) {
+      if (given || (isRight && !now && Date.now() - shownAt < UNREADY)) return;
+      given = true;
+      var on = !!row && row.input.checked;
+      MB.send(Object.assign({ cmd: "promptAnswer", id: content.id, yes: yes, remember: isRight && on, stop: !isRight && on }, more));
     }
-    body.appendChild(actions);
-    panel.setAttribute("role", "alertdialog");
-    panel.append(head(icon("tabs"), MB.plural("overlay.closeTabs", Number(content.tabs) || 0), []), body);
-    refs = { input: yes, snapshot: function () { return {}; } };
+    var no = { run: function () { answer(false); } };
+    var yes = { run: function () { answer(true); } };
+
+    if (isRight) {
+      var isHandler = kind === "handler", key = kind === "right" ? content.right : isMail ? kind + "Mail" : kind;
+      var parts = [t("about." + (kind === "right" ? content.right : kind))];
+      if (kind === "outside") parts.push(el("p", "said address", content.message));
+      var until = el("p", "note quiet");
+      if (content.remember) {
+        row = switchRow(isHandler ? "overlay.dontAskAgain" : "permissions.remember", content.on);
+        row.input.addEventListener("change", reach);
+        parts.push(row.row);
+      }
+      // The texts say how long the answer counts.
+      function reach() {
+        var on = !!row && row.input.checked;
+        until.textContent = t(on ? "kept" : "untilLeave");
+        until.hidden = isHandler;
+        refs.buttons[0].textContent = t(isHandler ? "allow" : on ? "allowAlways" : "allowNow");
+        refs.buttons[1].textContent = t(on ? "blockAlways" : "block");
+        report();
+      }
+      yes.label = no.label = "";
+      no.kind = "primary";
+      no.first = true;
+      ask({
+        glyph: icon(kind === "right" ? RIGHT_ICONS[content.right] : isMail ? "mail" : "external"),
+        title: t(key), content: parts.concat(until), answers: [yes, no],
+      });
+      reach();
+    } else if (kind === "leave") {
+      no = { label: d("stay"), kind: "primary", run: no.run };
+      yes = { label: d("leaveNow"), run: yes.run };
+      ask({ glyph: icon("warning"), title: d("leave"), content: [d("leaveText")], answers: [no, yes] });
+    } else if (kind === "signIn") {
+      var user = labelled("loginPopup.usernameLabel", textField(content.username));
+      var pass = labelled("loginPopup.passwordLabel", secretField(content.password));
+      yes = { label: d("signInNow"), kind: "primary", run: function () { answer(true, { text: user.value, password: pass.value }); } };
+      onEnter(user, yes.run);
+      onEnter(pass, yes.run);
+      ask({
+        glyph: icon("key"), title: d("signIn"),
+        content: [content.insecure && el("p", "note warn", d("signInOpen")), content.message && d("realm"), user.label, pass.label],
+        answers: [{ label: d("cancel"), run: no.run }, yes],
+      });
+      refs.input = user.value && !pass.value ? pass : user;
+      refs.snapshot = function () { return { username: user.value, password: pass.value }; };
+    } else {
+      var said = content.message ? el("p", "said", content.message) : null;
+      var input = kind === "input" ? textField(content.text) : null;
+      // As in every browser: "OK" answers with Enter.
+      yes = { label: d("ok"), kind: "primary", first: true, run: function () { answer(true, input ? { text: input.value } : null); } };
+      if (input) {
+        input.setAttribute("aria-label", d("answer"));
+        onEnter(input, yes.run);
+      }
+      if (content.canStop) row = switchRow("dialogs.stop", content.on);
+      ask({
+        glyph: icon("message"), title: d("from"), content: [said, input, row && row.row],
+        answers: kind === "message" ? [yes] : [{ label: d("cancel"), run: no.run }, yes],
+        focus: input,
+      });
+      refs.selectAll = !!input;
+      if (said && said.scrollHeight > said.clientHeight) said.tabIndex = 0;
+      refs.snapshot = function () { return Object.assign({ on: !!row && row.input.checked }, input && { text: input.value }); };
+    }
+    refs.no = function () { answer(false, null, true); };
+    if (isRight) refs.snapshot = function () { return { on: !!row && row.input.checked }; };
   }
 
   function renderPasswordAutofill(content) {
@@ -1437,6 +1553,7 @@
     passwordPrompt: { render: renderPasswordPrompt, fade: true },
     passwordAutofill: { render: renderPasswordAutofill, fade: true },
     closeQuestion: { render: renderCloseQuestion, fade: true },
+    prompt: { render: renderPrompt, fade: true },
     timeMachine: { render: renderTimeMachine, fade: true },
     workspaces: { render: renderWorkspaces, fade: true },
     webApps: { render: renderWebApps, fade: true },
@@ -1687,20 +1804,20 @@
       body.appendChild(el("p", "note", t("getting")));
       body.setAttribute("role", "status");
     } else if (content.review) {
-      var r = content.review;
-      panel.append(head(extensionIcon(r.icon), t(r.isUpdate ? "reviewUpdate" : "reviewAdd", { name: r.name })), body);
-      if (r.source === "own") body.appendChild(el("p", "note warn", t("own")));
-      if (r.may.length) {
-        body.append(el("p", "note", t(r.isUpdate ? "canMore" : "can", { version: r.version })), rightsList(r.may));
-      } else {
-        body.appendChild(el("p", "note", t("canNothing")));
-      }
-      var answer = el("div", "actions");
-      answer.append(
-        button("btn ghost", t(r.isUpdate ? "keep" : "cancel"), MB.single(function () { act("decline", r.id, r.mark); })),
-        button("btn primary", t(r.isUpdate ? "allow" : "accept"), MB.single(function () { act("accept", r.id, r.mark); }))
-      );
-      body.appendChild(answer);
+      var r = content.review, isOwn = r.source === "own", can = r.may.length > 0;
+      ask({
+        glyph: extensionIcon(r.icon),
+        title: t(r.isUpdate ? "reviewUpdate" : "reviewAdd", { name: r.name }),
+        content: [
+          isOwn && el("p", "note warn", t("own")),
+          can ? t(r.isUpdate ? "canMore" : "can", { version: r.version }) : t("canNothing"),
+          can && rightsList(r.may),
+        ],
+        answers: [
+          { label: t(r.isUpdate ? "keep" : "cancel"), kind: isOwn || can ? "primary" : "", run: function () { act("decline", r.id, r.mark); } },
+          { label: t(r.isUpdate ? "allow" : "accept"), kind: isOwn || can ? "" : "primary", run: function () { act("accept", r.id, r.mark); } },
+        ],
+      });
       return;
     } else if (content.failure) {
       var failed = el("p", "note warn", t("failed." + content.failure));
@@ -1780,7 +1897,7 @@
     refs = null;
     lastHeight = 0;
     panel.textContent = "";
-    ["class", "style", "role", "data-panel", "data-state"].forEach(function (a) { panel.removeAttribute(a); });
+    ["class", "style", "role", "aria-labelledby", "aria-describedby", "data-panel", "data-state"].forEach(function (a) { panel.removeAttribute(a); });
     root.classList.remove("is-clipped");
   }
 
@@ -1791,6 +1908,7 @@
     var active = document.activeElement;
     var keep = !opening && active && active.dataset.keep;
     if (opening) openedAt = Date.now();
+    shownAt = Date.now();
 
     reset();
     current = content;
@@ -1826,7 +1944,10 @@
     focusInput();
   }
   window.addEventListener("focus", refocus);
-  document.addEventListener("visibilitychange", refocus);
+  document.addEventListener("visibilitychange", function () {
+    shownAt = Date.now();
+    refocus();
+  });
 
   // Popovers close when they lose focus (a click anywhere else).
   var CLOSE_ON_BLUR = ["bookmark", "shield", "downloads", "tabSearch", "contextMenu", "passwordAutofill", "timeMachine", "workspaces", "webApps", "extensions"];
@@ -1880,9 +2001,11 @@
       e.preventDefault();
       return;
     }
+    if (refs && refs.isQuestion) MB.keepTabIn(panel, e);
     if (e.key !== "Escape" || e.ctrlKey || e.metaKey || e.altKey) return;
     e.preventDefault();
     if (current && refs && current.panel === "find") MB.send({ cmd: "findClose" });
+    else if (refs && refs.no) refs.no();
     else close();
   }, true);
 

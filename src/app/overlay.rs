@@ -60,6 +60,8 @@ pub(super) enum PanelKind {
     Workspaces,
     WebApps,
     Extensions,
+    /// A page asks for something.
+    Prompt,
 }
 
 impl PanelKind {
@@ -74,6 +76,8 @@ pub(super) struct OverlayState {
     /// The overlay page has loaded.
     pub ready: bool,
     pub panel: Option<PanelKind>,
+    /// What the question on the screen is about: its tab, number, and how many it answers.
+    pub question: Option<(TabId, u64, usize)>,
     /// Where the panel goes (height comes from the page).
     anchor: Option<LogicalRect>,
     /// Horizontal offset (px from right edge) of the caret pointer for anchored popovers.
@@ -264,7 +268,9 @@ impl Browser {
         }
         // Suggestions and hover cards never steal keyboard focus. Nor does the word that a page was saved.
         let only_tells = kind == PanelKind::TimeMachine && self.machine.is_brief();
-        let focus = !matches!(kind, PanelKind::Suggestions | PanelKind::HoverCard) && !only_tells;
+        // A page can ask while the person writes an address.
+        let is_busy = kind == PanelKind::Prompt && self.views.chrome_has_keyboard();
+        let focus = !matches!(kind, PanelKind::Suggestions | PanelKind::HoverCard) && !only_tells && !is_busy;
         let was_visible = self.views.overlay_visible();
         if !was_visible {
             self.overlay.opened_at = Some(Instant::now());
@@ -398,11 +404,11 @@ impl Browser {
     /// Window resized or layout changed: move the find bar and an open question, close the rest.
     pub(super) fn reposition_overlay(&mut self) {
         match self.overlay.panel {
-            Some(kind @ (PanelKind::Find | PanelKind::CloseQuestion)) => {
-                let anchor = if kind == PanelKind::Find {
-                    self.find_anchor()
-                } else {
-                    self.top_right_anchor(PASSWORD_POPUP_WIDTH)
+            Some(kind @ (PanelKind::Find | PanelKind::CloseQuestion | PanelKind::Prompt)) => {
+                let anchor = match (kind, self.overlay.question) {
+                    (PanelKind::Find, _) => self.find_anchor(),
+                    (PanelKind::Prompt, Some((tab, ..))) => self.question_anchor(tab),
+                    _ => self.top_right_anchor(PASSWORD_POPUP_WIDTH),
                 };
                 self.overlay.anchor = Some(anchor);
                 if self.views.overlay_visible() {
@@ -430,6 +436,7 @@ impl Browser {
         if self.overlay.first_list.take().is_some() {
             self.views.eval_chrome("window.mb && window.mb.suggestionsClosed();");
         }
+        self.overlay.question = None;
         let Some(kind) = self.overlay.panel.take() else { return };
         self.overlay.closed = Some((kind, Instant::now()));
         self.overlay.opened_at = None;
@@ -731,7 +738,8 @@ impl Browser {
             | PanelKind::TimeMachine
             | PanelKind::Workspaces
             | PanelKind::WebApps
-            | PanelKind::Extensions => return None,
+            | PanelKind::Extensions
+            | PanelKind::Prompt => return None,
         })
     }
 
