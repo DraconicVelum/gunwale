@@ -1119,7 +1119,7 @@ pub fn tab_memory(view: &WebView, _ours: bool, done: MemoryDone) {
     done(footprint_mb(process).map(|mb| PageMemory { mb, shared: false }));
 }
 
-fn footprint_mb(process: libc::pid_t) -> Option<f32> {
+pub(super) fn footprint_mb(process: libc::pid_t) -> Option<f32> {
     if process <= 0 {
         return None;
     }

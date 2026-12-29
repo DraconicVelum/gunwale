@@ -51,6 +51,7 @@ use tao::window::WindowId;
 use crate::adblock::{self, AdBlockTier, AdBlocker, ResourceType};
 use crate::autofill;
 use crate::branding;
+use crate::consumption::{self, Consumption};
 use crate::config::{
     Config, LayoutMode, NewTabPage, NewTabPlacement, NewTabPrefs, Paths, Session, SessionGroup, SessionSplit, SessionTab, Search, StartupBehavior, Theme,
     ToolbarButtons, WebFontSize, WebFonts,
@@ -489,6 +490,12 @@ pub enum UserEvent {
         standing: Standing,
         /// The system kept another one, although it was asked.
         unchanged: bool,
+    },
+    /// What all processes of the browser take, for the page of the statistics.
+    MemoryNow {
+        window: WindowId,
+        tab: TabId,
+        now: Consumption,
     },
     MigrationPreview {
         window: WindowId,
@@ -1519,6 +1526,16 @@ impl Browser {
         let (proxy, window) = (self.proxy.clone(), self.views.window_id());
         platform::default_browser(move |standing| {
             let _ = proxy.send_event(UserEvent::DefaultBrowser { window, tab, cap, standing, unchanged });
+        });
+    }
+
+    /// Reads what all processes of the browser take, on a thread that ends with the answer.
+    fn measure_memory(&self, tab: TabId) {
+        let (proxy, window) = (self.proxy.clone(), self.views.window_id());
+        let engine = platform::engine_process(self.views.chrome());
+        std::thread::spawn(move || {
+            let now = consumption::sum(&platform::processes(engine));
+            let _ = proxy.send_event(UserEvent::MemoryNow { window, tab, now });
         });
     }
 
@@ -3134,6 +3151,9 @@ impl Browser {
                 let answer = serde_json::json!({ "type": "defaultBrowser", "standing": standing, "unchanged": unchanged });
                 self.send_to_page(tab, cap, &answer);
             }
+            UserEvent::MemoryNow { tab, now, .. } => {
+                self.send_to_page(tab, Capability::Stats, &serde_json::json!({ "type": "memoryNow", "now": now }));
+            }
             UserEvent::MigrationPreview { tab, cap, preview, .. } => {
                 self.on_migration_preview(tab, cap, preview);
             }
@@ -4352,6 +4372,11 @@ impl Browser {
             }
             IpcMessage::GetStats { range } => {
                 self.request_stats(StatsRange::parse(&range));
+            }
+            IpcMessage::GetMemory => {
+                if let Some(tab) = source_tab {
+                    self.measure_memory(tab);
+                }
             }
             IpcMessage::ResetStats { confirm } => {
                 if confirm {

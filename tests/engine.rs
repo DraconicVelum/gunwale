@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use gunwale::adblock::AdBlocker;
 use gunwale::config::Paths;
+use gunwale::consumption::{self, Kind};
 use gunwale::loads::LoadSeq;
 use gunwale::page_scripts::{self, font_sizes, hide_boxes, image_address_at, style};
 use gunwale::platform::{
@@ -441,6 +442,7 @@ fn main() {
                         &page_of_a_tab(&engine, &host, &window, &mut context, options, failure_hooks(Told::default(), |_| {})),
                         &mut check,
                     );
+                    all_processes(&view, &mut check);
                     #[cfg(windows)]
                     full_screen(target, &mut check);
                     #[cfg(windows)]
@@ -2003,6 +2005,16 @@ fn passkeys(window: &Window, mut page: impl FnMut(&str) -> WebView, check: &mut 
     let refusal = "NotSupportedError (The operation is not supported.)";
     let none = if cfg!(target_os = "macos") { format!("\"undefined, get: {refusal}, create: {refusal}\"") } else { "\"undefined\"".into() };
     check("a site finds no passkey where none works", &says(platform::HIDE_PASSKEYS), &none);
+}
+
+/// What the page of the statistics says: the processes of the engine belong to the program, under whatever
+/// name and parent the system lists them.
+fn all_processes(view: &WebView, check: &mut dyn FnMut(&str, &str, &str) -> i32) {
+    let now = consumption::sum(&platform::processes(platform::engine_process(view)));
+    println!("engine: note - all processes: {now:?}");
+    let has = |kind| now.parts.iter().any(|part| part.kind == kind && part.ram > 1.0);
+    let seen = [Kind::Own, Kind::Pages, Kind::Services].map(has);
+    check("the engine's processes are counted with ours", &format!("{seen:?}"), "[true, true, true]");
 }
 
 /// A shop named AVIF first and a JPEG after it in each `<img>`, and an engine without AVIF showed neither

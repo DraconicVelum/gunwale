@@ -1792,7 +1792,6 @@ impl Store {
             top_visited_domains,
             search_engines,
             download_categories,
-            live_rust_ram_bytes: 0,
             live_awake_tabs: 0,
             live_sleeping_tabs: 0,
         })

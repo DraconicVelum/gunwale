@@ -346,6 +346,8 @@ pub enum IpcMessage {
     GetStats {
         range: String,
     },
+    /// What all processes of the browser take now (the page of the statistics only).
+    GetMemory,
     /// Reset all locally stored statistics (requires `confirm: true`).
     ResetStats {
         confirm: bool,
@@ -1141,6 +1143,7 @@ impl IpcMessage {
                 | Self::OpenPanel { panel: Panel::HoverCard, .. }
                 | Self::GetState
                 | Self::GetStats { .. }
+                | Self::GetMemory
                 | Self::GetPowerStatus
                 | Self::GetDefaultBrowser
                 | Self::GetUserscripts
@@ -1325,6 +1328,7 @@ impl IpcMessage {
             // Only reads, or opens something of the system. Each answers for a private window.
             Self::GetState
             | Self::GetStats { .. }
+            | Self::GetMemory
             | Self::GetNewTabSummary
             | Self::GetPowerStatus
             | Self::GetHistory { .. }
@@ -1716,7 +1720,7 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
         Capability::Stats => {
             matches!(
                 msg,
-                M::Ready | M::GetState | M::GetStats { .. } | M::ResetStats { .. } | M::OpenPage { .. }
+                M::Ready | M::GetState | M::GetStats { .. } | M::GetMemory | M::ResetStats { .. } | M::OpenPage { .. }
             )
         }
         Capability::TimeMachine => matches!(msg, M::GetState | M::OpenPage { .. }),
@@ -2451,9 +2455,11 @@ mod tests {
             assert_eq!(authorize(denied_cap, uninstall, Some("t")), Err(Denied::NotAllowed), "{denied_cap:?}");
         }
 
-        // GetStats & ResetStats are Stats ONLY; Stats cannot touch settings or vault.
+        // GetStats, GetMemory & ResetStats are Stats ONLY; Stats cannot touch settings or vault.
         assert!(authorize(Capability::Stats, r#"{"cmd":"ready"}"#, None).is_ok());
-        for stats_cmd in [r#"{"cmd":"getStats","range":"today"}"#, r#"{"cmd":"resetStats","confirm":true}"#] {
+        for stats_cmd in
+            [r#"{"cmd":"getStats","range":"today"}"#, r#"{"cmd":"getMemory"}"#, r#"{"cmd":"resetStats","confirm":true}"#]
+        {
             assert!(authorize(Capability::Stats, stats_cmd, None).is_ok(), "{stats_cmd}");
             for denied_cap in [
                 Capability::Web,

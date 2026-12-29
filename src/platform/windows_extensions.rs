@@ -15,8 +15,7 @@ use webview2_com::{
     ProfileAddBrowserExtensionCompletedHandler, ProfileGetBrowserExtensionsCompletedHandler,
     WindowCloseRequestedEventHandler, take_pwstr,
 };
-use windows::Wdk::System::Threading::{NtQueryInformationProcess, PROCESSINFOCLASS};
-use windows::Win32::Foundation::{CloseHandle, UNICODE_STRING};
+use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::Security::Cryptography::{
     BCRYPT_KEY_HANDLE, BCRYPT_PAD_PKCS1, BCRYPT_PKCS1_PADDING_INFO, BCRYPT_SHA256_ALGORITHM, BCryptDestroyKey,
     BCryptVerifySignature, CERT_PUBLIC_KEY_INFO, CRYPT_DECODE_ALLOC_FLAG, CRYPT_IMPORT_PUBLIC_KEY_FLAGS, CryptDecodeObjectEx,
@@ -27,6 +26,7 @@ use windows::core::{BOOL, HSTRING, Interface, PWSTR, Result};
 use wry::{WebView, WebViewExtWindows};
 
 use super::windows::{devtools, json_of, private_mb};
+use crate::consumption::Kind;
 use crate::extensions::{Step, id_of_address};
 
 /// Whether the engine runs extensions.
@@ -304,22 +304,11 @@ fn processes_of(view: &WebView) -> impl FnOnce(Answer<Option<f32>>) + 'static {
 
 /// The engine says it on the command line of the process.
 fn is_for_extensions(process: u32) -> bool {
-    const COMMAND_LINE: PROCESSINFOCLASS = PROCESSINFOCLASS(60);
-    let mut buffer = vec![0u64; 8 * 1024];
-    let size = std::mem::size_of_val(buffer.as_slice()) as u32;
-    // SAFETY: the handle lives until `CloseHandle`. Windows writes a `UNICODE_STRING` at the start of the
-    // buffer, which is aligned for it, and the text that it points to after it in the same buffer.
+    // SAFETY: the handle lives until `CloseHandle`.
     unsafe {
         let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process) else { return false };
-        let read = NtQueryInformationProcess(handle, COMMAND_LINE, buffer.as_mut_ptr().cast(), size, &mut 0);
+        let command = super::consumption::command_line(handle);
         let _ = CloseHandle(handle);
-        if read.is_err() {
-            return false;
-        }
-        let text = &*buffer.as_ptr().cast::<UNICODE_STRING>();
-        !text.Buffer.is_null()
-            && String::from_utf16_lossy(std::slice::from_raw_parts(text.Buffer.0, usize::from(text.Length) / 2))
-                .split_ascii_whitespace()
-                .any(|word| word == "--extension-process")
+        command.is_some_and(|command| super::consumption::kind_of(&command) == Kind::Extensions)
     }
 }

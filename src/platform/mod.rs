@@ -73,6 +73,9 @@ use crate::loads::{LoadId, LoadSeq};
 use crate::prompts::Question;
 use crate::adblock::{NativeFilter, ResourceType};
 
+mod consumption;
+pub use consumption::processes;
+
 mod instance;
 pub use instance::*;
 
@@ -415,6 +418,12 @@ pub fn open_popup(
     _rules: impl FnOnce(wry::WebViewBuilder<'static>) -> wry::WebViewBuilder<'static>,
 ) -> wry::NewWindowResponse {
     wry::NewWindowResponse::Allow
+}
+
+/// Only Windows needs it, to find the processes of the engine.
+#[cfg(not(windows))]
+pub fn engine_process(_view: &wry::WebView) -> Option<u32> {
+    None
 }
 
 /// GTK closes the windows of sites with the window they came from.

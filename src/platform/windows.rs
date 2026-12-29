@@ -1485,16 +1485,23 @@ pub(super) fn since_input() -> Option<Duration> {
     }
 }
 
+/// The main process of the engine.
+pub fn engine_process(view: &WebView) -> Option<u32> {
+    let mut engine = 0;
+    // SAFETY: a live view on the UI thread.
+    unsafe { view.webview().BrowserProcessId(&mut engine).ok()? };
+    (engine != 0).then_some(engine)
+}
+
 /// How long nobody has touched the keyboard or the mouse in a window of the browser: ours, or one that
 /// a site opened, which belongs to the engine of `view`. Without an answer it counts as in use.
 pub fn since_use(view: &WebView) -> Duration {
-    let (mut engine, mut front) = (0, 0);
-    // SAFETY: a live view on the UI thread, and a plain query; no window in front gives 0.
+    let mut front = 0;
+    // SAFETY: a plain query; no window in front gives 0.
     unsafe {
-        let _ = view.webview().BrowserProcessId(&mut engine);
         GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut front));
     }
-    let ours = front != 0 && (front == std::process::id() || front == engine);
+    let ours = front != 0 && (front == std::process::id() || Some(front) == engine_process(view));
     if ours { since_input().unwrap_or_default() } else { Duration::MAX }
 }
 

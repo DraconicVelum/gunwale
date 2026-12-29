@@ -788,6 +788,7 @@ fn event_window_id(event: &UserEvent) -> Option<WindowId> {
         | UserEvent::MigrationPreview { window, .. }
         | UserEvent::DefaultBrowserAsked { window, .. }
         | UserEvent::DefaultBrowser { window, .. }
+        | UserEvent::MemoryNow { window, .. }
         | UserEvent::AdblockLoaded { window }
         | UserEvent::ListsChecked { window, .. }
         | UserEvent::DiagnosticsReady { window, .. }

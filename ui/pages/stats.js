@@ -14,6 +14,7 @@
 
   var range = "7d";
   var stats = null;
+  var memory = null;
   var isPrivate = false;
   var bars = []; // points on screen: { from, to, visits, blocked, searches }
   var tip = null;
@@ -361,7 +362,6 @@
       awake: fmt(s.liveAwakeTabs),
       sleeping: fmt(s.liveSleepingTabs),
     }));
-    set("perf-rust-ram", num(s.liveRustRamBytes) ? fmtBytes(s.liveRustRamBytes) : "–");
 
     set("dl-files", fmt(s.downloadsCompleted));
     set("dl-volume", fmtBytes(s.downloadsBytes));
@@ -376,6 +376,42 @@
   function request() {
     MB.send({ cmd: "getStats", range: range });
   }
+
+  // ---------- Memory now: read when the page shows or on the button, never by itself ----------
+
+  var measuring = false, reading = MB.steady();
+
+  function measure() {
+    if (measuring) return;
+    measuring = true;
+    MB.send({ cmd: "getMemory" });
+    reading.wait(function () { set("memory-total", MB.t("stats.memoryWait")); });
+  }
+
+  function renderMemory() {
+    var os = MB.meta.platform;
+    set("memory-engine", MB.t("stats.memoryEngine" + (os === "windows" ? "Windows" : "Other")));
+    set("memory-method", MB.t("stats.memoryMethod" + ({ windows: "Windows", macos: "Mac" }[os] || "Linux")));
+    if (!memory) return;
+    var size = function (mb) { return fmtBytes(mb * MB_SIZE); };
+    set("memory-total", memory.processes
+      ? MB.t("stats.memoryTotal", { ram: size(memory.ram), count: fmt(memory.processes) })
+      : MB.t("stats.memoryUnknown"));
+    // What the system has moved out of memory is worth a sentence once it is a tenth.
+    $("memory-reserved").hidden = !(num(memory.reserved) > memory.ram * 1.1);
+    set("memory-reserved", MB.t("stats.memoryReserved", { size: size(num(memory.reserved)) }));
+    $("memory-parts").replaceChildren.apply($("memory-parts"), memory.parts.map(function (part) {
+      var row = document.createElement("div");
+      var kind = MB.t("stats.memory" + part.kind.charAt(0).toUpperCase() + part.kind.slice(1));
+      row.appendChild(document.createElement("dt")).textContent = part.count > 1
+        ? MB.t("stats.memoryKindCount", { kind: kind, count: fmt(part.count) })
+        : kind;
+      row.appendChild(document.createElement("dd")).textContent = size(part.ram);
+      return row;
+    }));
+  }
+
+  $("memory-again").addEventListener("click", measure);
 
   $("stats-range-group").addEventListener("change", function (e) {
     range = e.target.value;
@@ -394,25 +430,33 @@
 
   // ---------- Messages ----------
 
-  L.initPage("stats", render, function (msg) {
+  L.initPage("stats", function () { render(); renderMemory(); }, function (msg) {
     if (msg.type === "state") {
       isPrivate = !!msg.isPrivate;
       $("stats-none").dataset.i18n = isPrivate ? "stats.private" : "stats.emptyPeriod";
       $("stats-none").textContent = MB.t($("stats-none").dataset.i18n);
       $("stats-range-group").hidden = $("stats-reset-btn").hidden = isPrivate;
       render();
+      renderMemory();
     } else if (msg.type === "statsData") {
       stats = msg.stats || {};
       range = stats.range || range;
       render();
+    } else if (msg.type === "memoryNow") {
+      memory = msg.now;
+      measuring = false;
+      reading.done(renderMemory);
     } else if (msg.type === "statsReset") {
       request();
     }
   });
 
   document.addEventListener("visibilitychange", function () {
-    if (!document.hidden) request();
+    if (document.hidden) return;
+    request();
+    measure();
   });
 
   MB.send({ cmd: "ready" });
+  measure();
 })();

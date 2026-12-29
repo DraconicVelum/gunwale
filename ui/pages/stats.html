@@ -30,6 +30,20 @@
       </div>
     </header>
 
+    <section class="report-section" id="memory-now">
+      <h2 data-i18n="stats.memoryTitle"></h2>
+      <div class="report-cols">
+        <div>
+          <p class="figure-value one-line" id="memory-total" role="status"></p>
+          <p class="memory-text" id="memory-reserved" hidden></p>
+          <p class="memory-text" id="memory-engine"></p>
+          <p class="memory-text" id="memory-method"></p>
+          <button type="button" class="btn" id="memory-again" data-i18n="stats.memoryAgain"></button>
+        </div>
+        <dl class="facts" id="memory-parts"></dl>
+      </div>
+    </section>
+
     <p class="stats-none" id="stats-none" data-i18n="stats.emptyPeriod" hidden></p>
 
     <div id="stats-report" hidden>
@@ -112,7 +126,6 @@
             <div><dt data-i18n="stats.peakTabs"></dt><dd id="perf-peak-tabs"></dd></div>
             <div><dt data-i18n="stats.energyTime"></dt><dd id="perf-energy-time"></dd></div>
             <div><dt data-i18n="stats.tabsNow"></dt><dd id="perf-live-ratio"></dd></div>
-            <div><dt data-i18n="stats.liveRustRam"></dt><dd id="perf-rust-ram"></dd></div>
           </dl>
         </section>
         <section>

@@ -545,7 +545,6 @@ impl Browser {
     }
 
     pub(super) fn on_stats_loaded(&mut self, mut snap: crate::stats::StatsSnapshot) {
-        snap.live_rust_ram_bytes = crate::stats::current_process_ram_bytes();
         snap.live_awake_tabs = self.views.awake_count();
         snap.live_sleeping_tabs = self.tabs.sleeping_count();
         for d in &mut snap.top_visited_domains {
