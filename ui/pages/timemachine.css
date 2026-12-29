@@ -888,18 +888,6 @@
   resize: vertical;
 }
 
-button.list-row {
-  width: 100%;
-  border: 0;
-  background: transparent;
-  color: var(--text-primary);
-  text-align: left;
-}
-
-button.list-row:hover {
-  background: var(--bg-hover);
-}
-
 .tm-past.chosen {
   background: var(--bg-active);
 }

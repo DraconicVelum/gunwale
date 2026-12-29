@@ -16,9 +16,19 @@ fn fields() -> String {
         .join(",")
 }
 
+fn run_all(steps: &[(&str, &str)]) {
+    let context = Context::new();
+    for (name, code) in steps {
+        let _ = context.evaluate_with_source_uri(code, name, 1);
+        if let Some(e) = context.exception() {
+            let file = e.source_uri().unwrap_or_default();
+            panic!("{file}:{}: {}", e.line_number(), e.message().unwrap_or_default());
+        }
+    }
+}
+
 /// Load the top bar and run `scenario`, which throws when something is wrong.
 fn run(scenario: &str) {
-    let context = Context::new();
     let state = r#"
         var ADDRESS = document.getElementById("address"), QUERY = document.getElementById("ntp-query");
         // What Rust sends: the tab that shows, its address and what else a scenario needs.
@@ -30,7 +40,7 @@ fn run(scenario: &str) {
             }, more));
         }
     "#;
-    let steps = [
+    run_all(&[
         ("fields", &*format!("var FIELDS = {{{}}};", fields())),
         ("dom.js", include_str!("top_bar/dom.js")),
         ("common.js", include_str!("../ui/shared/common.js")),
@@ -39,14 +49,7 @@ fn run(scenario: &str) {
         ("app.js", include_str!("../ui/chrome/app.js")),
         ("state", state),
         ("scenario", scenario),
-    ];
-    for (name, code) in steps {
-        let _ = context.evaluate_with_source_uri(code, name, 1);
-        if let Some(e) = context.exception() {
-            let file = e.source_uri().unwrap_or_default();
-            panic!("{file}:{}: {}", e.line_number(), e.message().unwrap_or_default());
-        }
-    }
+    ]);
 }
 
 #[test]
@@ -1064,4 +1067,42 @@ fn pinned_extensions_have_their_own_buttons() {
         withExtensions({ any: true, pinned: [], open: null });
         same(names(), [], "unpinned");
     "#);
+}
+
+/// A folder with nothing but folders in it said "0" and "empty", with all its bookmarks further down.
+#[test]
+fn a_folder_of_the_bookmarks_page_shows_what_is_in_the_folders_inside_it() {
+    let page = r#"
+        Element.prototype.cloneNode = function () { return new Element(this.tagName); };
+        Object.defineProperty(Element.prototype, "content", { get: function () { return this; } });
+        window.Option = function (text) { var o = new Element("option"); o.textContent = text; return o; };
+    "#;
+    let scenario = r#"
+        mbReceive({ type: "bookmarks",
+            folders: [{ id: 1, name: "Trips", position: 1 }, { id: 2, name: "Japan", parentId: 1, position: 1 },
+                { id: 3, name: "Kyoto", parentId: 2, position: 1 }, { id: 4, name: "Empty", position: 2 }],
+            items: [{ url: "https://a.example/", title: "A", folderId: 3 }, { url: "https://b.example/", title: "B", folderId: 3 },
+                { url: "https://c.example/", title: "C", folderId: 1 }] });
+        var texts = function (id, name) {
+            return document.getElementById(id).querySelectorAll("." + name).map(function (e) { return e.textContent; }).join();
+        };
+        var open = function (at) { fire(document.getElementById("folder-list").querySelectorAll(".folder-btn")[at], "click"); };
+        same(texts("folder-list", "folder-count"), "3,0,3,2,2,0", "all, no folder, Trips, Japan, Kyoto, Empty");
+        open(2);
+        same(texts("list", "row-title"), "Japan,C", "the folder inside comes first");
+        fire(document.getElementById("list").querySelectorAll(".folder-inside")[0], "click");
+        same(texts("list", "row-title"), "Kyoto", "and opens");
+        same(document.getElementById("empty").hidden, true, "a folder with a folder is not empty");
+        open(5);
+        same(document.getElementById("empty").hidden, false, "this one is");
+    "#;
+    run_all(&[
+        ("fields", "var FIELDS = {};"),
+        ("dom.js", include_str!("top_bar/dom.js")),
+        ("page", page),
+        ("common.js", include_str!("../ui/shared/common.js")),
+        ("lists.js", include_str!("../ui/pages/lists.js")),
+        ("bookmarks.js", include_str!("../ui/pages/bookmarks.js")),
+        ("scenario", scenario),
+    ]);
 }

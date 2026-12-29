@@ -665,7 +665,7 @@
       "folderOther": "Другие закладки",
       "folderMobile": "Мобильные закладки",
       "searchEnginesFound": "Добавлено поисковых систем",
-      "duplicatesSkipped": "Пропущено повторов",
+      "duplicatesSkipped": "Пропущено (повторы и не веб-страницы)",
       "undoLast": "Отменить импорт",
       "undoConfirm": "Нажмите ещё раз, чтобы отменить",
       "undoDone": "Импорт отменён",

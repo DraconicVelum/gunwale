@@ -130,6 +130,31 @@
       }
       counts.byId[b.folderId] = (counts.byId[b.folderId] || 0) + 1;
     });
+    // A folder counts what is in the folders inside it too. The deepest ones are last.
+    flattenedFolders().reverse().forEach(function (entry) {
+      var f = entry.folder;
+      if (f.parentId != null) counts.byId[f.parentId] = (counts.byId[f.parentId] || 0) + (counts.byId[f.id] || 0);
+    });
+  }
+
+  // The folders inside the one that is open, as rows over its bookmarks.
+  function foldersInside() {
+    if (text || typeof activeFolder !== "number") return [];
+    return flattenedFolders().filter(function (entry) { return entry.folder.parentId === activeFolder; });
+  }
+
+  function openFolder(id) {
+    activeFolder = id;
+    closeEditors();
+    render();
+  }
+
+  function insideRow(folder) {
+    var item = L.button("list-row folder-inside", null, function () { openFolder(folder.id); });
+    item.appendChild(L.icon("folder"));
+    item.appendChild(el("span", "row-title", folder.name));
+    item.appendChild(el("span", "row-meta", String(counts.byId[folder.id] || 0)));
+    return item;
   }
 
   function filteredItems() {
@@ -144,11 +169,7 @@
   function folderRow(id, label, icon, count, depth) {
     var active = activeFolder === id && !text;
     var rowEl = el("div", "folder-row" + (active ? " active" : ""));
-    var btn = L.button("folder-btn" + (depth ? " folder-indent-" + depth : ""), null, function () {
-      activeFolder = id;
-      closeEditors();
-      render();
-    });
+    var btn = L.button("folder-btn" + (depth ? " folder-indent-" + depth : ""), null, function () { openFolder(id); });
     if (active) btn.setAttribute("aria-current", "true");
     btn.appendChild(L.icon(icon));
     btn.appendChild(el("span", "folder-label", label));
@@ -250,8 +271,10 @@
       rowEl.appendChild(actions);
       out.appendChild(rowEl);
     });
+    var scrolled = folderListEl.scrollTop;
     folderListEl.textContent = "";
     folderListEl.appendChild(out);
+    folderListEl.scrollTop = scrolled;
   }
 
   newFolderToggle.addEventListener("click", function () {
@@ -419,7 +442,7 @@
     return item;
   }
 
-  MB.dragRows(list, ".list-row:not(.editing)", false, function (row, target, after) {
+  MB.dragRows(list, ".list-row[data-url]", false, function (row, target, after) {
     MB.send({ cmd: "placeBookmark", url: row.dataset.url, nextTo: target.dataset.url, after: after });
   });
 
@@ -427,13 +450,15 @@
     renderedText = text;
     list.textContent = "";
     var visible = filteredItems();
-    if (visible.length) {
+    var inside = foldersInside();
+    if (visible.length || inside.length) {
       var card = el("div", "card list-card");
+      inside.forEach(function (entry) { card.appendChild(insideRow(entry.folder)); });
       var template = folders.length ? folderSelectTemplate() : null;
       visible.forEach(function (b) { card.appendChild(row(b, template)); });
       list.appendChild(card);
     }
-    empty.hidden = !loaded || visible.length > 0;
+    empty.hidden = !loaded || visible.length > 0 || inside.length > 0;
     empty.textContent = MB.t(
       isPrivate ? "bookmarks.private" : text ? "bookmarks.noResults" : items.length ? "bookmarks.emptyFolder" : "bookmarks.empty"
     );

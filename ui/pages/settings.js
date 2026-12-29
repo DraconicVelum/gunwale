@@ -3200,7 +3200,9 @@
         return;
       }
       if (kind === "html") {
-        setStatus($("files-status"), MB.t("settings.migration.htmlImported", { count: pick(msg.bookmarksImported, msg.count) }), "ok");
+        var imported = MB.t("settings.migration.htmlImported", { count: pick(msg.bookmarksImported, msg.count) });
+        if (msg.bookmarksSkipped) imported += " " + MB.t("settings.migration.duplicatesSkipped") + ": " + msg.bookmarksSkipped + ".";
+        setStatus($("files-status"), imported, "ok");
         return;
       }
       if (fromFile) {

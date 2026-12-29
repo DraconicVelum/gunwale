@@ -665,7 +665,7 @@
       "folderOther": "Other bookmarks",
       "folderMobile": "Mobile bookmarks",
       "searchEnginesFound": "Search engines added",
-      "duplicatesSkipped": "Duplicates skipped",
+      "duplicatesSkipped": "Left out (repeated, or not a web page)",
       "undoLast": "Undo import",
       "undoConfirm": "Click again to undo",
       "undoDone": "Import undone",

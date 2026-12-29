@@ -519,6 +519,8 @@ enum QueryTarget {
         tab: TabId,
         cap: Capability,
         source_name: String,
+        /// Bookmarks that were left out before the database saw them.
+        left_out: usize,
         quick_links_added: usize,
         search_engines_found: usize,
         /// What the person must know about an import that brought only a part.

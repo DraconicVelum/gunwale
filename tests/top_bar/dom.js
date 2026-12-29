@@ -156,6 +156,10 @@ Object.defineProperty(Element.prototype, "innerHTML", {
     }
   },
 });
+Object.defineProperty(Element.prototype, "textContent", {
+  get: function () { return this.words; },
+  set: function (text) { this.children = []; this.words = String(text); },
+});
 // The one observer the top bar has, told at once.
 var observer = null;
 window.ResizeObserver = function () { this.observe = function () {}; };

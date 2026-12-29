@@ -687,6 +687,18 @@ select.field option,
   background: var(--bg-hover);
 }
 
+button.list-row {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+}
+
+button.list-row:hover {
+  background: var(--bg-hover);
+}
+
 .list-row.drop-before {
   box-shadow: inset 0 2px var(--accent);
 }
@@ -1070,6 +1082,15 @@ a.row-main:hover {
 
 .folder-indent-4 { padding-left: 76px; }
 
+.folder-inside .icon {
+  width: 24px;
+  color: var(--text-secondary);
+}
+
+.folder-inside .row-title {
+  flex: 1;
+}
+
 .folder-inline-form {
   display: flex;
   flex-direction: column;
@@ -1112,6 +1133,12 @@ a.row-main:hover {
 @media (max-width: 720px) {
   .bookmarks-layout {
     grid-template-columns: 1fr;
+  }
+
+  /* The bookmarks are under the folders here, and have to be on the screen too. */
+  #folder-list {
+    max-height: 240px;
+    overflow-y: auto;
   }
 }
 
