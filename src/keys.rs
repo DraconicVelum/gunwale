@@ -251,6 +251,7 @@ const COMMANDS: &[(Shortcut, &str, Option<&str>)] = &[
     (Shortcut::Tab8, "Mod+8", None),
     (Shortcut::LastTab, "Mod+9", None),
     (Shortcut::TabSearch, "Mod+Shift+A", None),
+    (Shortcut::NewWindow, "Mod+N", None),
     (Shortcut::NewPrivateWindow, "Mod+Shift+N", None),
     (Shortcut::CloseWindow, "", None),
     (Shortcut::ToggleFullscreen, "F11", Some("Ctrl+Mod+F F11")),
@@ -453,9 +454,12 @@ mod tests {
         assert_eq!(does(&map, "Ctrl+Shift+Tab", false), Some(Shortcut::PreviousTab));
         assert_eq!(does(&map, "Alt+Shift+S", false), Some(Shortcut::ToggleSplit));
         assert_eq!(does(&map, "Shift+F6", false), None);
+        assert_eq!(does(&map, "Ctrl+N", false), Some(Shortcut::NewWindow));
+        assert_eq!(does(&map, "Ctrl+Shift+N", false), Some(Shortcut::NewPrivateWindow));
         let map = Keymap::new(&Changes::new(), true);
         assert_eq!(does(&map, "Ctrl+Tab", true), Some(Shortcut::NextTab));
         assert_eq!(does(&map, "Mod+Y", true), Some(Shortcut::OpenHistory));
+        assert_eq!((does(&map, "Mod+N", true), does(&map, "Ctrl+N", true)), (Some(Shortcut::NewWindow), None));
         assert_eq!(does(&map, "Alt+Left", true), None, "moves a word back in a text");
     }
 

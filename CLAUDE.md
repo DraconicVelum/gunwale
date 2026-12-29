@@ -26,7 +26,7 @@ A lightweight, open-source (MIT) desktop web browser written in Rust named **Gun
 ```
 src/
   main.rs          entry point: logging, config, orphan cleanup, multi-window tao event loop -> Browser
-  keys.rs          keyboard shortcuts: 47 commands, their usual keys on each system, the person's changes, what is refused
+  keys.rs          keyboard shortcuts: 48 commands, their usual keys on each system, the person's changes, what is refused
   launch.rs        command line (addresses, `--private`, `--help`, `--version`) and single instance per profile: lock file + hand-over to the running copy
   lib.rs           module list (everything is testable as a library)
   autofill.rs      autofill preferences, strict origin matching (no HTTPS->HTTP downgrade), smart login/signup form detector
@@ -69,7 +69,7 @@ src/
   public_suffix.rs registrable-domain lookup over a compact table built from filters/public_suffixes.txt
   protocol.rs      internal scheme: embedded minified assets, CSP, immutable vector SVG & Quick Link assets, favicon/wallpaper routes, error/stats/welcome/https-warning
   ipc.rs           typed messages (camelCase) + capability-based authorisation (incl. ErrorPageAction, Stats, TabGroupContextMenu, NewTabContextMenu, ToolbarContextMenu, ContextMenuAction, ToggleOpenWhenDone, RetryDownload, OpenDownloadsFolder, PauseAllDownloads, LoginEvent, PasswordPrompt, UninstallApp)
-  i18n.rs          partitioned, compressed locale loading (`en`, `pt-BR`, `fr`, `ru`; only the language in use stays in memory), live locale metadata, 100% key-parity tests of every file (1,926 keys), {app} placeholder
+  i18n.rs          partitioned, compressed locale loading (`en`, `pt-BR`, `fr`, `ru`; only the language in use stays in memory), live locale metadata, 100% key-parity tests of every file (1,927 keys), {app} placeholder
   adblock.rs       ContentFilter trait + `adblock` engine (public list tiers compact/balanced/full, `balanced` is written `standard` in the settings: Peter Lowe, EasyList, EasyPrivacy, uBlock Filters, EasyList Cookie, Fanboy Annoyances; same-site guard, MBAB/MBAC snapshots, cosmetic CSS, ad-redirect clean target extractor)
   extensions/      extensions of Chrome and Edge (Windows): `mod.rs` (the list, and the next step of the engine), `package.rs` (`.crx`, `.zip`, signature), `manifest.rs` (what it may do, what is new in a version), `install.rs` (stores, files, folders), `compat.js` (what the engine doesn't answer)
   fullscreen.rs    full screen: who asked for it (the person or a page), and when it ends

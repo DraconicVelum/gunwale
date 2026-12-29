@@ -498,6 +498,8 @@ pub enum UserEvent {
     OpenWindow {
         session: Box<Session>,
     },
+    /// Open a normal window with an empty tab.
+    NewWindow,
     /// For the other normal windows.
     News {
         from: WindowId,
@@ -1468,6 +1470,17 @@ impl Browser {
     /// Bring the window to the front (`activation` comes from the program that asked for it).
     pub fn raise(&self, activation: Option<&str>) {
         platform::raise_window(&self.views.window, activation);
+    }
+
+    /// The window has just opened, and must not hide the one it came from.
+    pub fn show_beside(&self, other: &Self) {
+        let place = |of: &Self| of.views.window.outer_position().ok();
+        if platform::OPENS_IN_ONE_PLACE
+            && let Some(at) = place(self).filter(|at| Some(*at) == place(other))
+        {
+            let step = (28.0 * self.views.window.scale_factor()).round() as i32;
+            self.views.window.set_outer_position(tao::dpi::PhysicalPosition::new(at.x + step, at.y + step));
+        }
     }
 
     pub fn is_on_this_desktop(&self) -> bool {
@@ -2720,6 +2733,9 @@ impl Browser {
                 self.open_new_tab(self.new_tab_place());
                 self.focus_address_bar();
             }
+            Shortcut::NewWindow => {
+                let _ = self.proxy.send_event(UserEvent::NewWindow);
+            }
             Shortcut::NewPrivateWindow => {
                 let _ = self.proxy.send_event(UserEvent::OpenPrivateWindow { urls: Vec::new() });
             }
@@ -2965,7 +2981,7 @@ impl Browser {
             UserEvent::PageLoad { tab, finished, url, .. } => self.on_page_load(tab, finished, &url),
             UserEvent::TimeMachine { event, .. } => self.on_machine(event),
             UserEvent::News { news, .. } => self.on_news(news),
-            UserEvent::OpenWindow { .. } => {} // main.rs opens it.
+            UserEvent::OpenWindow { .. } | UserEvent::NewWindow => {} // main.rs opens it.
             UserEvent::NewWindowRequested { opener, url, click, .. } => self.on_new_window(opener, &url, click),
             UserEvent::CrossNavigate { tab, url, .. } => {
                 let display = protocol::to_display_url(&url);
@@ -6291,6 +6307,12 @@ fn build_autofill_script(login: &PasswordEntry, replace: bool) -> String {
 }
 
 /// Whether the saved tabs open again: the preference, or an update that restarted the browser.
+/// A window that opens with an empty tab, whatever the browser starts with.
+pub fn new_tab_session(config: &Config) -> Session {
+    let tab = SessionTab { url: config.new_tab_url(), ..Default::default() };
+    Session { tabs: vec![tab], wanted: true, ..Default::default() }
+}
+
 fn restores_tabs(config: &Config, session: &Session) -> bool {
     session.restart
         || session.wanted
@@ -6563,6 +6585,17 @@ mod tests {
         tabs.set_draft(id, DraftField::Omnibox, Some("secret"));
         let json = serde_json::to_string(&session_of(&tabs, false, true)).unwrap();
         assert!(!json.contains("secret") && !json.contains("restart"), "{json}");
+    }
+
+    #[test]
+    fn a_new_window_has_one_empty_tab_whatever_the_startup_preference() {
+        let mut config = Config { startup_behavior: StartupBehavior::Pages, ..Config::default() };
+        config.startup_pages = vec!["https://a.test/".into()];
+        let session = new_tab_session(&config);
+        assert!(restores_tabs(&config, &session) && session.windows.is_empty());
+        let mut tabs = TabManager::new();
+        assert!(reopen_tabs(&mut tabs, &session, Instant::now()).is_some());
+        assert_eq!(tabs.tabs().iter().map(|t| t.url.as_str()).collect::<Vec<_>>(), [config.new_tab_url()]);
     }
 
     #[test]

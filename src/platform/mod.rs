@@ -695,6 +695,9 @@ pub struct DownloadHooks {
     pub folder: Rc<dyn Fn() -> PathBuf>,
 }
 
+/// Every new window opens in the middle of the screen, the second one right over the first.
+pub const OPENS_IN_ONE_PLACE: bool = cfg!(target_os = "macos");
+
 /// Cmd does what Ctrl does elsewhere, and both exist.
 pub const MAC_KEYS: bool = cfg!(target_os = "macos");
 

@@ -113,6 +113,7 @@ impl Capability {
 #[serde(rename_all = "kebab-case")]
 pub enum Shortcut {
     NewTab,
+    NewWindow,
     NewPrivateWindow,
     CloseTab,
     ReopenClosedTab,

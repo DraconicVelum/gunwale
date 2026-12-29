@@ -498,17 +498,26 @@ fn main() {
                         b.handle_user_event(UserEvent::News { from, news: news.clone() });
                     }
                 }
-                UserEvent::OpenWindow { session } => {
+                UserEvent::OpenWindow { .. } | UserEvent::NewWindow => {
                     if let Some(beside) = primary_window_id.and_then(|id| windows.get(&id)) {
-                        let opened = profile.window(target, beside.config().clone(), *session, &[], Some(beside), None);
-                        match opened {
+                        let config = beside.config().clone();
+                        let session = match user_event {
+                            UserEvent::OpenWindow { session } => *session,
+                            _ => gunwale::app::new_tab_session(&config),
+                        };
+                        match profile.window(target, config, session, &[], Some(beside), None) {
                             Ok(b) => {
+                                b.show_beside(beside);
                                 focused_window = b.window_id();
                                 primary_window_id = Some(focused_window);
                                 windows.insert(focused_window, b);
                             }
                             Err(e) => tracing::error!("could not open a window: {e}"),
                         }
+                    } else if matches!(user_event, UserEvent::NewWindow) {
+                        // Only private windows or those of sites are open: this is a start of the browser.
+                        let request = LaunchRequest::default();
+                        open_request(target, &mut profile, &mut windows, &mut primary_window_id, &mut focused_window, request);
                     }
                 }
                 UserEvent::Menu(MenuChoice::Quit) => {
@@ -625,6 +634,7 @@ fn event_window_id(event: &UserEvent) -> Option<WindowId> {
         | UserEvent::WindowSignal { window, .. } => Some(*window),
         UserEvent::Storage(_)
         | UserEvent::OpenWindow { .. }
+        | UserEvent::NewWindow
         | UserEvent::News { .. }
         | UserEvent::Menu(_)
         | UserEvent::OpenPrivateWindow { .. }
