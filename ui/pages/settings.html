@@ -284,7 +284,7 @@
 
         <div class="group" data-title="settings.appearance.addressBarGroup">
           <div class="card">
-            <div class="setting" data-segmented="appearance.omniboxStyle" data-label="settings.appearance.omniboxStyle" data-options="full=settings.appearance.omniboxFull centered=settings.appearance.omniboxCentered"></div>
+            <div class="setting" data-segmented="appearance.omniboxStyle" data-requires="appearance.layout=standard|sidebarLeft|sidebarRight" data-hint="settings.appearance.omniboxStyleHint" data-label="settings.appearance.omniboxStyle" data-options="full=settings.appearance.omniboxFull centered=settings.appearance.omniboxCentered"></div>
             <div class="setting" data-segmented="appearance.omniboxAlign" data-label="settings.appearance.omniboxAlign" data-options="left=settings.appearance.omniboxAlignLeft center=settings.appearance.omniboxAlignCenter"></div>
             <label class="setting" data-switch="appearance.showEngineIcon" data-label="settings.appearance.showEngineIcon" data-hint="settings.appearance.showEngineIconHint" data-search="settings.words.engineIcon"></label>
             <label class="setting" data-switch="appearance.inlineCompletion" data-label="settings.appearance.inlineCompletion" data-hint="settings.appearance.inlineCompletionHint" data-search="settings.words.completion"></label>
@@ -430,8 +430,8 @@
         <div class="group" data-title="settings.appearance.tabsGroup">
           <div class="card">
             <div class="setting" data-segmented="appearance.tabStyle" data-label="settings.appearance.tabStyle" data-options="pills=settings.appearance.tabStylePills attached=settings.appearance.tabStyleAttached underline=settings.appearance.tabStyleUnderline"></div>
-            <div class="setting" data-segmented="appearance.tabWidth" data-label="settings.appearance.tabWidth" data-options="dynamic=settings.appearance.tabWidthDynamic compact=settings.appearance.tabWidthCompact wide=settings.appearance.tabWidthWide"></div>
-            <div class="setting" data-segmented="appearance.tabOverflow" data-label="settings.appearance.tabOverflow" data-options="shrink=settings.appearance.tabOverflowShrink scroll=settings.appearance.tabOverflowScroll"></div>
+            <div class="setting" data-segmented="appearance.tabWidth" data-requires="appearance.layout=standard|compact" data-hint="settings.appearance.tabWidthHint" data-label="settings.appearance.tabWidth" data-options="dynamic=settings.appearance.tabWidthDynamic compact=settings.appearance.tabWidthCompact wide=settings.appearance.tabWidthWide"></div>
+            <div class="setting" data-segmented="appearance.tabOverflow" data-requires="appearance.layout=standard|compact" data-hint="settings.appearance.tabOverflowHint" data-label="settings.appearance.tabOverflow" data-options="shrink=settings.appearance.tabOverflowShrink scroll=settings.appearance.tabOverflowScroll"></div>
             <div class="setting" data-segmented="appearance.closeButtonMode" data-label="settings.appearance.closeBtn" data-options="always=settings.appearance.closeBtnAlways hover=settings.appearance.closeBtnHover active=settings.appearance.closeBtnActive"></div>
             <div class="setting" data-segmented="appearance.sleepingTabs" data-label="settings.tabs.sleeping" data-options="dimmed=settings.tabs.sleepingSubtle ring=settings.tabs.sleepingRing none=settings.tabs.sleepingNone" data-search="settings.words.sleepingTabs"></div>
           </div>

@@ -1919,6 +1919,47 @@ button.pill:hover {
   transform: translateX(var(--rail-shift));
 }
 
+/* Attached: in the sidebar a tab reaches the page beside it, as it does the bar below it in a row. */
+:root[data-layout="sidebarLeft"][data-tab-style="attached"] #sidebar-scroll {
+  padding-right: 0;
+}
+
+:root[data-layout="sidebarRight"][data-tab-style="attached"] #sidebar-scroll {
+  padding-left: 0;
+}
+
+:root[data-layout="sidebarLeft"][data-tab-style="attached"] #sidebar .tab {
+  border-radius: var(--radius) 0 0 var(--radius);
+  border-right-width: 0;
+}
+
+:root[data-layout="sidebarRight"][data-tab-style="attached"] #sidebar .tab {
+  border-radius: 0 var(--radius) var(--radius) 0;
+  border-left-width: 0;
+}
+
+/* Only icons: from there to the page, with the icon where it was. */
+:root[data-sidebar-collapsed="true"][data-tab-style="attached"] #sidebar #tabs {
+  align-self: stretch;
+  align-items: stretch;
+}
+
+:root[data-sidebar-collapsed="true"][data-tab-style="attached"] #sidebar #tabs .tab {
+  width: auto;
+}
+
+:root[data-sidebar-collapsed="true"][data-layout="sidebarLeft"][data-tab-style="attached"] #sidebar .tab {
+  padding-right: 5px;
+}
+
+:root[data-sidebar-collapsed="true"][data-layout="sidebarRight"][data-tab-style="attached"] #sidebar .tab {
+  padding-left: 5px;
+}
+
+:root[data-sidebar-rail][data-tab-style="attached"]:not([data-sidebar-open], [data-sidebar-closing]) #sidebar #tabs .tab {
+  width: 41px;
+}
+
 /* ---------- Narrow windows ----------
    The window controls, the address bar and the active tab always fit. What
    gives way is reachable elsewhere: shortcuts, Settings and the New Tab menu. */

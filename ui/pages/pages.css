@@ -225,6 +225,7 @@ select.field option,
 
 .segmented input:disabled + span {
   cursor: default;
+  color: var(--text-tertiary);
 }
 
 .check {
