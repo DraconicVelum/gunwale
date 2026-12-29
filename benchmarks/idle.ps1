@@ -22,9 +22,11 @@ param(
 $ErrorActionPreference = "Stop"
 $Binary = (Resolve-Path -LiteralPath $Binary).Path
 
-function Get-Tree([int]$Root) {
-    $all = Get-CimInstance Win32_Process
-    $ids = @($Root)
+# The engine names the profile in the command line of its processes. That finds them also where they don't
+# hang under the browser: Windows starts them through the Explorer for an administrator without questions.
+function Get-Tree([int]$Root, [string]$Mark) {
+    $all = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -ne "conhost.exe" })
+    $ids = @($Root) + @($all | Where-Object { $_.CommandLine -like "*$Mark*" } | ForEach-Object { $_.ProcessId })
     do {
         $more = @($all | Where-Object { $ids -contains $_.ParentProcessId -and $ids -notcontains $_.ProcessId })
         $ids += @($more | ForEach-Object { $_.ProcessId })
@@ -46,14 +48,15 @@ function Get-Median($Values) {
 }
 
 $results = foreach ($round in 1..$Rounds) {
-    $home_ = Join-Path ([IO.Path]::GetTempPath()) ("gunwale-idle-" + [guid]::NewGuid().ToString("N"))
+    $mark = "gunwale-idle-" + [guid]::NewGuid().ToString("N")
+    $home_ = Join-Path ([IO.Path]::GetTempPath()) $mark
     New-Item -ItemType Directory -Path "$home_\config" | Out-Null
     '{"onboardingCompleted":true,"updates":{"autoCheck":false}}' | Set-Content -LiteralPath "$home_\config\config.json"
     $env:MB_PROFILE_DIR = $home_
     $started = Start-Process -FilePath $Binary -PassThru
     Start-Sleep -Seconds $Wait
     if ($started.HasExited) { throw "the browser ended with code $($started.ExitCode)" }
-    $tree = @(Get-Tree $started.Id)
+    $tree = @(Get-Tree $started.Id $mark)
     $sets = @{}
     Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | ForEach-Object { $sets[[int]$_.IDProcess] = $_ }
     $rows = $tree | ForEach-Object {
@@ -69,7 +72,8 @@ $results = foreach ($round in 1..$Rounds) {
             $round, $row.kind, $row.ram, $row.private, $row.working | Out-Host
     }
     $sum = { param($name) ($rows | Measure-Object $name -Sum).Sum }
-    [pscustomobject]@{ engine = $tree.Count - 1; ram = & $sum ram; private = & $sum private; working = & $sum working }
+    $engine = @($tree | Where-Object { $_.Name -eq "msedgewebview2.exe" }).Count
+    [pscustomobject]@{ engine = $engine; ram = & $sum ram; private = & $sum private; working = & $sum working }
 
     $null = $started.CloseMainWindow()
     if (-not $started.WaitForExit(10000)) { $tree | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue } }
@@ -78,7 +82,6 @@ $results = foreach ($round in 1..$Rounds) {
 }
 "no tab open, {0} s after the start, median of {1}: {2} processes of the engine, RAM {3:N1} MB, private bytes {4:N1} MB, sum of the working sets {5:N1} MB" -f `
     $Wait, $Rounds, (Get-Median $results.engine), (Get-Median $results.ram), (Get-Median $results.private), (Get-Median $results.working)
-if (($results.engine | Measure-Object -Maximum).Maximum -gt $Most) {
-    "more than $Most processes of the engine"
-    exit 1
-}
+$count = $results.engine | Measure-Object -Minimum -Maximum
+if ($count.Minimum -lt 1) { "a window without an engine: nothing was measured"; exit 1 }
+if ($count.Maximum -gt $Most) { "more than $Most processes of the engine"; exit 1 }
