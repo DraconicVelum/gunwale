@@ -1519,7 +1519,9 @@ fn popup(
     check("and closes when its page does", &format!("{}{}", titles(), ask(&page, "signIn.closed")), "true");
     page.load_url(&format!("{signs_in}/one")).expect("the page loads");
     wait_for(Duration::from_secs(10), || ask(&page, "document.title") == "\"app\"");
-    check("the tab is signed in then", &ask(&page, "document.cookie"), "\"session=yes; steps=2\"");
+    // No engine promises an order for cookies of the same second.
+    let cookies = ask(&page, "document.cookie.split('; ').sort().join('; ')");
+    check("the tab is signed in then", &cookies, "\"session=yes; steps=2\"");
     page.load_url(&format!("{site}/pushy")).expect("the page loads");
     wait_for(Duration::from_secs(10), || ask(&page, "document.title") == "\"Pushy\"");
     wait_for(Duration::from_secs(1), || !titles().is_empty());
