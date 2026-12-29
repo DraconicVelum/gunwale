@@ -4,6 +4,7 @@
  * once (WebView2 does both in the browser process, see `windows.rs`). Compiled
  * by `build.rs` and embedded in the browser.
  */
+#include <dlfcn.h>
 #include <unistd.h>
 #include <webkit2/webkit-web-extension.h>
 #include <webkitdom/webkitdom.h>
@@ -186,9 +187,30 @@ static void on_window(WebKitScriptWorld *world, WebKitWebPage *page, WebKitFrame
 }
 G_GNUC_END_IGNORE_DEPRECATIONS
 
+/*
+ * Nobody sees this page any more. The engine then keeps all that it needed to show it, and lets go of it
+ * only when the whole computer runs short. What it does in that case is asked for here: old objects of the
+ * scripts, code that it can compile again, decoded pictures. The page itself stays as it is.
+ * These two are not in the public interface: an engine that doesn't have them goes on as before.
+ */
+static void give_memory_back(void) {
+    void *(*handler)(void) = dlsym(RTLD_DEFAULT, "_ZN3WTF21MemoryPressureHandler9singletonEv");
+    void (*begin)(void *) = dlsym(RTLD_DEFAULT, "_ZN3WTF21MemoryPressureHandler28beginSimulatedMemoryPressureEv");
+    void (*end)(void *) = dlsym(RTLD_DEFAULT, "_ZN3WTF21MemoryPressureHandler26endSimulatedMemoryPressureEv");
+    if (handler && begin && end) {
+        begin(handler());
+        end(handler());
+    }
+}
+
 /* The card of a tab shows what its process takes, and nobody else knows which process that is. */
 static gboolean on_question(WebKitWebPage *page, WebKitUserMessage *message, gpointer data) {
-    if (g_strcmp0(webkit_user_message_get_name(message), "process") != 0)
+    const char *name = webkit_user_message_get_name(message);
+    if (g_strcmp0(name, "give-back") == 0) {
+        give_memory_back();
+        return TRUE;
+    }
+    if (g_strcmp0(name, "process") != 0)
         return FALSE;
     webkit_user_message_send_reply(message, webkit_user_message_new("process", g_variant_new_int32(getpid())));
     return TRUE;

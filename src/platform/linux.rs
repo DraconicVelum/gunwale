@@ -88,6 +88,8 @@ pub const DRAWS_WHEN_MINIMIZED: bool = false;
 pub const CAN_RAISE: bool = false;
 /// Whether [`set_background`] can stop a page.
 pub const STOPS_PAGES: bool = false;
+/// Whether [`trim_page`] makes a page give memory back.
+pub const TRIMS_PAGES: bool = true;
 /// Whether a view shows an empty area until its page, hidden and maybe suspended, draws again.
 pub const SHOWS_BEFORE_DRAWING: bool = false;
 /// Whether [`page_files`] gives everything the page has, whatever it is asked for.
@@ -803,6 +805,11 @@ pub fn paste_from_menu(_view: &WebView) -> bool {
 
 pub fn set_background(_view: &WebView, _background: bool, _can_suspend: bool) {
     // WebKitGTK throttles hidden views on its own.
+}
+
+/// The page of a hidden tab gives back what it only needed to be shown: see `linux_extension.c`.
+pub fn trim_page(view: &WebView) {
+    view.webview().send_message_to_page(&UserMessage::new("give-back", None), gio::Cancellable::NONE, |_| {});
 }
 
 /// Not needed: see [`DRAWS_WHEN_MINIMIZED`].

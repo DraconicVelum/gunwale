@@ -1327,6 +1327,14 @@ impl Views {
         }
     }
 
+    /// A page that nobody sees gives memory back, unless it is one of ours: they share the process of the
+    /// top bar.
+    pub fn trim_tab(&self, id: TabId) {
+        if let Some(t) = self.tabs.get(&id).filter(|t| !t.shown.get() && t.kind == ViewKind::Web) {
+            platform::trim_page(&t.view);
+        }
+    }
+
     /// Whether the view of a tab is out of sight already.
     pub fn is_put_away(&self, id: TabId) -> bool {
         self.tabs.get(&id).is_some_and(|t| !t.shown.get())

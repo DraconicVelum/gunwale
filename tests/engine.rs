@@ -384,6 +384,8 @@ fn main() {
                     let hooks = failure_hooks(Told::default(), |_| {});
                     let page = page_of_a_tab(&engine, &host, &window, &mut context, options, hooks);
                     tab_card(&page, &mut check);
+                    #[cfg(target_os = "linux")]
+                    hidden_page(&page, &mut check);
                     drawer(&window, &page, &mut check);
                     later_script(&page, &mut check);
                     drop(page);
@@ -1155,6 +1157,36 @@ fn page_of_a_tab(
     engine.attach_tab(&page, hooks, home(window));
     wait_for(Duration::from_secs(10), || told.try_recv().is_ok());
     page
+}
+
+/// A page that nobody sees gives back what it doesn't need, and stays as it is. The engine itself waits
+/// until the whole computer runs short: ten websites held 1.8 GB.
+#[cfg(target_os = "linux")]
+fn hidden_page(view: &WebView, check: &mut dyn FnMut(&str, &str, &str) -> i32) {
+    let takes = || {
+        let (tell, told) = std::sync::mpsc::channel();
+        platform::tab_memory(view, false, Box::new(move |memory| tell.send(memory).expect("the test waits")));
+        let mut mb = 0.0;
+        wait_for(Duration::from_secs(10), || {
+            mb = told.try_recv().ok().flatten().map_or(mb, |now| now.mb);
+            mb > 0.0
+        });
+        mb
+    };
+    let fill = "window.kept = 'here'; (function () { var all = [];
+        for (var i = 0; i < 1500000; i++) all.push({ n: i, text: 'old ' + i }); window.old = all; })(); window.old = null";
+    view.evaluate_script(fill).expect("the page runs scripts");
+    wait_for(Duration::from_secs(10), || ask(view, "window.old") == "null");
+    let before = takes();
+    platform::trim_page(view);
+    let mut after = before;
+    wait_for(Duration::from_secs(5), || {
+        after = takes();
+        after < before * 0.7
+    });
+    println!("engine: note - a page with old objects: {before:.1} MB, {after:.1} once it is asked");
+    check("a page gives memory back when it is asked", &(after < before * 0.7).to_string(), "true");
+    check("and stays as it is", &ask(view, "window.kept"), "\"here\"");
 }
 
 /// The card of a tab says what its process takes and shows its page. The number was missing on all

@@ -87,6 +87,8 @@ pub const DRAWS_WHEN_MINIMIZED: bool = false;
 pub const CAN_RAISE: bool = false;
 /// Whether [`set_background`] can stop a page.
 pub const STOPS_PAGES: bool = false;
+/// Whether [`trim_page`] makes a page give memory back. WebKit does it here by itself.
+pub const TRIMS_PAGES: bool = false;
 /// Whether a view shows an empty area until its page, hidden and maybe suspended, draws again.
 pub const SHOWS_BEFORE_DRAWING: bool = false;
 /// Whether [`page_files`] gives everything the page has, whatever it is asked for.
@@ -829,6 +831,9 @@ unsafe extern "C-unwind" fn copy_image_address(view: &WryWebView, _: Sel, _sende
     // SAFETY: a live view and a heap block, on the main thread.
     unsafe { view.evaluateJavaScript_completionHandler(&script, Some(&done)) };
 }
+
+/// Not needed: see [`TRIMS_PAGES`].
+pub fn trim_page(_view: &WebView) {}
 
 pub fn set_background(_view: &WebView, _background: bool, _can_suspend: bool) {
     // WKWebView throttles hidden views automatically.

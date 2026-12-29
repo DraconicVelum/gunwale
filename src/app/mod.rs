@@ -149,6 +149,9 @@ const FRAME_ON_SCREEN: Duration = Duration::from_millis(16);
 /// at once. After that it is hidden and suspended, so nothing is drawn while the browser is idle.
 const WARM_FOR: Duration = Duration::from_secs(10);
 const WARM_TABS: usize = 2;
+/// How long a page is out of sight before it gives memory back, where the engine doesn't see to that: who
+/// looks something up in another tab and comes back finds it as it was.
+const TRIM_AFTER: Duration = Duration::from_secs(20);
 
 /// Which script result is coming back from a tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -242,8 +245,8 @@ impl Leaving {
         }
     }
 
-    /// `id` is put away once more then.
-    fn wait_for_sound(&mut self, id: TabId, until: Instant) {
+    /// `id` is put away once more then, or gives memory back ([`platform::TRIMS_PAGES`]).
+    fn look_again(&mut self, id: TabId, until: Instant) {
         self.silent.retain(|&(t, _)| t != id);
         self.silent.push((id, until));
     }
@@ -2155,14 +2158,17 @@ impl Browser {
 
     /// Stop the page of a tab that nobody sees, unless it plays something or still loads.
     fn rest(&mut self, id: TabId) {
-        let Some(tab) = self.tabs.get(id).filter(|_| platform::STOPS_PAGES) else { return };
         let now = Instant::now();
+        if platform::TRIMS_PAGES {
+            self.leaving.look_again(id, now + TRIM_AFTER);
+        }
+        let Some(tab) = self.tabs.get(id).filter(|_| platform::STOPS_PAGES) else { return };
         if tab.loading || is_new_tab(&tab.url) {
             self.views.rest_tab(id, Rest::Light);
         } else if tab.playing_audio {
             self.views.rest_tab(id, Rest::Not);
         } else if let Some(until) = tab.stays_awake_until.filter(|&until| now < until) {
-            self.leaving.wait_for_sound(id, until.min(now + SOUND_MAY_COME_BACK));
+            self.leaving.look_again(id, until.min(now + SOUND_MAY_COME_BACK));
         } else if self.views.kind(id) == Some(ViewKind::Internal)
             || !self.views.eval_tab_with_result(id, &page_scripts::plays_probe(), ScriptKind::Plays)
         {
@@ -6156,7 +6162,14 @@ impl Browser {
         }
         let (cold, next) = self.leaving.cooled(now);
         for id in cold {
-            self.put_away(id);
+            if platform::TRIMS_PAGES {
+                // One that loads or plays is asked when that is over, and it was left again.
+                if self.tabs.get(id).is_some_and(|t| !t.loading && !t.playing_audio) {
+                    self.views.trim_tab(id);
+                }
+            } else {
+                self.put_away(id);
+            }
         }
         if let Some(at) = next {
             push_deadline(at);
@@ -6921,8 +6934,8 @@ mod tests {
         assert_eq!(l.cooled(now + Duration::from_secs(60)), (vec![], None));
 
         // One that was heard a moment ago is looked at later, whichever comes first.
-        l.wait_for_sound(6, now + Duration::from_secs(60));
-        l.wait_for_sound(6, now + Duration::from_secs(80));
+        l.look_again(6, now + Duration::from_secs(60));
+        l.look_again(6, now + Duration::from_secs(80));
         l.keep_warm(7, now);
         assert_eq!(l.cooled(now + WARM_FOR), (vec![7], Some(now + Duration::from_secs(80))));
         assert_eq!(l.cooled(now + Duration::from_secs(80)), (vec![6], None));

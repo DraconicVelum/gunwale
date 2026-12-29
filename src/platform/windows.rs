@@ -142,6 +142,8 @@ pub const DRAWS_WHEN_MINIMIZED: bool = true;
 pub const CAN_RAISE: bool = true;
 /// Whether [`set_background`] can stop a page.
 pub const STOPS_PAGES: bool = true;
+/// Whether [`trim_page`] makes a page give memory back. [`set_background`] does it here.
+pub const TRIMS_PAGES: bool = false;
 /// Whether a view shows an empty area until its page, hidden and maybe suspended, draws again.
 pub const SHOWS_BEFORE_DRAWING: bool = true;
 /// Whether [`page_files`] gives everything the page has, whatever it is asked for.
@@ -1624,6 +1626,9 @@ pub fn open_devtools(view: &WebView) {
     // SAFETY: `webview()` returns the live `ICoreWebView2` COM object on the UI thread.
     let _ = unsafe { view.webview().OpenDevToolsWindow() };
 }
+
+/// Not needed: see [`TRIMS_PAGES`].
+pub fn trim_page(_view: &WebView) {}
 
 /// Ask WebView2 to trim memory and optionally suspend hidden tabs; resume
 /// immediately when a tab returns to the foreground.
