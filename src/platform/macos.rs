@@ -461,9 +461,6 @@ pub fn open_default_apps_settings() -> bool {
     std::process::Command::new("/usr/bin/open").arg(pane).spawn().is_ok()
 }
 
-/// No-op on macOS (wry's WKWebView backend does not expose a canvas colour setter).
-pub fn set_default_background(_view: &WebView, _rgba: (u8, u8, u8, u8)) {}
-
 /// From now on `script` runs at the start of every document and frame of the view, after those that
 /// it has.
 pub fn run_at_start(view: &WebView, script: &str) {

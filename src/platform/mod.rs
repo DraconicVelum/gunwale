@@ -35,7 +35,7 @@
 //! * [`keyring`] — the system keyring that holds the vault key (Linux only:
 //!   Windows seals the key file with DPAPI, macOS keeps a private file).
 //! * [`tab_memory_mb`] — optional on-demand per-tab renderer memory hook.
-//! * [`set_default_background`] — override an engine view's canvas colour.
+//! * [`before_website`], [`website_canvas`] — what a tab shows before its first website, and then.
 //! * [`configure_builder`] — per-engine builder options.
 //! * [`relate_to_chrome`] — internal pages share the top bar's web process.
 //! * [`share_engine`] — a new view uses the engine object of the top bar instead of its own.

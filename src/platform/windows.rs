@@ -1039,15 +1039,6 @@ pub fn open_default_apps_settings() -> bool {
     everyone.is_some() || crate::branding::FROM_STORE
 }
 
-/// Set the default background colour painted by WebView2 behind page content.
-pub fn set_default_background(view: &WebView, rgba: (u8, u8, u8, u8)) {
-    if let Ok(c2) = view.controller().cast::<ICoreWebView2Controller2>() {
-        let (r, g, b, a) = rgba;
-        // SAFETY: valid COM object owned by the live web view.
-        let _ = unsafe { c2.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR { A: a, R: r, G: g, B: b }) };
-    }
-}
-
 /// Theme the native title bar via DWM. On Windows 11 the caption, border and
 /// text colours match the active theme (dark, light, OLED, Private Mode); on
 /// Windows 10 the immersive dark mode flag toggles the dark/light frame.
@@ -2316,8 +2307,6 @@ impl Engine {
                 .and_then(|p| p.cast::<ICoreWebView2Profile3>())
                 .and_then(|p3| unsafe { p3.SetPreferredTrackingPreventionLevel(level) });
         }
-        // External websites expect a white default canvas when omitting `body { background-color }`.
-        set_default_background(view, (255, 255, 255, 255));
         track_focus(view);
         super::windows_downloads::begin_near(view, &(self.downloads.folder)());
         if let Err(e) = attach(view, hooks, self.downloads.clone()) {

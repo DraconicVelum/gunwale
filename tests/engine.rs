@@ -370,7 +370,7 @@ fn main() {
                     drawer(&window, &page, &mut check);
                     later_script(&page, &mut check);
                     drop(page);
-                    canvas(&host, &window, &view, options, &mut check);
+                    canvas(&engine, &host, &window, &view, options, &mut check);
                     ads(|hooks| page_of_a_tab(&engine, &host, &window, &mut context, options, hooks), &mut check);
                     questions(|hooks| page_of_a_tab(&engine, &host, &window, &mut context, options, hooks), &mut check);
                     #[cfg(not(target_os = "macos"))]
@@ -1738,6 +1738,7 @@ fn color_at(window: &Window, x: f64) -> [u8; 3] {
 /// Before the first website of a view is there, the view has the colour of the theme or lets through what is
 /// behind: another colour flashed between two dark pages. A website that names no colour has to be white.
 fn canvas(
+    engine: &Engine,
     host: &WebViewHost,
     window: &Window,
     behind: &WebView,
@@ -1761,6 +1762,8 @@ fn canvas(
                 }
             });
         let page = host.build(window, platform::configure_builder(builder, options)).expect("the view of a website");
+        // As in a tab: this once painted the view white again.
+        engine.attach_tab(&page, failure_hooks(Told::default(), |_| {}));
         wait_for(Duration::from_millis(700), || false);
         (page, told)
     };
