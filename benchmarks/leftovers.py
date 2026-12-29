@@ -169,7 +169,8 @@ class Browser:
         """The engine's processes that hang under this browser, or did before their parent ended."""
         now = {process: parent for process, parent in engine().items() if process not in self.others}
         # Where programs run as administrator, as on GitHub, WebView2 hangs under the Explorer.
-        self.ours |= {process for process in set(now) - self.ours if self.profile.name in command_line(process)}
+        folders = [self.profile.name, f"gunwale-private-{self.process.pid}-"]
+        self.ours |= {process for process in set(now) - self.ours if any(f in command_line(process) for f in folders)}
         for _ in now:
             self.ours |= {process for process, parent in now.items() if parent == self.process.pid or parent in self.ours}
         return self.ours & set(now)
