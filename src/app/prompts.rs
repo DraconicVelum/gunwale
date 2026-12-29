@@ -144,7 +144,7 @@ impl Browser {
             self.storage.send(Job::SetSiteAnswers { origin, names: asked.ask.names(), allow: reply.yes, url });
         }
         let of_extension = if let Ask::Extension(of) = &asked.ask {
-            if !reply.yes {
+            if !reply.yes && !of.by_store {
                 self.extension_was_refused(&of.id, of.rights.clone());
             }
             Some(of.id.clone())

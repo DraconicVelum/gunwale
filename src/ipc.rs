@@ -716,6 +716,13 @@ pub enum IpcMessage {
         url: String,
         token: String,
     },
+    /// The page of a store of extensions used what Chrome and Edge give it (`extensions/store.js`).
+    StoreAsks {
+        act: StoreAct,
+        #[serde(default)]
+        id: String,
+        token: String,
+    },
     /// The person wrote in a field of the page, for the first time since it opened (any tab, with its
     /// token).
     PageTyped {
@@ -1016,6 +1023,17 @@ pub enum ExtensionAct {
     Restart,
 }
 
+/// What the button of a store asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StoreAct {
+    /// How the extension on the screen stands.
+    List,
+    Add,
+    Remove,
+    Enable,
+}
+
 impl ExtensionAct {
     /// Only the panel can say yes: it shows what an extension may do.
     fn is_allowed(self, cap: Capability) -> bool {
@@ -1089,6 +1107,7 @@ impl IpcMessage {
                 | Self::PageUsed { .. }
                 | Self::PageTyped { .. }
                 | Self::AskHandler { .. }
+                | Self::StoreAsks { .. }
                 | Self::GetSiteAnswers
                 | Self::NewTabShown { .. }
                 | Self::TabHover { .. }
@@ -1240,6 +1259,8 @@ impl IpcMessage {
             | Self::PageTyped { .. }
             | Self::PromptAnswer { .. }
             | Self::AskHandler { .. }
+            // It has an answer there, too: no.
+            | Self::StoreAsks { .. }
             | Self::NewTabShown { .. }
             | Self::FocusStrip
             | Self::FocusPage => true,
@@ -1372,6 +1393,7 @@ pub fn authorize(cap: Capability, body: &str, tab_token: Option<&str>) -> Result
             | IpcMessage::PageUsed { token }
             | IpcMessage::PageTyped { token }
             | IpcMessage::AskHandler { token, .. }
+            | IpcMessage::StoreAsks { token, .. }
             | IpcMessage::LinkClicked { token, .. } => Some(token.as_str()),
             _ => return Err(Denied::NotAllowed),
         };
@@ -1388,6 +1410,11 @@ pub fn authorize(cap: Capability, body: &str, tab_token: Option<&str>) -> Result
     Ok(msg)
 }
 
+/// The name of the function that tells a store how its question ended. It opens nothing.
+pub fn store_name(tab_token: &str) -> String {
+    Sha256::digest(format!("store {tab_token}")).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 /// The secret of the login detector of a tab, made from the tab's own. It can't be turned back.
 pub fn login_token(tab_token: &str) -> String {
     Sha256::digest(format!("login {tab_token}")).iter().map(|byte| format!("{byte:02x}")).collect()
@@ -1402,7 +1429,7 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
     if let M::Extension { act, .. } = msg {
         return act.is_allowed(cap);
     }
-    if matches!(msg, M::AskHandler { .. }) {
+    if matches!(msg, M::AskHandler { .. } | M::StoreAsks { .. }) {
         return cap == Capability::Web;
     }
     if matches!(msg, M::PageDrawn { .. } | M::PageUsed { .. } | M::PageTyped { .. } | M::LinkClicked { .. }) {
@@ -1936,6 +1963,21 @@ mod tests {
             assert_eq!(msg.allowed_in_private(), act == "measure", "{act}");
             assert_eq!(msg.is_action(), act != "measure", "{act}");
         }
+    }
+
+    #[test]
+    fn a_store_asks_with_the_token_of_its_tab_and_only_as_a_website() {
+        let asks = |act: &str, token: &str| format!(r#"{{"cmd":"storeAsks","act":"{act}","id":"x","token":"{token}"}}"#);
+        for act in ["list", "add", "remove", "enable"] {
+            let msg = authorize(Capability::Web, &asks(act, "t"), Some("t")).unwrap();
+            assert!(!msg.is_action(), "a page can send it by itself");
+            assert_eq!(authorize(Capability::Web, &asks(act, "u"), Some("t")), Err(Denied::BadToken));
+            for cap in [Capability::Chrome, Capability::Overlay, Capability::Settings, Capability::About] {
+                assert!(authorize(cap, &asks(act, "t"), Some("t")).is_err(), "{act} from {cap:?}");
+            }
+        }
+        assert!(authorize(Capability::Web, &asks("accept", "t"), Some("t")).is_err(), "the person says yes in our box");
+        assert_ne!(store_name("t"), login_token("t"));
     }
 
     #[test]

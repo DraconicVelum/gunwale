@@ -600,12 +600,20 @@ impl Opener {
 /// The first key that writes in a field is told too, once for each page and without the key: the Memory
 /// Saver has to know that there may be something to lose.
 /// Where the engine doesn't say how a link was clicked, the page does ([`LINK_CLICK_SCRIPT`]).
-fn shortcut_script(token: &str, used_until: u64) -> String {
+/// `stores`: the buttons of the two stores of extensions work.
+fn shortcut_script(token: &str, used_until: u64, stores: bool) -> String {
+    let mut handlers = String::new();
+    if !platform::OWN_QUESTIONS.is_empty() {
+        handlers.push_str(HANDLER_SCRIPT);
+    }
+    if stores {
+        handlers.push_str(&crate::extensions::store_script(&crate::ipc::store_name(token)));
+    }
     page_script(
         token,
         if platform::TELLS_LINK_CLICKS { "" } else { LINK_CLICK_SCRIPT },
         if platform::SHOWS_BEFORE_DRAWING { DRAWN_SCRIPT } else { "" },
-        if platform::OWN_QUESTIONS.is_empty() { "" } else { HANDLER_SCRIPT },
+        &handlers,
         &if platform::SEES_INPUT { String::new() } else { used_script(used_until) },
     )
 }
@@ -1009,7 +1017,8 @@ impl Views {
         let extension = id_of_address(display_url).map(str::to_string);
         let view_id = ViewId::next();
         let token = new_token();
-        let shortcuts = shortcut_script(&token, self.used_until);
+        let stores = platform::EXTENSIONS && kind == ViewKind::Web && !self.is_private;
+        let shortcuts = shortcut_script(&token, self.used_until, stores);
         let options = EngineOptions {
             switches: self.switches,
             is_chrome: false,
@@ -1671,6 +1680,12 @@ impl Views {
         }
     }
 
+    /// Call the function of `extensions/store.js` in a tab.
+    pub fn tell_store(&self, id: TabId, values: &serde_json::Value) {
+        let Some(name) = self.tabs.get(&id).map(|t| crate::ipc::store_name(&t.token)) else { return };
+        self.eval_tab(id, &format!("window[\"{name}\"]&&window[\"{name}\"].apply(null,{values})"));
+    }
+
     pub fn eval_tab(&self, id: TabId, js: &str) {
         let Some(t) = self.tabs.get(&id) else { return };
         t.gestures.script.set(Some(Instant::now()));
@@ -2209,7 +2224,7 @@ mod tests {
 
     #[test]
     fn shortcut_script_embeds_the_token() {
-        let s = shortcut_script("abc123", 0);
+        let s = shortcut_script("abc123", 0, false);
         assert!(s.contains("\"abc123\""));
         assert!(s.contains("isTrusted"));
         assert!(s.contains("window.opener"), "popups get no shortcuts");
@@ -2327,7 +2342,7 @@ mod tests {
         strict.apply_profile(PrivacyProfile::Strict);
         let look = crate::link_preview::Look::of(WindowThemeColors::default());
         let scripts = [
-            shortcut_script("abc123", unix_millis() + 60_000),
+            shortcut_script("abc123", unix_millis() + 60_000, true),
             crate::link_preview::script(look, false),
             crate::autofill::build_login_detector_script("abc123"),
             build_protection_script(&strict, None, 1),

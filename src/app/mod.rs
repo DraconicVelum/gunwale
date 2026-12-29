@@ -3177,6 +3177,7 @@ impl Browser {
         if new_page && is_web(&url) {
             self.settle_soon(tab, !moved);
             self.notice_page(tab);
+            self.store_moves(tab, &url);
         }
     }
 
@@ -4279,6 +4280,11 @@ impl Browser {
             IpcMessage::AskHandler { scheme, url, token } => {
                 if let Some(id) = source_tab.filter(|&id| self.views.verify_tab_token(id, &token)) {
                     self.on_handler_asked(id, scheme, url);
+                }
+            }
+            IpcMessage::StoreAsks { act, id, token } => {
+                if let Some(tab) = source_tab.filter(|&tab| self.views.verify_tab_token(tab, &token)) {
+                    self.on_store_asks(tab, act, &id);
                 }
             }
             IpcMessage::GetSiteAnswers => {

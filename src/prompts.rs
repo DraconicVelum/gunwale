@@ -143,10 +143,11 @@ pub struct OfExtension {
     pub name: String,
     pub icon: String,
     pub source: Source,
-    /// Empty: it wants to be removed.
+    /// Empty: it goes, because it wants to or because its page in a store was used for that (`by_store`).
     pub rights: Vec<extensions::manifest::Right>,
     /// The new ones of them, in sentences.
     pub may: Vec<Line>,
+    pub by_store: bool,
 }
 
 impl Ask {
@@ -269,6 +270,7 @@ impl Waiting {
                 set("icon", json!(asked.icon));
                 set("source", json!(asked.source));
                 set("may", json!(asked.may));
+                set("byStore", json!(asked.by_store));
             }
             Ask::SignIn { realm } => {
                 set("message", json!(cut(realm, 200)));
@@ -731,7 +733,7 @@ mod tests {
         let asks = |id: u64, names: &[&str]| {
             let rights: Vec<_> = names.iter().map(|name| extensions::manifest::Right::Api(name.to_string())).collect();
             let may = extensions::manifest::explain(&rights);
-            let of = OfExtension { id: "a".repeat(32), name: "Vault".into(), icon: String::new(), source: Source::Chrome, rights, may };
+            let of = OfExtension { id: "a".repeat(32), name: "Vault".into(), icon: String::new(), source: Source::Chrome, rights, may, by_store: false };
             question(id, "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/", Ask::Extension(Box::new(of)))
         };
         let mut prompts = Prompts::default();

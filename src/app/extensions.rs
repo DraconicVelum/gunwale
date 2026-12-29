@@ -12,8 +12,8 @@ use super::{Browser, Placement, UserEvent, is_web, page_cap, unix_now};
 use crate::config::save_json;
 use crate::extensions::install::{self, Failure, Origin, Place, Ready};
 use crate::extensions::manifest::{self, Right, explain};
-use crate::extensions::{Asked, Extension, Extensions, Refusals, Source, Step, id_of_address, leftover, page_script};
-use crate::ipc::ExtensionAct;
+use crate::extensions::{package, Asked, Extension, Extensions, Refusals, Source, Step, id_of_address, leftover, page_script};
+use crate::ipc::{ExtensionAct, StoreAct};
 use crate::prompts::{Ask, OfExtension, Question, hold};
 use crate::protocol::InternalPage;
 use crate::tabs::TabId;
@@ -89,6 +89,8 @@ pub(super) struct ExtensionPanels {
     /// How the last question to the stores ended, and what the extensions take.
     result: Option<&'static str>,
     memory: (HashMap<String, f32>, Option<f32>),
+    /// The page of a store that waits for the end of what its button began.
+    store: Option<TabId>,
 }
 
 /// An answer that comes from another thread, or later from the engine.
@@ -102,6 +104,8 @@ pub enum ExtensionNews {
     Memory(HashMap<String, f32>, Option<f32>),
     /// The person answered what an extension asked, under this number, or for its button (none).
     Decided { id: String, number: Option<String>, rights: Vec<Right>, yes: bool },
+    /// The button of a store that removes: in this tab.
+    Leaves { id: String, tab: TabId, yes: bool },
 }
 
 impl Browser {
@@ -153,6 +157,15 @@ impl Browser {
         self.chrome_dirty = true;
         self.overlay.data_changed(PanelKind::Extensions);
         self.tell_extensions_page();
+        let stores: Vec<TabId> = self.tabs.tabs().iter().filter(|t| install::store_of(&t.url).is_some()).map(|t| t.id).collect();
+        stores.into_iter().for_each(|tab| self.tell_store(tab, "here", true));
+    }
+
+    /// A page changed its address by itself. A store shows another extension then.
+    pub(super) fn store_moves(&self, tab: TabId, url: &str) {
+        if install::store_of(url).is_some() {
+            self.tell_store(tab, "here", true);
+        }
     }
 
     fn tell_extensions_page(&mut self) {
@@ -283,6 +296,12 @@ impl Browser {
             ExtensionNews::Got { asked, result } => self.on_extension_got(asked, result),
             ExtensionNews::Newer { found, whole, by_hand } => self.on_newer_extensions(found, whole, by_hand),
             ExtensionNews::Decided { id, number, rights, yes } => self.on_extension_decided(&id, number, &rights, yes),
+            ExtensionNews::Leaves { id, tab, yes } => {
+                if yes {
+                    self.on_extension_act(ExtensionAct::Remove, &id, "");
+                }
+                self.tell_store(tab, "remove", yes);
+            }
             ExtensionNews::Memory(scripts, total) => {
                 self.extensions.memory = (scripts, total);
                 self.show_extensions_again();
@@ -311,6 +330,67 @@ impl Browser {
     /// The person used the button of the store itself, and not ours in the address bar.
     pub(super) fn is_extension_wanted(&self, download: &str) -> bool {
         install::is_store_button(download) && self.extension_on_screen().is_some()
+    }
+
+    /// The page of a store used what Chrome and Edge give it. It gets the box that our own button opens, and
+    /// hears how that ended.
+    pub(super) fn on_store_asks(&mut self, tab: TabId, act: StoreAct, id: &str) {
+        let page = self.tabs.get(tab).filter(|t| self.may_extend() && !self.tab_errors.contains_key(&t.id));
+        let store = page.and_then(|t| install::store_of(&t.url));
+        let is_here = self.extension(id, |e| e.enabled);
+        let name = match act {
+            StoreAct::List => return self.tell_store(tab, "here", true),
+            StoreAct::Add => "add",
+            StoreAct::Remove => "remove",
+            StoreAct::Enable => "enable",
+        };
+        let Some(store) = store.filter(|_| package::is_id(id) && self.tabs.active_id() == Some(tab)) else {
+            return self.tell_store(tab, name, false);
+        };
+        match (act, is_here) {
+            (StoreAct::Add, None) => {
+                self.get_extension(Origin::Store(store, id.to_string()));
+                self.extensions.store = Some(tab);
+            }
+            (StoreAct::Remove, Some(_)) => {
+                let Some(of) = self.extension(id, |e| OfExtension {
+                    id: id.to_string(),
+                    name: e.now.name.clone(),
+                    icon: e.now.icon.clone(),
+                    source: e.source,
+                    rights: Vec::new(),
+                    may: Vec::new(),
+                    by_store: true,
+                }) else {
+                    return;
+                };
+                let (tell, address) = (self.send_later(), format!("{}://{id}/", crate::extensions::SCHEME));
+                let id = id.to_string();
+                let answer = hold(move |reply| tell(ExtensionNews::Leaves { id, tab, yes: reply.yes }));
+                self.on_question(tab, Question { id: answer, address, ask: Ask::Extension(Box::new(of)) });
+            }
+            (_, here) => {
+                if act == StoreAct::Enable && here == Some(false) {
+                    self.on_extension_act(ExtensionAct::Enable, id, "");
+                }
+                self.tell_store(tab, name, here.is_some() || act == StoreAct::Remove);
+            }
+        }
+    }
+
+    /// Tell the page of a store how the extension that it shows stands, and how `what` ended.
+    fn tell_store(&self, tab: TabId, what: &str, yes: bool) {
+        let shown = self.tabs.get(tab).and_then(|t| install::store_page(&t.url)).filter(|_| self.may_extend());
+        let here = shown.and_then(|(_, id)| self.extension(&id, |e| (id.clone(), e.enabled)));
+        let (id, on) = here.unwrap_or_default();
+        self.views.tell_store(tab, &json!([what, id, on, yes]));
+    }
+
+    /// What the button of a store began is over.
+    fn store_waited(&mut self, yes: bool) {
+        if let Some(tab) = self.extensions.store.take() {
+            self.tell_store(tab, "add", yes);
+        }
     }
 
     /// Get it and read it, on a thread of its own. The person is asked when that is done.
@@ -343,7 +423,10 @@ impl Browser {
                 self.with_extensions(|shared| shared.unpacked -= 1);
                 self.sweep_extensions();
                 match other {
-                    Err(failure) if waits => self.extensions.shows = Shows::Failed(failure),
+                    Err(failure) if waits => {
+                        self.extensions.shows = Shows::Failed(failure);
+                        self.store_waited(false);
+                    }
                     _ => return,
                 }
             }
@@ -357,6 +440,7 @@ impl Browser {
             self.with_extensions(|shared| shared.unpacked -= 1);
             self.sweep_extensions();
         }
+        self.store_waited(false);
     }
 
     /// The person agrees with what was on the screen: `mark` names that version.
@@ -379,6 +463,7 @@ impl Browser {
             }
         };
         self.extensions.shows = if saved { next } else { Shows::Failed(Failure::Disk) };
+        self.store_waited(saved);
         self.sync_extensions();
         self.plan_extension_check();
         self.show_extensions();
@@ -481,7 +566,7 @@ impl Browser {
             let (may, mark) = (explain(new), &e.now.mark);
             let can = e.enabled && manifest::may_ask(&dir.join(mark), mark, &rights);
             let (name, icon) = (e.now.name.clone(), e.now.icon.clone());
-            can.then(|| OfExtension { id: id.to_string(), name, icon, source: e.source, rights: rights.clone(), may })
+            can.then(|| OfExtension { id: id.to_string(), name, icon, source: e.source, rights: rights.clone(), may, by_store: false })
         });
         let is_refused = self.with_extensions(|shared| shared.refusals.has(id, &rights, Instant::now()));
         let tell = self.send_later();
@@ -808,6 +893,7 @@ impl Browser {
                 "failed": shared.failed.contains(&e.id),
                 "memory": own.memory.0.get(&e.id),
                 "may": explain(&e.now.rights),
+                "lacks": e.now.lacks,
                 "granted": e.granted.iter().map(|right| json!({ "right": right.name(), "may": explain([right]) })).collect::<Vec<_>>(),
             })
         });
@@ -848,7 +934,7 @@ impl Browser {
             let rights = old.map_or_else(|| new.rights.iter().collect(), |old| old.more(new));
             json!({
                 "id": id, "mark": new.mark, "name": name, "version": new.version, "icon": new.icon,
-                "may": explain(rights), "isUpdate": old.is_some(),
+                "may": explain(rights), "isUpdate": old.is_some(), "lacks": if old.is_none() { new.lacks.as_slice() } else { &[] },
             })
         };
         match &self.extensions.shows {

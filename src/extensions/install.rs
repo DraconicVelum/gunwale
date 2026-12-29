@@ -14,7 +14,7 @@ use url::Url;
 
 use super::manifest::{self, ManifestError};
 use super::package::{self, Crx, PackageError};
-use super::{Source, Version};
+use super::{Source, Version, version_of};
 use crate::{outside, owner_only, platform};
 
 /// The page of one extension in a store: which store, and the id.
@@ -28,6 +28,16 @@ pub fn store_page(address: &str) -> Option<(Source, String)> {
     };
     let id = path.split('/').take(2).find(|part| package::is_id(part))?;
     Some((source, id.to_string()))
+}
+
+/// The store that this page belongs to, whatever it shows.
+pub fn store_of(address: &str) -> Option<Source> {
+    let url = Url::parse(address).ok()?;
+    match url.origin().ascii_serialization().as_str() {
+        "https://chromewebstore.google.com" => Some(Source::Chrome),
+        "https://microsoftedge.microsoft.com" => Some(Source::Edge),
+        _ => None,
+    }
 }
 
 /// The button of the Chrome Web Store makes the engine download from an address that doesn't exist.
@@ -210,7 +220,9 @@ fn taken(source: Source, id: &str, found: &Found, file: &[u8], place: &Place) ->
         return Err(Failure::NotGenuine);
     }
     let ready = unpack(crx.id.clone(), source, crx.key, place, |to| package::unzip(crx.archive, to))?;
-    if ready.version.version != found.version {
+    // The store of Edge writes 5.5.1.0 for a manifest with 5.5.1.
+    let (is, named) = (version_of(&ready.version.version), version_of(&found.version));
+    if is.is_none() || is != named {
         let _ = std::fs::remove_dir_all(place.dir.join(&ready.version.mark));
         return Err(Failure::NotGenuine);
     }
@@ -301,6 +313,16 @@ mod tests {
     }
 
     #[test]
+    fn only_the_two_stores_are_stores() {
+        assert_eq!(store_of("https://microsoftedge.microsoft.com/addons/search/x"), Some(Source::Edge));
+        assert_eq!(store_of("https://chromewebstore.google.com/"), Some(Source::Chrome));
+        for other in ["http://microsoftedge.microsoft.com/", "https://microsoftedge.microsoft.com:8443/", "https://www.microsoft.com/",
+            "https://microsoftedge.microsoft.com.example/", "https://example.com/?https://chromewebstore.google.com/", ""] {
+            assert_eq!(store_of(other), None, "{other}");
+        }
+    }
+
+    #[test]
     fn the_answer_of_a_store_is_read() {
         let sum = "AB".repeat(32);
         let app = |id: &str, check: &str| format!("<app appid=\"{id}\" status=\"ok\"><updatecheck {check}/></app>");
@@ -381,6 +403,9 @@ mod tests {
         }
         assert!(is_empty(dir.path()));
         if platform::EXTENSIONS {
+            for same in ["1", "1.0.0.0"] {
+                assert_eq!(take(ID, &found(same, SIGNED), SIGNED).unwrap().version.version, "1.0", "{same}");
+            }
             let ready = take(ID, &found("1.0", SIGNED), SIGNED).unwrap();
             assert_eq!((ready.id.as_str(), ready.source, ready.version.name.as_str()), (ID, Source::Chrome, "Signed"));
             assert_eq!(ready.version.rights, [Right::Script("https://a.test/*".into(), String::new())]);

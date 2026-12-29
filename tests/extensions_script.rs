@@ -161,3 +161,88 @@ fn an_extension_gives_rights_back_and_asks_before_it_goes() {
 fn the_engine_forgets_what_the_person_took_back() {
     assert_eq!(run(false, &["got = removed"]), r#"["privacy","https://old.test/*"]"#);
 }
+
+/// The page of a store, as the script finds it: the store of Edge without anything, the store of Chrome with
+/// what the engine gives it.
+fn in_a_store(origin: &str, native: bool, steps: &[&str]) -> String {
+    let context = Context::new();
+    let id = "a".repeat(32);
+    let page = format!(
+        r#"var window = this, location = {{ origin: "{origin}" }}, TOKEN = "t", sent = [], got = [], ID = "{id}", OTHER = "{}";
+           var setTimeout = function () {{}}, engine = function () {{ got.push("the engine asks"); }};
+           function send(text) {{ var m = JSON.parse(text); got.push(m.act + ":" + (m.id === ID ? "ID" : m.id)); }}
+           function says() {{ window.answers.apply(null, arguments); }}
+           var chrome = {native} ? {{ webview: {{}}, runtime: {{}}, webstorePrivate: {{ beginInstallWithManifest3: engine, getPreferences: 1 }},
+             management: {{ uninstall: engine, onEnabled: 1 }} }} : {{ webview: {{}} }};"#,
+        "b".repeat(32)
+    );
+    let script = gunwale::extensions::store_script("answers");
+    for code in [page.as_str(), &script].iter().chain(steps) {
+        let _ = context.evaluate(code);
+        if let Some(e) = context.exception() {
+            panic!("{}: {code}", e.message().unwrap_or_default());
+        }
+    }
+    context.evaluate("JSON.stringify(got)").map(|v| v.to_string()).unwrap_or_default()
+}
+
+const EDGE: &str = "https://microsoftedge.microsoft.com";
+const CHROME_STORE: &str = "https://chromewebstore.google.com";
+
+#[test]
+fn only_the_two_stores_find_what_their_buttons_need() {
+    let finds = "got.push(typeof chrome.webstorePrivate, typeof chrome.management, typeof window.answers)";
+    for origin in ["https://example.com", "https://www.microsoft.com", "https://microsoftedge.microsoft.com.example", "http://chromewebstore.google.com"] {
+        assert_eq!(in_a_store(origin, false, &[finds]), r#"["undefined","undefined","undefined"]"#, "{origin}");
+    }
+    assert_eq!(in_a_store(EDGE, false, &[finds]), r#"["object","object","function"]"#);
+    assert_eq!(in_a_store(CHROME_STORE, true, &["got.push(chrome.webstorePrivate.getPreferences, chrome.management.onEnabled)"]), "[1,1]");
+}
+
+/// As the page of the store of Edge does it (`helper.js`, December 2026).
+#[test]
+fn the_button_of_a_store_leads_to_our_box() {
+    let page = [
+        "chrome.management.onInstalled.addListener(function (e) { got.push('installed ' + (e.id === ID) + e.type + e.enabled); })",
+        "chrome.management.onUninstalled.addListener(function (id) { got.push('gone ' + (id === ID)); })",
+        "chrome.management.getAll(function (all) { got.push(all.length); })",
+        "says('here', '', false, true)",
+        "chrome.webstorePrivate.beginInstallWithManifest3({ id: ID, manifest: '{}' }, function (e) { got.push(e); if (!e) chrome.webstorePrivate.completeInstall(ID, function () { got.push('complete'); }); })",
+    ];
+    let no = ["says('add', '', false, false)", "says('add', '', false, false)"];
+    let yes = ["says('add', ID, true, true)", "chrome.management.getAll(function (all) { got.push(all[0].enabled); })", "says('here', ID, true, true)"];
+    for (origin, native) in [(EDGE, false), (CHROME_STORE, true)] {
+        let run = |end: &[&str]| in_a_store(origin, native, &[&page[..], end].concat());
+        assert_eq!(run(&no), r#"["list:",0,"add:ID","user_cancelled"]"#);
+        assert_eq!(run(&yes), r#"["list:",0,"add:ID","installed trueextensiontrue","","complete","list:",true]"#);
+    }
+}
+
+#[test]
+fn the_button_of_a_store_removes_only_after_a_yes() {
+    let asks = [
+        "says('here', ID, true, true)",
+        "chrome.management.onUninstalled.addListener(function (id) { got.push('gone ' + (id === ID)); })",
+        "chrome.management.uninstall(ID, null, function () { got.push(chrome.runtime.lastError ? chrome.runtime.lastError.message : 'fine'); })",
+    ];
+    let run = |end: &str| in_a_store(CHROME_STORE, true, &[&asks[..], &[end, "got.push(!chrome.runtime.lastError)"]].concat());
+    assert_eq!(run("says('remove', ID, true, false)"), r#"["remove:ID","The person said no.",true]"#);
+    assert_eq!(run("says('remove', '', false, true)"), r#"["remove:ID","gone true","fine",true]"#);
+    // What is no id of an extension never leaves the page.
+    let odd = r#"chrome.webstorePrivate.beginInstallWithManifest3({ id: '","act":"list' }, engine)"#;
+    assert_eq!(in_a_store(EDGE, false, &[odd]), r#"["add:"]"#);
+}
+
+/// The page goes on to another extension without a load.
+#[test]
+fn a_store_hears_only_of_the_extension_on_its_page() {
+    let steps = [
+        "says('here', ID, true, true)",
+        "says('here', OTHER, false, true)",
+        "chrome.management.getAll(function (all) { got.push(all.length, all[0].id === OTHER, all[0].enabled); })",
+        "chrome.webstorePrivate.getExtensionStatus(ID, '{}', function (s) { got.push(s); })",
+        "chrome.webstorePrivate.getExtensionStatus(OTHER, '{}', function (s) { got.push(s); })",
+        "says('here', OTHER, false, true)",
+    ];
+    assert_eq!(in_a_store(EDGE, false, &steps), r#"["list:","list:","list:",1,true,false,"installable","disabled"]"#);
+}

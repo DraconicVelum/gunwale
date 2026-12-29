@@ -44,6 +44,11 @@ pub fn page_script(mark: &str, panel: bool) -> String {
     if panel { format!("window.name = \"{mark}\";\n{}", compat(mark)) } else { compat(mark) }
 }
 
+/// What the pages of the two stores get. `name`: that of the function that answers them.
+pub fn store_script(name: &str) -> String {
+    include_str!("store.js").replace("{name}", name)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum Source {
@@ -72,6 +77,9 @@ pub struct Version {
     /// It may only work on the page where its button is used.
     #[serde(deserialize_with = "known")]
     pub asks_site: bool,
+    /// What it wants to do and the engine can't: the names are in `extensions.lacks.*`.
+    #[serde(deserialize_with = "known")]
+    pub lacks: Vec<String>,
     /// On the disk.
     #[serde(deserialize_with = "known")]
     pub bytes: u64,
@@ -79,8 +87,8 @@ pub struct Version {
 
 impl Version {
     pub fn new(mark: String, bytes: u64, details: Details) -> Self {
-        let Details { name, version, rights, popup, options, icon, asks_site } = details;
-        Self { mark, version, name, rights, popup, options, icon, asks_site, bytes }
+        let Details { name, version, rights, popup, options, icon, asks_site, lacks } = details;
+        Self { mark, version, name, rights, popup, options, icon, asks_site, lacks, bytes }
     }
 
     fn is_whole(&self) -> bool {
@@ -432,7 +440,8 @@ impl Extension {
 
     /// Whether a version of the store is newer than what is here, and was not refused.
     pub fn wants(&self, version: &str) -> bool {
-        version_of(version).is_some_and(|new| Some(new) > version_of(&self.now.version)) && version != self.refused
+        let new = version_of(version);
+        new.is_some() && new > version_of(&self.now.version) && new != version_of(&self.refused)
     }
 
     fn drop_next(&mut self) {
@@ -592,6 +601,8 @@ mod tests {
         assert!(refused.answer(A, &two, false));
         assert_eq!(run(&mut refused, &mut engine, 99, true), 0);
         assert!(!refused.offer(A, &one, version(2, &[])), "the person said no to it");
+        let e = refused.find(A).unwrap();
+        assert!(!e.wants(&e.refused) && !e.wants(&format!("{}.0", e.refused)), "however a store writes it");
         assert!(all.answer(A, &two, true));
         run(&mut all, &mut engine, 99, true);
         assert_eq!(runs(&engine, A), Some(two));

@@ -1475,7 +1475,7 @@
         title: e(isMore ? "wants" : "leaves"),
         content: isMore
           ? [el("p", "note quiet", e("from." + content.source)), e("wantsTo"), rightsList(content.may), el("p", "note quiet", e("restarts"))]
-          : [e("leavesText")],
+          : [e(content.byStore ? "leavesStore" : "leavesText")],
         answers: [yes, no],
       });
     } else if (kind === "leave") {
@@ -1826,6 +1826,8 @@
           isOwn && el("p", "note warn", t("own")),
           can ? t(r.isUpdate ? "canMore" : "can", { version: r.version }) : t("canNothing"),
           can && rightsList(r.may),
+          r.lacks.length > 0 && el("p", "note", t("lack")),
+          r.lacks.length > 0 && rightsList(r.lacks.map(function (what) { return { text: what, names: [] }; }), "lacks"),
         ],
         answers: [
           { label: t(r.isUpdate ? "keep" : "cancel"), kind: isOwn || can ? "primary" : "", run: function () { act("decline", r.id, r.mark); } },
@@ -1871,10 +1873,10 @@
   }
 
   // What it may do, a sentence each, with the names that belong to it.
-  function rightsList(lines) {
+  function rightsList(lines, kind) {
     var list = el("ul", "rights");
     lines.forEach(function (line) {
-      var item = el("li", "", MB.t("extensions.may." + line.text));
+      var item = el("li", "", MB.t("extensions." + (kind || "may") + "." + line.text));
       if (line.names.length) {
         var names = line.names.join(", ") + (line.more ? " " + MB.plural("extensions.namesMore", line.more) : "");
         item.appendChild(el("span", "names", names));

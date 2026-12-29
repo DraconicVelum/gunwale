@@ -103,6 +103,10 @@ pub fn rights(manifest: &Value) -> Vec<Right> {
     for permission in manifest["permissions"].as_array().into_iter().flatten() {
         // A few are objects. None of them is known to be harmless.
         let name = permission.as_str().map_or_else(|| permission.to_string(), str::to_string);
+        // The small pictures of sites, in the way of old versions. No page of the browser opens with it.
+        if name.starts_with("chrome://favicon") {
+            continue;
+        }
         if is_pattern(&name) {
             found.push(Right::Site(name));
         } else if !HARMLESS.contains(&name.as_str()) {
@@ -221,6 +225,22 @@ pub struct Details {
     pub icon: String,
     /// It may only work on the page where its button is used, and not on every one.
     pub asks_site: bool,
+    /// What WebView2 can't do for it ([`lacks`]).
+    pub lacks: Vec<String>,
+}
+
+/// What this extension wants to do and WebView2 159 has no way for, so that nobody finds out afterwards.
+fn lacks(manifest: &Value) -> Vec<String> {
+    let asks = |right: &str| {
+        ["permissions", "optional_permissions"].iter().any(|list| texts(&manifest[*list]).any(|p| p == right))
+    };
+    let missing = [
+        ("scripts", asks("userScripts")),
+        ("sidePanel", asks("sidePanel") || manifest["side_panel"].is_object()),
+        ("newTab", manifest["chrome_url_overrides"]["newtab"].is_string()),
+        ("keys", manifest["commands"].as_object().is_some_and(|keys| !keys.is_empty())),
+    ];
+    missing.into_iter().filter(|(_, is)| *is).map(|(name, _)| name.to_string()).collect()
 }
 
 impl Right {
@@ -430,6 +450,7 @@ pub fn prepare(folder: &Path, key: &[u8], mark: &str, language: &str) -> Result<
         options: page(manifest["options_ui"].get("page").unwrap_or(&manifest["options_page"])),
         icon: icon_of(folder, &manifest, action).unwrap_or_default(),
         asks_site,
+        lacks: lacks(&manifest),
     };
     if details.name.is_empty() {
         return Err(ManifestError::Unreadable);
@@ -689,6 +710,24 @@ mod tests {
             renew(dir.path(), MARK, &granted[..1]).unwrap();
             assert!(is_current(dir.path(), MARK) && has("permissions", "privacy"));
         }
+    }
+
+    #[test]
+    fn the_pictures_of_sites_are_no_site() {
+        assert_eq!(rights(&json!({ "permissions": ["chrome://favicon/", "chrome://favicon2/", "storage"] })), []);
+        assert_eq!(rights(&json!({ "permissions": ["chrome://settings/"] })), [Right::Site("chrome://settings/".into())]);
+    }
+
+    #[test]
+    fn what_the_engine_can_not_do_is_known_before() {
+        assert_eq!(lacks(&json!({ "permissions": ["tabs", "storage"], "commands": {} })), Vec::<String>::new());
+        let all = json!({
+            "optional_permissions": ["userScripts"], "side_panel": { "default_path": "p.html" },
+            "chrome_url_overrides": { "newtab": "n.html" }, "commands": { "open": {} },
+        });
+        assert_eq!(lacks(&all), ["scripts", "sidePanel", "newTab", "keys"]);
+        // A background that nobody asks for is no New Tab page.
+        assert_eq!(lacks(&json!({ "chrome_url_overrides": { "history": "h.html" } })), Vec::<String>::new());
     }
 
     #[test]

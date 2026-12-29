@@ -2037,11 +2037,13 @@
     "restarts": "It starts again if you allow it, so you may have to repeat what you were doing in it. You can take this back in Settings > Extensions.",
     "leaves": "Remove {name}?",
     "leavesText": "The extension itself asks for this. Its settings and data are deleted with it.",
+    "leavesStore": "Its settings and data are deleted with it.",
     "remove": "Remove",
     "version": "Version {version}",
     "can": "It will be able to:",
     "canMore": "Version {version} also wants to:",
     "canNothing": "It asks for no access to sites or to your data.",
+    "lack": "This part of it doesn't work in {app}:",
     "namesMoreOne": "and {count} more",
     "namesMoreOther": "and {count} more",
     "own": "It doesn't come from a store, so nobody has checked it. Add it only if you trust who made it.",
@@ -2095,6 +2097,12 @@
       "chrome": "From the Chrome Web Store",
       "edge": "From Edge Add-ons",
       "own": "Not from a store"
+    },
+    "lacks": {
+      "scripts": "Scripts that you add to it: none of them runs",
+      "sidePanel": "Its panel at the side of the window",
+      "newTab": "A New Tab page of its own",
+      "keys": "Its keyboard shortcuts"
     }
   }
 }

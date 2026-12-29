@@ -2037,11 +2037,13 @@
     "restarts": "Elle redémarre si vous l’autorisez : il faudra peut-être refaire ce que vous y faisiez. Vous pouvez revenir en arrière dans Paramètres > Extensions.",
     "leaves": "Supprimer {name} ?",
     "leavesText": "C’est l’extension elle-même qui le demande. Ses réglages et ses données sont supprimés avec elle.",
+    "leavesStore": "Ses réglages et ses données seront supprimés avec elle.",
     "remove": "Supprimer",
     "version": "Version {version}",
     "can": "Elle pourra :",
     "canMore": "La version {version} veut aussi :",
     "canNothing": "Elle ne demande aucun accès aux sites ni à vos données.",
+    "lack": "Cette partie ne fonctionne pas dans {app} :",
     "namesMoreOne": "et {count} de plus",
     "namesMoreOther": "et {count} de plus",
     "own": "Elle ne vient pas d’une boutique, donc personne ne l’a vérifiée. Ajoutez-la seulement si vous faites confiance à son auteur.",
@@ -2095,6 +2097,12 @@
       "chrome": "De Chrome Web Store",
       "edge": "Des modules complémentaires Edge",
       "own": "Ne vient pas d’une boutique"
+    },
+    "lacks": {
+      "scripts": "Les scripts que vous y ajoutez : aucun ne s’exécute",
+      "sidePanel": "Son panneau sur le côté de la fenêtre",
+      "newTab": "Sa propre page Nouvel onglet",
+      "keys": "Ses raccourcis clavier"
     }
   }
 }

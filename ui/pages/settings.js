@@ -2691,6 +2691,11 @@
       }
       if (open === e.id) {
         text.appendChild(rights(e.may));
+        if (e.lacks.length) {
+          var lacks = el("div", "hint granted", MB.t("extensions.lack"));
+          lacks.appendChild(rights(e.lacks.map(function (what) { return { text: what, names: [] }; }), "lacks"));
+          text.appendChild(lacks);
+        }
         if (e.granted.length) text.appendChild(granted(e));
       }
 
@@ -2752,12 +2757,12 @@
       return box;
     }
 
-    function rights(lines) {
+    function rights(lines, kind) {
       if (!lines.length) return el("div", "hint", MB.t("extensions.canNothing"));
       var list = el("ul", "hint rights");
       lines.forEach(function (line) {
         var names = line.names.join(", ") + (line.more ? " " + MB.plural("extensions.namesMore", line.more) : "");
-        list.appendChild(el("li", "", MB.t("extensions.may." + line.text) + (names ? " " + names : "")));
+        list.appendChild(el("li", "", MB.t("extensions." + (kind || "may") + "." + line.text) + (names ? " " + names : "")));
       });
       return list;
     }

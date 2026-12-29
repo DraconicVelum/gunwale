@@ -2037,11 +2037,13 @@
     "restarts": "Ela reinicia se você permitir, então talvez seja preciso repetir o que você fazia nela. Você pode voltar atrás em Configurações > Extensões.",
     "leaves": "Remover {name}?",
     "leavesText": "É a própria extensão que pede isto. As configurações e os dados dela são apagados junto.",
+    "leavesStore": "As configurações e os dados dela são apagados junto.",
     "remove": "Remover",
     "version": "Versão {version}",
     "can": "Ela vai poder:",
     "canMore": "A versão {version} também quer:",
     "canNothing": "Ela não pede acesso a sites nem aos seus dados.",
+    "lack": "Esta parte dela não funciona no {app}:",
     "namesMoreOne": "e mais {count}",
     "namesMoreOther": "e mais {count}",
     "own": "Ela não vem de uma loja, então ninguém a verificou. Adicione só se confiar em quem a fez.",
@@ -2095,6 +2097,12 @@
       "chrome": "Da Chrome Web Store",
       "edge": "Dos Complementos do Edge",
       "own": "Não vem de uma loja"
+    },
+    "lacks": {
+      "scripts": "Scripts que você adiciona a ela: nenhum é executado",
+      "sidePanel": "O painel dela na lateral da janela",
+      "newTab": "Uma página de Nova guia própria",
+      "keys": "Os atalhos de teclado dela"
     }
   }
 }
