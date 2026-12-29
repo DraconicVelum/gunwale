@@ -93,6 +93,8 @@ jobs:
           dpkg -s libwebkit2gtk-4.1-0 | grep Version
           google-chrome --version
           brave-browser --version
+          # Without it Brave starts its pages with the rights of root, and nobody else may read their memory.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           export GDK_BACKEND=x11
           dbus-run-session -- xvfb-run -a -s "-screen 0 1400x900x24" bash -c 'openbox & sleep 1; python3 benchmarks/everyday.py results.jsonl 3 \
             gunwale=out/gunwale appimage=out/gunwale.AppImage chrome=/opt/google/chrome/chrome brave=/opt/brave.com/brave/brave --parts ${{ matrix.part }}'

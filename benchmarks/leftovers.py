@@ -46,6 +46,8 @@ if WINDOWS:
     import ctypes
     from ctypes import wintypes
 
+    from everyday import command_line
+
     user32, kernel32 = ctypes.WinDLL("user32"), ctypes.WinDLL("kernel32")
     kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
     kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
@@ -93,6 +95,8 @@ if WINDOWS:
             user32.keybd_event(code, 0, how, 0)
 else:
     import ctypes
+
+    command_line = lambda _: ""
 
     class Message(ctypes.Structure):
         _fields_ = [("type", ctypes.c_int), ("serial", ctypes.c_ulong), ("sent", ctypes.c_int), ("display", ctypes.c_void_p),
@@ -164,6 +168,8 @@ class Browser:
     def tree(self):
         """The engine's processes that hang under this browser, or did before their parent ended."""
         now = {process: parent for process, parent in engine().items() if process not in self.others}
+        # Where programs run as administrator, as on GitHub, WebView2 hangs under the Explorer.
+        self.ours |= {process for process in set(now) - self.ours if self.profile.name in command_line(process)}
         for _ in now:
             self.ours |= {process for process, parent in now.items() if parent == self.process.pid or parent in self.ours}
         return self.ours & set(now)

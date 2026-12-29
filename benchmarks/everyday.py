@@ -108,6 +108,11 @@ class Site(http.server.BaseHTTPRequestHandler):
         pass
 
 
+class Quiet(http.server.ThreadingHTTPServer):
+    def handle_error(self, *_):
+        pass  # A browser that ends leaves its connections.
+
+
 def wait_for(what, name=None, since=0.0, longest=30):
     """What a page told after `since`, or nothing."""
     end = time.perf_counter() + longest
@@ -125,7 +130,7 @@ def wait_for(what, name=None, since=0.0, longest=30):
 if WINDOWS:
     from ctypes import wintypes
 
-    user32, gdi32, kernel32, psapi = (ctypes.WinDLL(name) for name in ("user32", "gdi32", "kernel32", "psapi"))
+    user32, gdi32, kernel32, psapi, ntdll = map(ctypes.WinDLL, ("user32", "gdi32", "kernel32", "psapi", "ntdll"))
     ctypes.WinDLL("shcore").SetProcessDpiAwareness(2)
     for library, name, result, arguments in [
         (user32, "GetDC", wintypes.HDC, [wintypes.HWND]),
@@ -152,15 +157,25 @@ if WINDOWS:
                     ("module", wintypes.DWORD), ("threads", wintypes.DWORD), ("parent", wintypes.DWORD),
                     ("priority", ctypes.c_long), ("flags", wintypes.DWORD), ("name", ctypes.c_wchar * 260)]
 
-    def parents():
+    def parents(profile=None):
         found, entry = {}, Entry(size=ctypes.sizeof(Entry))
         all_ = kernel32.CreateToolhelp32Snapshot(2, 0)
         more = kernel32.Process32FirstW(wintypes.HANDLE(all_), ctypes.byref(entry))
         while more:
             found[entry.id] = entry.parent
+            # Where programs run as administrator, as on GitHub, WebView2 hangs under the Explorer.
+            if entry.name == "msedgewebview2.exe" and profile and profile.name in command_line(entry.id):
+                found[entry.id] = profile
             more = kernel32.Process32NextW(wintypes.HANDLE(all_), ctypes.byref(entry))
         kernel32.CloseHandle(all_)
         return found
+
+    def command_line(process):
+        handle, text = kernel32.OpenProcess(0x1000, False, process), ctypes.create_string_buffer(65536)
+        # ProcessCommandLineInformation: a UNICODE_STRING, whose letters follow it.
+        failed = not handle or ntdll.NtQueryInformationProcess(wintypes.HANDLE(handle), 60, text, 65536, None)
+        kernel32.CloseHandle(handle)
+        return "" if failed else text.raw[16:16 + int.from_bytes(text.raw[:2], "little")].decode("utf-16-le", "replace")
 
     def memory_and_work(process):
         """MB for itself, and seconds that it has worked."""
@@ -175,8 +190,8 @@ if WINDOWS:
         return counters[10] / 2**20, (times[2].value + times[3].value) / 1e7
 
     class Screen:
-        def __init__(self):
-            header = (ctypes.c_uint32 * 11)(40, GRID[0], ctypes.c_uint32(-GRID[1]).value, 1 | 32 << 16)
+        def __init__(self, grid=GRID):
+            self.grid, header = grid, (ctypes.c_uint32 * 11)(40, grid[0], ctypes.c_uint32(-grid[1]).value, 1 | 32 << 16)
             self.screen, bits = user32.GetDC(None), ctypes.c_void_p()
             self.canvas = gdi32.CreateCompatibleDC(self.screen)
             gdi32.SelectObject(self.canvas, gdi32.CreateDIBSection(self.canvas, header, 0, ctypes.byref(bits), None, 0))
@@ -185,9 +200,9 @@ if WINDOWS:
 
         def read(self, box):
             left, top, width, height = box
-            gdi32.StretchBlt(self.canvas, 0, 0, *GRID, self.screen, left, top, width, height, 0x00CC0020)
+            gdi32.StretchBlt(self.canvas, 0, 0, *self.grid, self.screen, left, top, width, height, 0x00CC0020)
             gdi32.GdiFlush()
-            return ctypes.string_at(self.bits, GRID[0] * GRID[1] * 4)
+            return ctypes.string_at(self.bits, self.grid[0] * self.grid[1] * 4)
 
     def window_of(process):
         found = []
@@ -246,7 +261,7 @@ else:
     display = x11.XOpenDisplay(None) or sys.exit("no X11 screen")
     root = x11.XDefaultRootWindow(display)
 
-    def parents():
+    def parents(_=None):
         found = {}
         for folder in Path("/proc").iterdir():
             if folder.name.isdigit():
@@ -266,15 +281,20 @@ else:
         return pss / 1024, (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
 
     class Screen:
+        def __init__(self, grid=GRID):
+            self.grid = grid
+
         def read(self, box):
-            left, top, width, height = box
+            (left, top, width, height), (across, down) = box, self.grid
             image = x11.XGetImage(display, root, left, top, width, height, 0xFFFFFFFF, 2)
             line, step = image.contents.line, image.contents.bits // 8
             whole = ctypes.string_at(image.contents.data, line * height)
             x11.XFree(image.contents.data)
             x11.XFree(image)
-            return b"".join(whole[start:start + 4] for y in range(GRID[1]) for x in range(GRID[0])
-                            for start in [y * height // GRID[1] * line + x * width // GRID[0] * step])
+            if self.grid == box[2:]:
+                return whole
+            return b"".join(whole[start:start + 4] for y in range(down) for x in range(across)
+                            for start in [y * height // down * line + x * width // across * step])
 
     def window_of(process):
         ask = lambda *args: subprocess.run(["xdotool", *args], capture_output=True, text=True).stdout.split()
@@ -347,6 +367,9 @@ class Browser:
             time.sleep(0.01)
         if not self.window:
             raise RuntimeError("no window")
+        # The window manager can still move it by its title bar.
+        time.sleep(0.05)
+        self.window = window_of(self.process.pid) or self.window
 
     def settle(self, since, part=0.99, quiet=1.5, longest=12):
         """Seconds from `since` until the window had (nearly) the look that it kept."""
@@ -367,9 +390,9 @@ class Browser:
 
     def tree(self):
         by_parent = {}
-        for process, parent in parents().items():
+        for process, parent in parents(self.profile).items():
             by_parent.setdefault(parent, []).append(process)
-        found, todo = [], [self.process.pid]
+        found, todo = [], [self.process.pid, *by_parent.get(self.profile, [])]
         while todo:
             process = todo.pop()
             if process not in found:
@@ -416,15 +439,18 @@ def start(program, gpu, _):
         out["first look ms"] = ms(browser.settle(browser.before))
         take(browser.window[0])
         time.sleep(2)
+        browser.find()
         (left, top, width, height) = browser.window[1]
         # Only the bar: the list of suggestions comes later, and is something else.
-        bar, letters = (left + width // 5, top + 40, width * 3 // 5, 44), []
+        bar, letters = (left + 100, top + 40, width - 400, 44), []
+        # Every point of it: a letter is narrow.
+        screen = Screen(bar[2:])
         press("ctrl", "l")
         time.sleep(1)
         for letter in "qzxqzxqzxq":
-            old, asked = browser.screen.read(bar), time.perf_counter()
+            old, asked = screen.read(bar), time.perf_counter()
             press(letter)
-            while browser.screen.read(bar) == old and time.perf_counter() < asked + 2:
+            while screen.read(bar) == old and time.perf_counter() < asked + 2:
                 pass
             letters.append(time.perf_counter() - asked)
             time.sleep(0.35)
@@ -471,6 +497,7 @@ def tabs(program, gpu, at):
             opened.append(one["when"] - asked if one else 30)
             time.sleep(0.7)
         out["open ms"] = ms(statistics.median(opened))
+        browser.find()
         take(browser.window[0])
         point(browser.window[1][0] + 600, browser.window[1][1] + 500)
         time.sleep(1)
@@ -556,7 +583,7 @@ def main():
         at = args.index("--parts")
         parts = args[at + 1].split(",")
         del args[at:at + 2]
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+    server = Quiet(("127.0.0.1", 0), Site)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     address = f"http://127.0.0.1:{server.server_port}/"
     kinds = {"start": start, "tabs": tabs, "sites": sites, "sleep": lambda *all_: sites(*all_, sleep=True)}
