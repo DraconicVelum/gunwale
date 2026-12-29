@@ -1327,6 +1327,8 @@ fn questions(page_with: impl FnOnce(TabHooks) -> WebView, check: &mut dyn FnMut(
         });
         format!("{:?}{from}: {said}", question.ask)
     };
+    // WKWebView writes `/` as `\/`.
+    let path = || ask(&view, "location.pathname").replace("\\/", "/");
     let yes = |text: &str| Reply { yes: true, text: text.into(), ..Reply::default() };
     let no = Reply::default;
 
@@ -1349,15 +1351,15 @@ fn questions(page_with: impl FnOnce(TabHooks) -> WebView, check: &mut dyn FnMut(
     let outside = turn(&format!("location.href = '{KIND}:hello'; said = 'on'"), no());
     let want = format!("Outside {{ url: \"{KIND}:hello\", clicked: ");
     check("an address for another program is asked about", outside.get(..want.len()).unwrap_or(&outside), &want);
-    check("and the page stays", &ask(&view, "location.pathname"), "\"/\"");
+    check("and the page stays", &path(), "\"/\"");
 
     let leave = "addEventListener('beforeunload', function (e) { e.preventDefault(); e.returnValue = 'x' }); location.href = '/next'; said = 'x'";
     let stays = turn(leave, no());
     wait_for(Duration::from_secs(1), || false);
-    check("a page with something unsaved asks before it goes", &format!("{stays}, {}", ask(&view, "location.pathname")), "Leave: x, \"/\"");
+    check("a page with something unsaved asks before it goes", &format!("{stays}, {}", path()), "Leave: x, \"/\"");
     let goes = turn("location.href = '/next'", yes(""));
     settled("/next");
-    check("and goes after a yes", &format!("{}, {}", goes.starts_with("Leave"), ask(&view, "location.pathname")), "true, \"/next\"");
+    check("and goes after a yes", &format!("{}, {}", goes.starts_with("Leave"), path()), "true, \"/next\"");
 
     view.load_url(&format!("{address}/auth")).expect("the engine loads it");
     let mut seen = Vec::new();
@@ -1411,7 +1413,7 @@ fn camera(view: &WebView, turn: impl Fn(&str, Reply) -> String, check: &mut dyn 
 fn camera(_: &WebView, _: impl Fn(&str, Reply) -> String, _: &mut dyn FnMut(&str, &str, &str) -> i32) {}
 
 #[cfg(target_os = "macos")]
-fn camera(view: &WebView, turn: impl Fn(&str, Reply) -> String, _: &mut dyn FnMut(&str, &str, &str) -> i32) {
+fn camera(view: &WebView, turn: impl Fn(&str, Reply) -> String, check: &mut dyn FnMut(&str, &str, &str) -> i32) {
     use objc2::{msg_send, sel};
     use wry::WebViewExtMacOS;
     // SAFETY: a property of the live view, and a setter of the engine for its own tests, if it is there.
@@ -1423,8 +1425,9 @@ fn camera(view: &WebView, turn: impl Fn(&str, Reply) -> String, _: &mut dyn FnMu
         }
         let _: () = msg_send![&preferences, _setMockCaptureDevicesEnabled: true];
     }
-    println!("engine: note - the camera after a no: {}", turn(CAMERA, Reply::default()));
-    println!("engine: note - and after a yes: {}", turn(CAMERA, Reply { yes: true, ..Reply::default() }));
+    check("a site gets no camera after a no", &turn(CAMERA, Reply::default()), "Rights([Camera]): NotAllowedError");
+    let given = turn(CAMERA, Reply { yes: true, ..Reply::default() });
+    check("and the camera after a yes", &given, "Rights([Camera]): 1 live");
 }
 
 #[cfg(not(windows))]
