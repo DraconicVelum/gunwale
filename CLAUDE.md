@@ -41,6 +41,7 @@ src/
     pages.rs       internal pages (settings, welcome, passwords, stats, error, history, bookmarks, downloads, about), vault, migration, uninstaller
     timemachine.rs when a page is read for the Time Machine, its page, panel, sessions, and what it answers
     windows.rs     the normal windows of one profile: what they share, and what they tell each other
+    tab_moves.rs   a tab goes to another window, with its page
     webapps.rs     installed sites: their panel, and what is different in their windows
     workspaces.rs  the panel of the workspaces
     extensions.rs  the extensions in the windows: adding one, its button and panel, newer versions, what Settings says
@@ -69,7 +70,7 @@ src/
   public_suffix.rs registrable-domain lookup over a compact table built from filters/public_suffixes.txt
   protocol.rs      internal scheme: embedded minified assets, CSP, immutable vector SVG & Quick Link assets, favicon/wallpaper routes, error/stats/welcome/https-warning
   ipc.rs           typed messages (camelCase) + capability-based authorisation (incl. ErrorPageAction, Stats, TabGroupContextMenu, NewTabContextMenu, ToolbarContextMenu, ContextMenuAction, ToggleOpenWhenDone, RetryDownload, OpenDownloadsFolder, PauseAllDownloads, LoginEvent, PasswordPrompt, UninstallApp)
-  i18n.rs          partitioned, compressed locale loading (`en`, `pt-BR`, `fr`, `ru`; only the language in use stays in memory), live locale metadata, 100% key-parity tests of every file (1,927 keys), {app} placeholder
+  i18n.rs          partitioned, compressed locale loading (`en`, `pt-BR`, `fr`, `ru`; only the language in use stays in memory), live locale metadata, 100% key-parity tests of every file (1,928 keys), {app} placeholder
   adblock.rs       ContentFilter trait + `adblock` engine (public list tiers compact/balanced/full, `balanced` is written `standard` in the settings: Peter Lowe, EasyList, EasyPrivacy, uBlock Filters, EasyList Cookie, Fanboy Annoyances; same-site guard, MBAB/MBAC snapshots, cosmetic CSS, ad-redirect clean target extractor)
   extensions/      extensions of Chrome and Edge (Windows): `mod.rs` (the list, and the next step of the engine), `package.rs` (`.crx`, `.zip`, signature), `manifest.rs` (what it may do, what is new in a version), `install.rs` (stores, files, folders), `compat.js` (what the engine doesn't answer)
   fullscreen.rs    full screen: who asked for it (the person or a page), and when it ends
@@ -413,6 +414,13 @@ Windows 11). Linux: `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev`.
 - **The helper of an update** takes `--apply-update <plan> <program>` and reads only the plan of this profile. Without the third word the browser just opens: `test_installer.py` waited for it for an hour. A step of the CI that starts a program needs a limit of time.
 - **Several normal windows.** They share `WebContext`, the engine object and the storage. `session.json` has the first window as before and the others in `windows`, so an older version still reads it. What one changes goes to the others as `News`. Only the one that `leads()` looks for updates. A window that closes while others stay doesn't come back; the last one does, and so do all of them after an update or a sudden end. Tags of the storage start at `number << 32`, or a window would take the answers of another. A download is shown by the window that runs it; in the others its stored row says `elsewhere` and has no buttons, and `News::Downloads` makes them read the list again. `end_downloads` stores the end of what a closing window cut off: without it the others showed "Waiting for the server…" for good. On Linux the engine goes on with a file after its window closed, while another is open (`DOWNLOADS_GO_ON`): its end goes from the engine's hook to the stored list (`gone`).
 - **The note of the New Tab page is one text for all windows** (`Open::notes`), read from its file once. A window saves with the text that it wrote over (`known`), and `merge_notes` joins both when another one saved meanwhile: nothing that somebody wrote goes away, at worst it is there twice. `News::Notes` makes the others show it. `edit` tells the page which states are older than its last save.
+
+### Tabs that change their window (`app/tab_moves.rs`)
+
+- **The page is never loaded again.** `Views::give_away` and `take_in` put the same view into the other window (`reparent` of `wry`): typed text, scroll position, history, a film and the sign-in stay. This works because a page asks its `Home` (its tab and the `House` of its window) for everything it tells or needs, each time. A closure of a page that keeps the id of a window or something of its `Views` is a mistake: it would speak for the window that the page has left.
+- **Ids of tabs are unique in the whole program** (`TabManager::of_window`), so a tab keeps its id. What was on its way for it goes to the window that has it now (`UserEvent::from_tab` in `main.rs`): a new event of a tab belongs in that list, and new state of a tab in `move_tab`.
+- **What goes along.** A pinned tab stays pinned. A tab of a group leaves it. Both tabs of a Split View go together, and stay side by side. The workspace of the old window isn't touched, and its running downloads stay with it: it stays open for them with the Downloads page when its last tab goes. Private tabs and windows of sites don't take part (`gives_tab`).
+- **Left behind:** the window that a page opened for a sign-in still ends with the window that it was opened from, and "allow once" of the blocker counts for the old window only.
 
 ### Installed sites (`webapps.rs`)
 

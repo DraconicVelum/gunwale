@@ -6,6 +6,7 @@
 //! which keeps the state machine fully unit-testable.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -405,6 +406,14 @@ impl TabManager {
         }
     }
 
+    /// For one of several windows: a tab keeps its id when it goes to another one, so no two windows give
+    /// the same. Pages of ours read ids as numbers, which are whole up to 2^53.
+    pub fn of_window() -> Self {
+        static WINDOWS: AtomicU64 = AtomicU64::new(0);
+        let number = WINDOWS.fetch_add(1, Ordering::Relaxed);
+        Self { next_id: (number << 32) + 1, ..Self::new() }
+    }
+
     pub fn tabs(&self) -> &[Tab] {
         &self.tabs
     }
@@ -626,6 +635,53 @@ impl TabManager {
             self.groups.shrink_to_fit();
         }
         Some(CloseOutcome { closed: id, activation })
+    }
+
+    /// The tabs that go to another window when `id` does: a pair stays together.
+    pub fn leaves_with(&self, id: TabId) -> Vec<TabId> {
+        let pair = self.pair.filter(|pair| pair.has(id));
+        self.tabs.iter().map(|t| t.id).filter(|&t| t == id || pair.is_some_and(|pair| pair.has(t))).collect()
+    }
+
+    /// Give tabs to another window. They leave their group, and are not among the closed ones. Returns
+    /// them with the pair that they are, and which tab is active now when it was one of them.
+    pub fn take(&mut self, ids: &[TabId], now: Instant) -> (Vec<Tab>, Option<SplitView>, Option<Activation>) {
+        let next = self.next_after_closing(ids);
+        let (mut gone, stay): (Vec<Tab>, Vec<Tab>) =
+            std::mem::take(&mut self.tabs).into_iter().partition(|t| ids.contains(&t.id));
+        self.tabs = stay;
+        self.mru.retain(|id| !ids.contains(id));
+        let pair = self.pair.take_if(|pair| ids.contains(&pair.primary) || ids.contains(&pair.secondary));
+        for tab in &mut gone {
+            if let Some(group) = tab.group_id.take() {
+                self.prune_empty_group(group);
+            }
+        }
+        let mut activation = None;
+        if self.active.is_some_and(|id| ids.contains(&id)) {
+            self.active = None;
+            activation = next.and_then(|next| self.activate(next, now));
+        }
+        let pair = pair.filter(|pair| ids.contains(&pair.primary) && ids.contains(&pair.secondary));
+        (gone, pair, activation)
+    }
+
+    /// Tabs of another window, from `index` on (`None`: at the end). None of them is active yet. Pinned
+    /// ones stay pinned, among the others that are.
+    pub fn put(&mut self, tabs: Vec<Tab>, pair: Option<SplitView>, index: Option<usize>) {
+        let at = index.unwrap_or(self.tabs.len()).min(self.tabs.len());
+        for (i, mut tab) in tabs.into_iter().enumerate() {
+            if tab.state == TabState::Active {
+                tab.state = TabState::Background;
+            }
+            let pinned = self.pinned_count();
+            let at = if tab.pinned { (at + i).min(pinned) } else { (at + i).max(pinned) };
+            self.tabs.insert(at, tab);
+        }
+        self.keep_groups_together();
+        if pair.is_some() {
+            self.pair = pair;
+        }
     }
 
     /// Pop the most recently closed tab and reinsert it (inactive).
@@ -1156,6 +1212,59 @@ mod tests {
     }
 
     /// Whatever a person does with tabs, and however fast, the strip stays in order.
+    #[test]
+    fn tabs_that_go_to_another_window_stay_what_they_are() {
+        let now = Instant::now();
+        let mut from = TabManager::of_window();
+        let ids = ["a", "b", "c", "d"]
+            .map(|name| from.open(&format!("https://{name}.test/"), name, Placement::End, name == "a", false, now));
+        let [a, b, c, d] = ids;
+        from.activate(b, now);
+        let group = from.create_group("g", TabGroupColor::Blue, Some(b), false);
+        assert!(from.set_tab_group(c, Some(group)));
+        from.get_mut(b).unwrap().push_history("https://old.test/", "https://b.test/");
+        let mut to = TabManager::of_window();
+        let x = to.open("https://x.test/", "x", Placement::End, true, false, now);
+        let y = to.open("https://y.test/", "y", Placement::End, false, false, now);
+        assert!(!ids.contains(&x) && !ids.contains(&y));
+        to.activate(y, now);
+
+        // Out of its group, with its history. The one on its right takes its place, and nothing was closed.
+        assert_eq!(from.leaves_with(b), [b]);
+        let (tabs, pair, next) = from.take(&[b], now);
+        assert_eq!((pair, next.map(|act| act.current), from.closed_count()), (None, Some(c), 0));
+        assert!(from.group(group).is_some());
+        to.put(tabs, pair, Some(0));
+        let order = |m: &TabManager| m.tabs().iter().map(|t| t.id).collect::<Vec<_>>();
+        assert_eq!((order(&to), to.active_id()), (vec![x, b, y], Some(y)));
+        let moved = to.get(b).unwrap();
+        assert_eq!((moved.group_id, moved.back_stack.len(), moved.state), (None, 1, TabState::Background));
+
+        // The last one of a group takes the group with it. A pinned one stays pinned.
+        let (tabs, ..) = from.take(&[c], now);
+        assert!(from.group(group).is_none());
+        to.put(tabs, None, None);
+        let (tabs, ..) = from.take(&[a], now);
+        to.put(tabs, None, None);
+        assert_eq!(order(&to), [x, a, b, y, c]);
+        assert!(to.get(a).unwrap().pinned);
+
+        // The last tab leaves nothing to show.
+        assert_eq!(from.active_id(), Some(d));
+        let (tabs, _, next) = from.take(&[d], now);
+        assert!(from.is_empty() && next.is_none() && from.active_id().is_none());
+        // A pair goes as one, also while another tab is in front.
+        to.put(tabs, None, None);
+        assert!(to.enter_split(c, d, SplitOrientation::Vertical));
+        to.activate(x, now);
+        assert_eq!(to.leaves_with(d), [c, d]);
+        let (tabs, pair, next) = to.take(&[c, d], now);
+        assert_eq!((next, to.pair()), (None, None));
+        from.put(tabs, pair, Some(9));
+        from.activate(d, now);
+        assert!(from.split_view().is_some_and(|sv| (sv.primary, sv.secondary) == (c, d)));
+    }
+
     #[test]
     fn any_order_of_actions_keeps_the_strip_whole() {
         let now = Instant::now();

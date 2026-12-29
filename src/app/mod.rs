@@ -29,9 +29,12 @@ mod titles;
 mod updates;
 mod windows;
 mod webapps;
+mod tab_moves;
 mod workspaces;
 
-use std::cell::{Cell, RefCell};
+pub use tab_moves::waiting_session;
+
+use std::cell::RefCell;
 use std::collections::hash_map::RandomState;
 use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, Hasher};
@@ -96,7 +99,7 @@ use crate::userscripts::UserScriptStore;
 use crate::vault::{PasswordEntry, Vault};
 use crate::video_ads;
 use crate::webapps::WebApp;
-use crate::webview::{Layout, Owner, PanelNews, Rest, SidebarSide, TabPrivacyOptions, ViewError, ViewId, ViewKind, Views};
+use crate::webview::{Home, House, Layout, Owner, PanelNews, Rest, SidebarSide, TabPrivacyOptions, ViewError, ViewId, ViewKind, Views};
 use crate::zoom;
 
 use extensions::ExtensionPanels;
@@ -228,6 +231,14 @@ impl Leaving {
         std::mem::take(&mut self.warm).into_iter().map(|(t, _)| t)
     }
 
+    /// They went to another window.
+    fn forget(&mut self, ids: &[TabId]) {
+        self.tabs.retain(|t| !ids.contains(t));
+        for list in [&mut self.warm, &mut self.silent] {
+            list.retain(|(t, _)| !ids.contains(t));
+        }
+    }
+
     /// `id` is put away once more then.
     fn wait_for_sound(&mut self, id: TabId, until: Instant) {
         self.silent.retain(|&(t, _)| t != id);
@@ -340,6 +351,11 @@ pub enum UserEvent {
         opener: TabId,
         url: String,
         click: Option<LinkClick>,
+    },
+    /// A tab goes to a window of its own.
+    TabLeaves {
+        window: WindowId,
+        tab: TabId,
     },
     /// An internal page's view wants to show a website or the New Tab page
     /// (or the other way round): the tab needs a view of the other kind.
@@ -585,6 +601,8 @@ pub struct Browser {
     private_profile: Option<PrivateProfile>,
     adblock: Rc<AdBlocker>,
     shared_privacy: Rc<RefCell<PrivacySettings>>,
+    /// The same ones, as the pages of this window find them.
+    house: Rc<House>,
     session_seed: u64,
     /// See [`video_ads::script`].
     video_mark: u64,
@@ -1108,7 +1126,7 @@ impl Browser {
             favicons,
             storage.clone(),
             time_machine.clone(),
-            hooks,
+            hooks.clone(),
             {
                 let blocker = Rc::clone(&adblock);
                 Rc::new(move || blocker.native_filter())
@@ -1138,9 +1156,16 @@ impl Browser {
         }
         let maximized = maximized || views.is_maximized();
 
+        let house = Rc::new(House {
+            window: views.window_id(),
+            blocker: Rc::clone(&adblock),
+            privacy: Rc::clone(&shared_privacy),
+            downloads: hooks.clone(),
+        });
         let mut browser = Self {
             views,
-            tabs: TabManager::new(),
+            house,
+            tabs: TabManager::of_window(),
             engine_switches: switches,
             config,
             paths,
@@ -1795,23 +1820,18 @@ impl Browser {
     /// Native hooks for a website tab: engine signals become events.
     fn tab_hooks(&self, owner: &Owner) -> TabHooks {
         let proxy = self.proxy.clone();
-        let window = self.views.window_id();
-        let owner = Rc::clone(owner);
-        let blocker = Rc::clone(&self.adblock);
-        let filter = Rc::clone(&self.adblock);
-        let let_go = Rc::clone(&self.adblock);
-        let rules = Rc::clone(&self.adblock);
-        let priv_ref = Rc::clone(&self.shared_privacy);
+        let home = || Rc::clone(owner);
+        let (teller, blocker, filter, let_go, rules, privacy) = (home(), home(), home(), home(), home(), home());
         TabHooks {
             loads: LoadSeq::default(),
             signal: Rc::new(move |signal| {
-                let _ = proxy.send_event(UserEvent::Tab { window, tab: owner.get(), signal });
+                let _ = proxy.send_event(UserEvent::Tab { window: teller.window(), tab: teller.tab(), signal });
             }),
-            block: Rc::new(move |url, page, kind| blocker.check_now(url, page, kind)),
-            when_rules_ready: Rc::new(move |answer| rules.when_loaded(answer)),
-            filter_active: Rc::new(move |page| !filter.is_inactive_on(page)),
-            opens_windows: Rc::new(move |page| let_go.is_let_go(page)),
-            privacy_policy: Rc::new(move || request_policy(&priv_ref.borrow())),
+            block: Rc::new(move |url, page, kind| blocker.house().blocker.check_now(url, page, kind)),
+            when_rules_ready: Rc::new(move |answer| rules.house().blocker.when_loaded(answer)),
+            filter_active: Rc::new(move |page| !filter.house().blocker.is_inactive_on(page)),
+            opens_windows: Rc::new(move |page| let_go.house().blocker.is_let_go(page)),
+            privacy_policy: Rc::new(move || request_policy(&privacy.house().privacy.borrow())),
             text: self.views.text(),
             security_warnings: self.engine_switches.smart_screen,
         }
@@ -1836,7 +1856,7 @@ impl Browser {
             // Ready by the time the page asks for its first files.
             self.adblock.load();
         }
-        let owner = Owner::new(Cell::new(id));
+        let owner = Home::new(id, Rc::clone(&self.house));
         let hooks = self.tab_hooks(&owner);
         let layout = self.layout();
         let host = navigation::host_of(url);
@@ -2981,7 +3001,7 @@ impl Browser {
             UserEvent::PageLoad { tab, finished, url, .. } => self.on_page_load(tab, finished, &url),
             UserEvent::TimeMachine { event, .. } => self.on_machine(event),
             UserEvent::News { news, .. } => self.on_news(news),
-            UserEvent::OpenWindow { .. } | UserEvent::NewWindow => {} // main.rs opens it.
+            UserEvent::OpenWindow { .. } | UserEvent::NewWindow | UserEvent::TabLeaves { .. } => {} // main.rs opens it.
             UserEvent::NewWindowRequested { opener, url, click, .. } => self.on_new_window(opener, &url, click),
             UserEvent::CrossNavigate { tab, url, .. } => {
                 let display = protocol::to_display_url(&url);
@@ -4809,6 +4829,14 @@ impl Browser {
             "tabId": id,
             "disabled": !can_split,
         }));
+        if self.gives_tab(id) {
+            items.push(serde_json::json!({
+                "label": i18n::t(lang, "contextMenu.moveToNewWindow"),
+                "action": "moveToNewWindow",
+                "tabId": id,
+                "disabled": self.is_all_there_is(id),
+            }));
+        }
         items.push(serde_json::json!({ "type": "separator" }));
         items.push(serde_json::json!({
             "label": i18n::t(lang, "contextMenu.reloadTab"),
@@ -5248,6 +5276,11 @@ impl Browser {
             "openInSplit" => {
                 if let Some(id) = tab_id {
                     self.tab_action(id, TabAction::OpenInSplit);
+                }
+            }
+            "moveToNewWindow" => {
+                if let Some(tab) = tab_id.filter(|&id| self.gives_tab(id)) {
+                    let _ = self.proxy.send_event(UserEvent::TabLeaves { window: self.window_id(), tab });
                 }
             }
             "reloadTab" => {
@@ -6306,13 +6339,13 @@ fn build_autofill_script(login: &PasswordEntry, replace: bool) -> String {
     )
 }
 
-/// Whether the saved tabs open again: the preference, or an update that restarted the browser.
 /// A window that opens with an empty tab, whatever the browser starts with.
 pub fn new_tab_session(config: &Config) -> Session {
     let tab = SessionTab { url: config.new_tab_url(), ..Default::default() };
     Session { tabs: vec![tab], wanted: true, ..Default::default() }
 }
 
+/// Whether the saved tabs open again: the preference, or an update that restarted the browser.
 fn restores_tabs(config: &Config, session: &Session) -> bool {
     session.restart
         || session.wanted

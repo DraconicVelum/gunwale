@@ -415,6 +415,13 @@ impl Prompts {
         gone
     }
 
+    /// The tab goes to another window, with what its page asked and what was answered.
+    pub fn give(&mut self, tab: TabId, to: &mut Self) {
+        to.waiting.extend(self.waiting.extract_if(.., |w| w.tab == tab));
+        to.visit.extend(self.visit.extract_if(.., |v| v.0 == tab));
+        to.guards.extend(self.guards.extract_if(.., |g| g.0 == tab));
+    }
+
     pub fn tab_of(&self, id: u64) -> Option<TabId> {
         self.waiting.iter().find(|w| w.ids.contains(&id)).map(|w| w.tab)
     }
@@ -607,6 +614,20 @@ mod tests {
         // One "no" holds until the tab leaves the site.
         assert_eq!(ask(&mut prompts, 1, rights(70, MAIL, &[Right::Location])), Some(false));
         assert_eq!(ask(&mut prompts, 2, rights(71, MAIL, &[Right::Location])), None);
+    }
+
+    #[test]
+    fn what_a_page_asked_goes_with_its_tab() {
+        let (mut here, mut there) = (Prompts::default(), Prompts::default());
+        for tab in [1, 2] {
+            ask(&mut here, tab, rights(tab, MAIL, &[Right::Location]));
+            here.answer(tab, false, false, Instant::now());
+            ask(&mut here, tab, rights(10 + tab, MAIL, &[Right::Camera]));
+        }
+        here.give(1, &mut there);
+        assert_eq!((shown(&here, 1), shown(&there, 1)), (None, Some(11)), "it waits there");
+        assert_eq!(ask(&mut there, 1, rights(20, MAIL, &[Right::Location])), Some(false), "a no stays a no");
+        assert_eq!((shown(&here, 2), shown(&there, 2)), (Some(12), None), "the other tab has its own");
     }
 
     #[test]

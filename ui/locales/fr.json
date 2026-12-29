@@ -1553,6 +1553,7 @@
     "addToGroup": "Ajouter au groupe",
     "removeFromGroup": "Retirer du groupe",
     "openInSplit": "Ouvrir en écran partagé",
+    "moveToNewWindow": "Déplacer vers une nouvelle fenêtre",
     "reloadTab": "Actualiser l’onglet",
     "muteTab": "Couper le son de l’onglet",
     "unmuteTab": "Rétablir le son de l’onglet",

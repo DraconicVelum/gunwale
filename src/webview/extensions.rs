@@ -126,7 +126,7 @@ impl Views {
         let builder = platform::share_engine(builder, &self.chrome);
         let builder = platform::configure_builder(builder, self.site_options());
         let view = self.host.build(&self.window, builder)?;
-        self.engine.watch_keys(&view);
+        platform::watch_keys(&view, tell_window(&self.proxy, self.window_id));
         platform::watch_panel(&view, Rc::new(move |by_page| over(PanelNews::Over(by_page))));
         // Drawn, or the page would not say its size, but nobody sees it there.
         self.stack(&[], None);

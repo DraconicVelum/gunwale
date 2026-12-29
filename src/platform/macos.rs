@@ -59,6 +59,7 @@ use crate::energy::PowerStatus;
 use crate::keys::{self, Combo, Key};
 use crate::memory::{PageMemory, Pressure};
 use crate::timemachine::files::PageFiles;
+use crate::webview::Owner;
 
 pub const NATIVE_POPUPS: bool = false;
 /// Goes with the entitlement `com.apple.developer.web-browser.public-key-credential`, which Apple gives to
@@ -109,7 +110,14 @@ impl WebViewHost {
     pub fn build<'a>(&'a self, window: &'a Window, builder: WebViewBuilder<'a>) -> wry::Result<WebView> {
         builder.build_as_child(window)
     }
+
+    /// The view of another window comes to this one, with the page in it.
+    pub fn take_in(&self, window: &Window, view: &WebView) -> wry::Result<()> {
+        view.reparent(window.ns_window().cast())
+    }
 }
+
+pub fn left_window(_view: &WebView, _window: &Window) {}
 
 thread_local! {
     /// What the open sidebar takes from a view, at its left and right side, in points.
@@ -1366,11 +1374,25 @@ pub struct Engine {
     rules: NativeFilterFn,
 }
 
+/// The keys come from the window: see [`install_window_hooks`].
+pub fn watch_keys(_view: &WebView, _tell: Rc<dyn Fn(WindowEventSignal)>) {}
+pub fn watch_scale(_chrome: &WebView, _tell: Rc<dyn Fn(WindowEventSignal)>) {}
+
 impl Engine {
-    pub fn new(chrome: &WebView, _paths: &Paths, _downloads: DownloadHooks, rules: NativeFilterFn) -> Self {
+    /// The windows of a profile share the lists, so that a page can go from one to the other.
+    pub fn new(
+        chrome: &WebView,
+        _paths: &Paths,
+        _downloads: DownloadHooks,
+        rules: NativeFilterFn,
+        beside: Option<&Self>,
+    ) -> Self {
         super::macos_loads::extend_delegate(chrome);
         super::macos_popups::extend_delegate(chrome);
         super::macos_questions::extend_delegates(chrome);
+        if let Some(other) = beside {
+            return Self { filter: Rc::clone(&other.filter), rules };
+        }
         let filter = SharedState::default();
         FILTERS.with_borrow_mut(|all| {
             all.retain(|filter| filter.strong_count() > 0);
@@ -1397,14 +1419,10 @@ impl Engine {
         super::macos_loads::cancel_download(id);
     }
 
-    /// The keys come from the window: see [`install_window_hooks`].
-    pub fn set_window_signal_handler(&self, _handler: Rc<dyn Fn(WindowEventSignal)>) {}
-    pub fn watch_keys(&self, _view: &WebView) {}
-
     /// WebKit's menu is the system's own on macOS.
     pub fn attach_menu(&self, _view: &WebView, _signal: Rc<dyn Fn(TabSignal)>) {}
 
-    pub fn attach_tab(&self, view: &WebView, hooks: TabHooks) {
+    pub fn attach_tab(&self, view: &WebView, hooks: TabHooks, _owner: Owner) {
         extend_page_menu(Rc::clone(&hooks.text));
         let wv = view.webview();
         let wk_ref: &WKWebView = &wv;

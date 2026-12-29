@@ -1553,6 +1553,7 @@
     "addToGroup": "Adicionar ao grupo",
     "removeFromGroup": "Remover do grupo",
     "openInSplit": "Abrir em visualização dividida",
+    "moveToNewWindow": "Mover para nova janela",
     "reloadTab": "Recarregar aba",
     "muteTab": "Silenciar aba",
     "unmuteTab": "Ativar som da aba",

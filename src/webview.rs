@@ -37,6 +37,7 @@ use wry::{
     WebViewBuilder,
 };
 
+use crate::adblock::AdBlocker;
 use crate::loads::LoadSeq;
 use crate::app::{ScriptKind, UserEvent};
 use crate::branding::PROTOCOL_SCHEME;
@@ -49,8 +50,9 @@ use crate::ipc::Source;
 use crate::navigation;
 use crate::platform::{
     self, ClearKinds, DownloadHooks, Engine, EngineOptions, EngineSwitches, Gesture, NativeFilterFn, PrivacyRequestPolicy, TabHooks, TabSignal,
-    WebViewHost, WindowThemeColors,
+    WebViewHost, WindowEventSignal, WindowThemeColors,
 };
+use crate::privacy::PrivacySettings;
 use crate::protocol::{self, InternalPage, SavedPage};
 use crate::storage::{Job, StorageHandle, unix_now};
 use crate::tabs::{SplitOrientation, SplitView, TabId};
@@ -195,8 +197,41 @@ impl ViewId {
     }
 }
 
-/// The tab of a page. It can lose its page while that is still on the screen (`Views::hand_over`).
-pub type Owner = Rc<Cell<TabId>>;
+/// What a page needs from the window that it is in.
+pub struct House {
+    pub window: WindowId,
+    pub blocker: Rc<AdBlocker>,
+    pub privacy: Rc<RefCell<PrivacySettings>>,
+    pub downloads: DownloadHooks,
+}
+
+/// The tab of a page, and its window. A page looks here for everything that it tells or asks, so it can
+/// lose its tab while it is still on the screen (`Views::hand_over`), and go to another window without
+/// being loaded again (`Views::take_in`).
+pub struct Home {
+    tab: Cell<TabId>,
+    house: RefCell<Rc<House>>,
+}
+
+pub type Owner = Rc<Home>;
+
+impl Home {
+    pub fn new(tab: TabId, house: Rc<House>) -> Owner {
+        Rc::new(Self { tab: Cell::new(tab), house: RefCell::new(house) })
+    }
+
+    pub fn tab(&self) -> TabId {
+        self.tab.get()
+    }
+
+    pub fn house(&self) -> Rc<House> {
+        Rc::clone(&self.house.borrow())
+    }
+
+    pub fn window(&self) -> WindowId {
+        self.house.borrow().window
+    }
+}
 
 /// The owner of a page that outlives its tab.
 const NO_TAB: TabId = TabId::MAX;
@@ -220,6 +255,9 @@ struct TabView {
     has_video_script: bool,
     gestures: Rc<Gestures>,
 }
+
+/// The page of a tab between two windows.
+pub struct Moving(TabView);
 
 /// What a minimized window does, where the engine doesn't see it by itself
 /// (`platform::DRAWS_WHEN_MINIMIZED`).
@@ -329,7 +367,6 @@ pub struct Views {
     storage: StorageHandle,
     /// Has the saved pages. `None` in a private window.
     time_machine: Option<Handle>,
-    downloads: DownloadHooks,
     /// Whether this window refuses permission requests; the open pages read it too.
     refuse_permissions: Arc<AtomicBool>,
     /// Until when new pages say that they are used (Unix milliseconds).
@@ -501,12 +538,12 @@ fn unix_millis() -> u64 {
 /// What a view does when its page asks for a new tab.
 fn new_tab_handler(
     proxy: EventLoopProxy<UserEvent>,
-    window: tao::window::WindowId,
     opener: Owner,
 ) -> impl Fn(String, NewWindowFeatures) -> NewWindowResponse + 'static {
     move |url, _| {
         let click = platform::link_click_now();
-        let _ = proxy.send_event(UserEvent::NewWindowRequested { window, opener: opener.get(), url, click });
+        let (window, opener) = (opener.window(), opener.tab());
+        let _ = proxy.send_event(UserEvent::NewWindowRequested { window, opener, url, click });
         NewWindowResponse::Deny
     }
 }
@@ -518,7 +555,7 @@ struct Opener {
     gestures: Rc<Gestures>,
     new_tab: Rc<dyn Fn(String, NewWindowFeatures) -> NewWindowResponse>,
     refuse_permissions: Arc<AtomicBool>,
-    downloads: DownloadHooks,
+    owner: Owner,
 }
 
 impl Opener {
@@ -551,7 +588,7 @@ impl Opener {
             .with_new_window_req_handler(move |url, features| opener.answer(url, features))
             .with_navigation_handler(|url| !protocol::is_internal(&url))
             .with_permission_handler(permission_answer(Arc::clone(&self.refuse_permissions)));
-        with_portable_downloads(builder, &self.downloads, Rc::new(|_| {}))
+        with_portable_downloads(builder, &self.owner, Rc::new(|_| {}))
     }
 }
 
@@ -571,6 +608,13 @@ fn shortcut_script(token: &str, used_until: u64) -> String {
         if platform::OWN_QUESTIONS.is_empty() { "" } else { HANDLER_SCRIPT },
         &if platform::SEES_INPUT { String::new() } else { used_script(used_until) },
     )
+}
+
+fn tell_window(proxy: &EventLoopProxy<UserEvent>, window: WindowId) -> Rc<dyn Fn(WindowEventSignal)> {
+    let proxy = proxy.clone();
+    Rc::new(move |signal| {
+        let _ = proxy.send_event(UserEvent::WindowSignal { window, signal });
+    })
 }
 
 /// The parts of [`shortcut_script`] share one closure, and so their names.
@@ -644,27 +688,25 @@ impl Views {
         let window = wb.build(target).map_err(ViewError::Window)?;
         let window_id = window.id();
         platform::apply_window_theme(&window, theme_colors);
-        {
-            let win_proxy = proxy.clone();
-            platform::install_window_hooks(
-                &window,
-                std::rc::Rc::new(move |signal| {
-                    let _ = win_proxy.send_event(UserEvent::WindowSignal { window: window_id, signal });
-                }),
-            );
-        }
+        platform::install_window_hooks(&window, tell_window(&proxy, window_id));
         // After the hooks, which follow the state of the window, and before anything is drawn.
         if maximized {
             window.set_maximized(true);
         }
         let host = WebViewHost::new(&window);
         // A window of the same profile uses the engine that runs already.
-        let (context, language, wallpaper) = match beside {
-            Some(other) => (Rc::clone(&other.context), Arc::clone(&other.language), Arc::clone(&other.wallpaper)),
+        let (context, language, wallpaper, refuse_permissions) = match beside {
+            Some(other) => (
+                Rc::clone(&other.context),
+                Arc::clone(&other.language),
+                Arc::clone(&other.wallpaper),
+                Arc::clone(&other.refuse_permissions),
+            ),
             None => (
                 Rc::new(RefCell::new(WebContext::new(Some(web_data_dir)))),
                 Arc::new(RwLock::new(language.to_string())),
                 WallpaperSlot::default(),
+                Arc::new(AtomicBool::new(true)),
             ),
         };
 
@@ -728,14 +770,9 @@ impl Views {
                 }
             }
         };
-        let engine = Engine::new(&chrome, paths, downloads.clone(), filter_rules);
-        {
-            let sig_proxy = proxy.clone();
-            engine.set_window_signal_handler(std::rc::Rc::new(move |signal| {
-                let _ = sig_proxy.send_event(UserEvent::WindowSignal { window: window_id, signal });
-            }));
-        }
-        engine.watch_keys(&chrome);
+        let engine = Engine::new(&chrome, paths, downloads, filter_rules, beside.map(|other| &other.engine));
+        platform::watch_keys(&chrome, tell_window(&proxy, window_id));
+        platform::watch_scale(&chrome, tell_window(&proxy, window_id));
 
         let views = Self {
             tabs: HashMap::new(),
@@ -761,8 +798,7 @@ impl Views {
             favicons,
             storage,
             time_machine,
-            downloads,
-            refuse_permissions: Arc::new(AtomicBool::new(true)),
+            refuse_permissions,
             used_until: 0,
             tidy_at: Some(Instant::now() + TIDY_AFTER_START),
             chrome_bounds: Cell::default(),
@@ -988,7 +1024,6 @@ impl Views {
         };
         let bounds = content_rect(&self.window, layout);
         let load_url = protocol::to_load_url(display_url);
-        let window_id = self.window_id;
 
         let gestures = Rc::<Gestures>::default();
         let (seen, page_used) = (Rc::clone(&gestures), format!(r#"{{"cmd":"pageUsed","token":"{token}"}}"#));
@@ -1029,15 +1064,15 @@ impl Views {
                     seen.input.set(Some(Instant::now()));
                 }
                 let _ = ipc_proxy.send_event(UserEvent::Ipc {
-                    window: window_id,
-                    source: Source::Tab(ipc_owner.get()),
+                    window: ipc_owner.window(),
+                    source: Source::Tab(ipc_owner.tab()),
                     url: req.uri().to_string(),
                     body: req.into_body(),
                 });
             })
             .with_document_title_changed_handler(move |title| {
-                let tab = title_owner.get();
-                let changed = UserEvent::TitleChanged { window: window_id, tab, view: view_id, title };
+                let (window, tab) = (title_owner.window(), title_owner.tab());
+                let changed = UserEvent::TitleChanged { window, tab, view: view_id, title };
                 let _ = title_proxy.send_event(changed);
             })
             .with_on_page_load_handler(move |event, url| {
@@ -1046,8 +1081,8 @@ impl Views {
                     // The click that led here was for the page before.
                     fresh.input.set(None);
                 }
-                let tab = load_owner.get();
-                let load = UserEvent::PageLoad { window: window_id, tab, view: view_id, finished, url };
+                let (window, tab) = (load_owner.window(), load_owner.tab());
+                let load = UserEvent::PageLoad { window, tab, view: view_id, finished, url };
                 let _ = load_proxy.send_event(load);
             });
 
@@ -1056,14 +1091,14 @@ impl Views {
                 let builder = builder
                     .with_devtools(cfg!(debug_assertions))
                     .with_initialization_script_for_main_only(shortcuts, true)
-                    .with_new_window_req_handler(new_tab_handler(self.proxy.clone(), window_id, Rc::clone(&owner)));
+                    .with_new_window_req_handler(new_tab_handler(self.proxy.clone(), Rc::clone(&owner)));
                 platform::relate_to_chrome(builder, &self.chrome)
             }
             ViewKind::Extension => builder
                 .with_devtools(true)
                 .with_initialization_script_for_main_only(shortcuts, true)
                 .with_initialization_script(privacy_script)
-                .with_new_window_req_handler(new_tab_handler(self.proxy.clone(), window_id, Rc::clone(&owner))),
+                .with_new_window_req_handler(new_tab_handler(self.proxy.clone(), Rc::clone(&owner))),
             ViewKind::Web => {
                 let mut builder =
                     builder.with_devtools(true).with_initialization_script_for_main_only(shortcuts, true);
@@ -1081,9 +1116,9 @@ impl Views {
                     let opener = Opener {
                         signal: Rc::clone(&hooks.signal),
                         gestures: Rc::clone(&gestures),
-                        new_tab: Rc::new(new_tab_handler(self.proxy.clone(), window_id, Rc::clone(&owner))),
+                        new_tab: Rc::new(new_tab_handler(self.proxy.clone(), Rc::clone(&owner))),
                         refuse_permissions: Arc::clone(&self.refuse_permissions),
-                        downloads: self.downloads.clone(),
+                        owner: Rc::clone(&owner),
                     };
                     builder = builder.with_new_window_req_handler(move |url, features| opener.answer(url, features));
                 }
@@ -1091,7 +1126,7 @@ impl Views {
                     builder = builder.with_permission_handler(permission_answer(self.refuse_permissions.clone()));
                 }
                 if !platform::NATIVE_DOWNLOADS {
-                    builder = with_portable_downloads(builder, &self.downloads, hooks.signal.clone());
+                    builder = with_portable_downloads(builder, &owner, hooks.signal.clone());
                 }
                 builder
             }
@@ -1107,8 +1142,8 @@ impl Views {
                 if stays || url == "about:blank" {
                     return true;
                 }
-                let url = url.to_string();
-                let _ = nav_proxy.send_event(UserEvent::CrossNavigate { window: window_id, tab: nav_owner.get(), url });
+                let (window, tab, url) = (nav_owner.window(), nav_owner.tab(), url.to_string());
+                let _ = nav_proxy.send_event(UserEvent::CrossNavigate { window, tab, url });
                 false
             }),
             // Websites can never navigate to our internal pages.
@@ -1125,13 +1160,19 @@ impl Views {
         platform::attach_file_inputs(&view, Rc::clone(&hooks.text));
         let loads = ViewLoads(hooks.loads.clone());
         let address = platform::watch_address(&view, Rc::clone(&hooks.signal));
-        self.engine.watch_keys(&view);
+        let (key_proxy, key_owner) = (self.proxy.clone(), Rc::clone(&owner));
+        platform::watch_keys(
+            &view,
+            Rc::new(move |signal| {
+                let _ = key_proxy.send_event(UserEvent::WindowSignal { window: key_owner.window(), signal });
+            }),
+        );
         match kind {
-            ViewKind::Web | ViewKind::Extension => self.engine.attach_tab(&view, hooks),
+            ViewKind::Web | ViewKind::Extension => self.engine.attach_tab(&view, hooks, Rc::clone(&owner)),
             ViewKind::Internal => self.engine.attach_menu(&view, hooks.signal),
         }
         self.tabs.insert(
-            owner.get(),
+            owner.tab(),
             TabView {
                 id: view_id,
                 owner,
@@ -1168,7 +1209,7 @@ impl Views {
         let removed = view.is_some();
         if let Some(TabView { owner, view, .. }) = view {
             if platform::has_downloads(&view) {
-                owner.set(NO_TAB);
+                owner.tab.set(NO_TAB);
                 platform::set_background(&view, true, false);
                 if let Err(e) = view.set_visible(false).and_then(|()| view.load_url("about:blank")) {
                     tracing::warn!("a page could not be put away for its download: {e}");
@@ -1203,9 +1244,38 @@ impl Views {
     /// The page of a tab goes to another id, with all that it still tells: the tab gets another view.
     pub fn hand_over(&mut self, id: TabId, to: TabId) -> bool {
         let Some(view) = self.tabs.remove(&id) else { return false };
-        view.owner.set(to);
+        view.owner.tab.set(to);
         self.tabs.insert(to, view);
         true
+    }
+
+    /// The page of a tab leaves for another window, as it is.
+    pub fn give_away(&mut self, id: TabId) -> Option<Moving> {
+        let moving = self.tabs.remove(&id)?;
+        if moving.shown.replace(false)
+            && let Err(e) = moving.view.set_visible(false)
+        {
+            tracing::warn!("a page that leaves the window stays on it: {e}");
+        }
+        platform::left_window(&moving.view, &self.window);
+        self.tidy_at = Some(Instant::now() + TIDY_AFTER_CLOSE);
+        Some(Moving(moving))
+    }
+
+    /// The page of a tab comes from another window of the profile, out of sight. The engine doesn't load
+    /// it again, so all that is in it stays: what was typed, a film, its history. When it can't come, the
+    /// tab gets a new view with the next look at it.
+    pub fn take_in(&mut self, id: TabId, Moving(moving): Moving, house: Rc<House>) {
+        if let Err(e) = self.host.take_in(&self.window, &moving.view) {
+            tracing::error!("a page could not change its window: {e}");
+            return;
+        }
+        moving.owner.house.replace(house);
+        moving.bounds.set(Rect::default());
+        self.tabs.insert(id, moving);
+        if let Some(o) = &mut self.overlay {
+            o.covered = true;
+        }
     }
 
     /// The browser is about to load something else: failures reported until then are old news.
@@ -1758,7 +1828,7 @@ impl Views {
         let builder = platform::share_engine(builder, &self.chrome);
         let builder = platform::configure_builder(builder, options);
         let view = self.host.build(&self.window, builder)?;
-        self.engine.watch_keys(&view);
+        platform::watch_keys(&view, tell_window(&self.proxy, self.window_id));
         self.overlay = Some(Overlay {
             view,
             bounds: Cell::default(),
@@ -1933,16 +2003,19 @@ fn permission_answer(refuse: Arc<AtomicBool>) -> impl Fn(PermissionKind) -> Perm
 /// wry's portable download handlers (macOS).
 fn with_portable_downloads<'a>(
     builder: WebViewBuilder<'a>,
-    hooks: &DownloadHooks,
+    owner: &Owner,
     signal: Rc<dyn Fn(TabSignal)>,
 ) -> WebViewBuilder<'a> {
-    let start = hooks.clone();
-    let done = hooks.clone();
+    // A download stays with the window that it started in, wherever its page goes.
+    let running: Rc<RefCell<HashMap<u64, Rc<House>>>> = Rc::default();
+    let (owner, started) = (Rc::clone(owner), Rc::clone(&running));
     builder
         .with_download_started_handler(move |url, path| {
             let suggested = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            match (start.start)(&url, &suggested) {
+            let house = owner.house();
+            match (house.downloads.start)(&url, &suggested) {
                 Some((id, dest)) => {
+                    started.borrow_mut().insert(id, house);
                     platform::name_download(&url, id, dest.clone());
                     *path = dest;
                     signal(TabSignal::BecameDownload);
@@ -1952,8 +2025,11 @@ fn with_portable_downloads<'a>(
             }
         })
         .with_download_completed_handler(move |url, path, success| {
-            if let Some(id) = platform::ending_download().or_else(|| (done.by_url)(&url)) {
-                (done.finish)(id, success, path);
+            let of_url = || running.borrow().values().find_map(|house| (house.downloads.by_url)(&url));
+            let Some(id) = platform::ending_download().or_else(of_url) else { return };
+            let house = running.borrow_mut().remove(&id);
+            if let Some(house) = house {
+                (house.downloads.finish)(id, success, path);
             }
         })
 }

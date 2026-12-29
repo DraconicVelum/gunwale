@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use gunwale::adblock::AdBlocker;
 use gunwale::config::Paths;
 use gunwale::loads::LoadSeq;
 use gunwale::page_scripts::{self, font_sizes, hide_boxes, image_address_at, style};
@@ -18,6 +19,7 @@ use gunwale::platform::{
 #[cfg(not(windows))]
 use gunwale::platform::WindowEventSignal;
 use gunwale::prompts::{Question, Reply, settle};
+use gunwale::webview::{Home, House, Owner};
 use tao::dpi::LogicalSize;
 use tao::event::{Event, StartCause};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
@@ -174,8 +176,8 @@ thread_local! {
     static FOLDER: RefCell<PathBuf> = RefCell::default();
 }
 
-fn engine_of(chrome: &WebView, profile: &Path) -> Engine {
-    let downloads = DownloadHooks {
+fn downloads() -> DownloadHooks {
+    DownloadHooks {
         start: Rc::new(|_, _| None),
         start_at: Rc::new(|_, path| (0, path)),
         progress: Rc::new(|_, _, _| true),
@@ -185,8 +187,22 @@ fn engine_of(chrome: &WebView, profile: &Path) -> Engine {
         by_url: Rc::new(|_| None),
         ask_before_download: Rc::new(|| false),
         folder: Rc::new(|| FOLDER.with_borrow(PathBuf::clone)),
+    }
+}
+
+fn engine_of(chrome: &WebView, profile: &Path) -> Engine {
+    Engine::new(chrome, &Paths::under(profile), downloads(), Rc::new(|| None), None)
+}
+
+/// What a page knows about its tab and its window.
+fn home(window: &Window) -> Owner {
+    let house = House {
+        window: window.id(),
+        blocker: Rc::new(AdBlocker::new(false, &[])),
+        privacy: Rc::default(),
+        downloads: downloads(),
     };
-    Engine::new(chrome, &Paths::under(profile), downloads, Rc::new(|| None))
+    Home::new(1, Rc::new(house))
 }
 
 /// An address where nothing listens.
@@ -392,7 +408,7 @@ fn main() {
                     #[cfg(target_os = "macos")]
                     private_session(&host, &window, options, &mut check);
                     #[cfg(not(target_os = "macos"))]
-                    popup(&engine, &view, &mut check);
+                    popup(&engine, &window, &view, &mut check);
                     #[cfg(not(windows))]
                     passkeys(
                         &window,
@@ -435,8 +451,15 @@ fn main() {
                     clearing(&engine, &view, &mut check);
                     #[cfg(windows)]
                     extensions(&host, &window, options, &mut check);
-                    #[cfg(not(windows))]
-                    let _ = target;
+                    another_window(
+                        target,
+                        |window, hooks| {
+                            let host = WebViewHost::new(window);
+                            let page = page_of_a_tab(&engine, &host, window, &mut context, options, hooks);
+                            (host, page)
+                        },
+                        &mut check,
+                    );
                     let loaded = proxy.clone();
                     let builder = WebViewBuilder::new_with_web_context(&mut context)
                         .with_url(app_page())
@@ -483,7 +506,7 @@ fn main() {
                             .expect("the web view of a tab");
                         let report = proxy.clone();
                         let report = move |code| drop(report.send_event(Some(code)));
-                        engine.attach_tab(&failing, failure_hooks(Rc::clone(&told), report));
+                        engine.attach_tab(&failing, failure_hooks(Rc::clone(&told), report), home(&window));
                         tab = Some(failing);
                         *flow = ControlFlow::WaitUntil(deadline);
                         return;
@@ -888,6 +911,43 @@ fn another_desktop(
     }
 }
 
+/// A page goes to another window, and the one that it was in closes: nothing of it is loaded again.
+fn another_window(
+    target: &tao::event_loop::EventLoopWindowTarget<Option<String>>,
+    page_in: impl FnOnce(&Window, TabHooks) -> (WebViewHost, WebView),
+    check: &mut dyn FnMut(&str, &str, &str) -> i32,
+) {
+    let open = || WindowBuilder::new().with_inner_size(LogicalSize::new(500.0, 400.0)).build(target).expect("a window");
+    let (first, second) = (open(), open());
+    let told = Told::default();
+    let (_host, page) = page_in(&first, failure_hooks(Rc::clone(&told), |_| {}));
+    let there = WebViewHost::new(&second);
+    page.load_url(&app_page()).expect("an address");
+    wait_for(Duration::from_secs(10), || ask(&page, "location.pathname + document.readyState") == "\"/onecomplete\"");
+    page.evaluate_script(
+        "document.body.innerHTML = '<textarea></textarea><p style=height:5000px>'; window.kept = 'kept'; \
+         document.querySelector('textarea').value = 'typed'; history.pushState(null, '', '/two'); scrollTo(0, 700)",
+    )
+    .expect("the page runs scripts");
+    let state = "[window.kept, document.querySelector('textarea').value, history.length > 1, Math.round(scrollY)].join(' ')";
+    wait_for(Duration::from_secs(5), || ask(&page, state).contains("700"));
+    let before = ask(&page, state);
+    check("a page has something to lose", &before, "\"kept typed true 700\"");
+    platform::left_window(&page, &first);
+    there.take_in(&second, &page).expect("the other window takes the page");
+    let bounds = wry::Rect {
+        position: tao::dpi::LogicalPosition::new(0, 0).into(),
+        size: LogicalSize::new(300, 200).into(),
+    };
+    page.set_bounds(bounds).expect("the page has a place there");
+    drop(first);
+    wait_for(Duration::from_secs(5), || ask(&page, "innerWidth + ' ' + innerHeight") == "\"300 200\"");
+    check("in another window it has the size that it gets there", &ask(&page, "innerWidth + ' ' + innerHeight"), "\"300 200\"");
+    check("and all that it had, also when the first one is gone", &ask(&page, state), &before);
+    check("it can still go back", &page.can_go_back().unwrap_or(false).to_string(), "true");
+    check("nothing of it failed on the way", &told.borrow().join(", "), "");
+}
+
 /// What a person answered to a site can only be taken back by clearing it. The choices of the browser
 /// in the same profile stay as they are.
 #[cfg(windows)]
@@ -1090,7 +1150,7 @@ fn page_of_a_tab(
             }
         });
     let page = host.build(window, platform::configure_builder(builder, options)).expect("the page of a tab");
-    engine.attach_tab(&page, hooks);
+    engine.attach_tab(&page, hooks, home(window));
     wait_for(Duration::from_secs(10), || told.try_recv().is_ok());
     page
 }
@@ -1763,7 +1823,7 @@ fn canvas(
             });
         let page = host.build(window, platform::configure_builder(builder, options)).expect("the view of a website");
         // As in a tab: this once painted the view white again.
-        engine.attach_tab(&page, failure_hooks(Told::default(), |_| {}));
+        engine.attach_tab(&page, failure_hooks(Told::default(), |_| {}), home(window));
         wait_for(Duration::from_millis(700), || false);
         (page, told)
     };
@@ -1806,24 +1866,24 @@ const OPEN_WINDOW: &str = "open('about:blank', 'popup', 'width=300,height=200')"
 
 /// It must not stay on the screen after the window of its page.
 #[cfg(target_os = "linux")]
-fn popup(engine: &Engine, _: &WebView, check: &mut dyn FnMut(&str, &str, &str) -> i32) {
+fn popup(engine: &Engine, window: &Window, _: &WebView, check: &mut dyn FnMut(&str, &str, &str) -> i32) {
     use gtk::prelude::*;
     use wry::WebViewBuilderExtUnix;
 
     let windows = || gtk::Window::list_toplevels().iter().filter(|w| w.is_visible()).count();
     let before = windows();
-    let window = gtk::Window::new(gtk::WindowType::Toplevel);
-    window.set_default_size(800, 600);
-    let page = WebViewBuilder::new().with_html(PAGE).build_gtk(&window).expect("a web view");
-    engine.attach_tab(&page, failure_hooks(Told::default(), |_| {}));
-    window.show_all();
+    let opener = gtk::Window::new(gtk::WindowType::Toplevel);
+    opener.set_default_size(800, 600);
+    let page = WebViewBuilder::new().with_html(PAGE).build_gtk(&opener).expect("a web view");
+    engine.attach_tab(&page, failure_hooks(Told::default(), |_| {}), home(window));
+    opener.show_all();
     page.evaluate_script(OPEN_WINDOW).expect("the page runs scripts");
     wait_for(Duration::from_secs(10), || windows() == before + 2);
     check("a site opens a window of its own", &(windows() - before).to_string(), "2");
     // As the browser does: the views first.
     drop(page);
     // SAFETY: nothing uses the window after this.
-    unsafe { window.destroy() };
+    unsafe { opener.destroy() };
     wait_for(Duration::from_secs(5), || windows() == before);
     check("and it closes with the window of its page", &(windows() - before).to_string(), "0");
 }
@@ -1876,7 +1936,7 @@ fn popup(
         })
         .with_new_window_req_handler(open_window);
     let page = host.build(window, platform::configure_builder(builder, options)).expect("the page of a tab");
-    engine.attach_tab(&page, failure_hooks(Told::default(), |_| {}));
+    engine.attach_tab(&page, failure_hooks(Told::default(), |_| {}), home(window));
     wait_for(Duration::from_secs(10), || told.try_iter().count() > 1);
     let open = format!("window.signIn = open('{signs_in}/sign-in', 'popup', 'width=300,height=200')");
     page.evaluate_script(&open).expect("the page runs scripts");
@@ -2270,7 +2330,7 @@ fn links(check: &mut dyn FnMut(&str, &str, &str) -> i32) {
 }
 
 #[cfg(windows)]
-fn popup(_: &Engine, view: &WebView, check: &mut dyn FnMut(&str, &str, &str) -> i32) {
+fn popup(_: &Engine, _: &Window, view: &WebView, check: &mut dyn FnMut(&str, &str, &str) -> i32) {
     let closed = std::cell::Cell::new(0);
     view.evaluate_script(OPEN_WINDOW).expect("the page runs scripts");
     wait_for(Duration::from_secs(10), || {

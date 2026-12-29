@@ -57,6 +57,7 @@ use crate::loads::{LoadEnd, LoadTracker};
 use crate::memory::{PageMemory, Pressure};
 use crate::prompts::{self, Ask, Question};
 use crate::timemachine::files::PageFiles;
+use crate::webview::Owner;
 
 /// WebKitGTK popups are created natively (see [`Engine::attach_tab`]).
 pub const NATIVE_POPUPS: bool = true;
@@ -127,7 +128,14 @@ impl WebViewHost {
     pub fn build<'a>(&'a self, _window: &'a Window, builder: WebViewBuilder<'a>) -> wry::Result<WebView> {
         builder.build_gtk(&self.fixed)
     }
+
+    /// The view of another window comes to this one, with the page in it.
+    pub fn take_in(&self, _window: &Window, view: &WebView) -> wry::Result<()> {
+        view.reparent(&self.fixed)
+    }
 }
+
+pub fn left_window(_view: &WebView, _window: &Window) {}
 
 /// Where the page of a view keeps what is left out of it.
 const CUT: &str = "gw-cut";
@@ -1585,15 +1593,26 @@ impl Drop for RunningDownloads {
     }
 }
 
+/// The window gets the keys before its views: see [`install_window_hooks`].
+pub fn watch_keys(_view: &WebView, _tell: Rc<dyn Fn(WindowEventSignal)>) {}
+pub fn watch_scale(_chrome: &WebView, _tell: Rc<dyn Fn(WindowEventSignal)>) {}
+
 impl Engine {
     /// Per-window engine setup. `chrome` is the top bar (its context is the
     /// shared profile context).
-    pub fn new(chrome: &WebView, paths: &Paths, downloads: DownloadHooks, rules: NativeFilterFn) -> Self {
+    /// The windows of a profile share the filters, so that a page can go from one to the other.
+    pub fn new(
+        chrome: &WebView,
+        paths: &Paths,
+        downloads: DownloadHooks,
+        rules: NativeFilterFn,
+        beside: Option<&Self>,
+    ) -> Self {
         let chrome_wv = chrome.webview();
         apply_hw_accel_policy(&chrome_wv);
         draw_when_ready(&chrome_wv);
         let context = chrome_wv.context();
-        let filter: Rc<RefCell<FilterState>> = Rc::default();
+        let filter: SharedFilter = beside.map(|b| Rc::clone(&b.filter)).unwrap_or_default();
         let header_flags: Rc<Cell<u32>> = Rc::default();
         let running = RunningDownloads::shared();
         let on_download = context.as_ref().map(|ctx| {
@@ -1629,12 +1648,6 @@ impl Engine {
             context.send_message_to_all_extensions(&UserMessage::new("policy", Some(&flags.to_variant())));
         }
     }
-
-    /// No-op on Linux (window signals come from [`install_window_hooks`]).
-    pub fn set_window_signal_handler(&self, _handler: Rc<dyn Fn(WindowEventSignal)>) {}
-
-    /// The window gets the keys before its views: see [`install_window_hooks`].
-    pub fn watch_keys(&self, _view: &WebView) {}
 
     /// Load the filter for the current settings and lists, unless it is the one in use.
     fn ensure_filter_loaded(&self) {
@@ -1673,7 +1686,7 @@ impl Engine {
     }
 
     /// Install native hooks on a website tab.
-    pub fn attach_tab(&self, view: &WebView, hooks: TabHooks) {
+    pub fn attach_tab(&self, view: &WebView, hooks: TabHooks, _owner: Owner) {
         let options = LAST_OPTIONS.with(Cell::take);
         let wv = view.webview();
         tune_settings(&wv, options);

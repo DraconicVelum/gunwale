@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
-use gunwale::app::{Browser, UserEvent, window_of};
+use gunwale::app::{Browser, UserEvent, waiting_session, window_of};
 use gunwale::config::{self, Config, Paths, Session};
 use gunwale::favicons::{self, Fetcher, SharedFavicons};
 use gunwale::launch::{self, Launch, LaunchRequest};
@@ -20,10 +20,12 @@ use gunwale::storage::{self, StorageHandle, StorageThread};
 use gunwale::timemachine::library::Handle as TimeMachine;
 use gunwale::update_install::{self, Helper};
 use gunwale::platform::{self, MenuChoice};
+use gunwale::tabs::TabId;
 use gunwale::{autofill, branding, i18n, keys};
 use tao::event::{ElementState, Event, MouseButton, WindowEvent};
 use gunwale::webapps::{WebApp, WebApps};
 use gunwale::webview::ViewError;
+use tao::dpi::PhysicalPosition;
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
 use tao::window::WindowId;
 
@@ -262,6 +264,37 @@ fn open_request(
         }
         Err(e) => tracing::error!("could not open a window: {e}"),
     }
+}
+
+/// Give a tab a window of its own, `at` a place of the screen or where the system puts it. Returns the
+/// window. The tab stays where it is when none could be opened.
+fn own_window(
+    target: &EventLoopWindowTarget<UserEvent>,
+    profile: &mut Profile,
+    windows: &mut HashMap<WindowId, Browser>,
+    from: WindowId,
+    tab: TabId,
+    at: Option<PhysicalPosition<i32>>,
+) -> Option<WindowId> {
+    let beside = windows.get(&from).filter(|b| b.gives_tab(tab))?;
+    if beside.is_all_there_is(tab) {
+        beside.place_window(at, None);
+        return None;
+    }
+    let mut new = profile
+        .window(target, beside.config().clone(), waiting_session(), &[], Some(beside), None)
+        .inspect_err(|e| tracing::error!("could not open a window: {e}"))
+        .ok()?;
+    new.place_window(at, beside.free_size());
+    if at.is_none() {
+        new.show_beside(beside);
+    }
+    let from = windows.get_mut(&from)?;
+    Browser::move_tab(from, &mut new, tab, None, true);
+    new.raise(None);
+    let id = new.window_id();
+    windows.insert(id, new);
+    Some(id)
 }
 
 fn main() {
@@ -533,7 +566,20 @@ fn main() {
                         b.handle_user_event(UserEvent::Menu(choice));
                     }
                 }
-                other => {
+                UserEvent::TabLeaves { window, tab } => {
+                    let own = own_window(target, &mut profile, &mut windows, window, tab, None);
+                    if let Some(id) = own {
+                        (focused_window, primary_window_id) = (id, Some(id));
+                    }
+                }
+                mut other => {
+                    // It was on its way while its tab went to another window.
+                    if let Some((window, tab)) = other.from_tab()
+                        && !windows.get(window).is_some_and(|b| b.has_tab(tab))
+                        && let Some((now_in, _)) = windows.iter().find(|(_, b)| b.is_normal() && b.has_tab(tab))
+                    {
+                        *window = *now_in;
+                    }
                     if let Some(win_id) = event_window_id(&other)
                         && let Some(b) = windows.get_mut(&win_id)
                     {
@@ -631,6 +677,7 @@ fn event_window_id(event: &UserEvent) -> Option<WindowId> {
         | UserEvent::UninstallStarted { window, .. }
         | UserEvent::ExtensionPanel { window, .. }
         | UserEvent::Extensions { window, .. }
+        | UserEvent::TabLeaves { window, .. }
         | UserEvent::WindowSignal { window, .. } => Some(*window),
         UserEvent::Storage(_)
         | UserEvent::OpenWindow { .. }

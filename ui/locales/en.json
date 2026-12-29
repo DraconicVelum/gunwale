@@ -1553,6 +1553,7 @@
     "addToGroup": "Add to group",
     "removeFromGroup": "Remove from group",
     "openInSplit": "Open in split view",
+    "moveToNewWindow": "Move to new window",
     "reloadTab": "Reload tab",
     "muteTab": "Mute tab",
     "unmuteTab": "Unmute tab",

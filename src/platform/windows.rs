@@ -117,6 +117,7 @@ use crate::keys::{self, Combo, Key};
 use crate::loads::{LoadEnd, LoadTracker};
 use crate::memory::{PageMemory, Pressure};
 use crate::timemachine::files::PageFiles;
+use crate::webview::Owner;
 
 /// Popups use wry's handler (WebView2 opens real popups with `window.opener`).
 pub const NATIVE_POPUPS: bool = false;
@@ -235,6 +236,27 @@ impl WebViewHost {
     pub fn build<'a>(&'a self, window: &'a Window, builder: WebViewBuilder<'a>) -> wry::Result<WebView> {
         builder.build_as_child(window)
     }
+
+    /// The view of another window comes to this one, with the page in it.
+    pub fn take_in(&self, window: &Window, view: &WebView) -> wry::Result<()> {
+        view.reparent(window.hwnd())?;
+        // The engine asks for it, or the lists of a page open where the window was.
+        // SAFETY: live COM controller on the UI thread.
+        if let Err(e) = unsafe { view.controller().NotifyParentWindowPositionChanged() } {
+            tracing::debug!("a page doesn't know its place yet: {e}");
+        }
+        Ok(())
+    }
+}
+
+/// A view goes to another window: this one must not give it the keyboard any more.
+pub fn left_window(view: &WebView, window: &Window) {
+    let of = window.hwnd();
+    LAST_FOCUS.with_borrow_mut(|last| {
+        if last.get(&of).is_some_and(|last| *last == view.controller()) {
+            last.remove(&of);
+        }
+    });
 }
 
 pub fn prepare_environment(_hardware_acceleration: bool, _data_dir: &Path) {}
@@ -457,13 +479,6 @@ fn should_emit_nav(forward: bool) -> bool {
 fn emit_nav(cb: &WindowSignalCb, forward: bool) {
     if should_emit_nav(forward) {
         cb(if forward { WindowEventSignal::NavigateForward } else { WindowEventSignal::NavigateBack });
-    }
-}
-
-fn emit_nav_slot(slot: &RefCell<Option<WindowSignalCb>>, forward: bool) {
-    let cb = slot.borrow().clone();
-    if let Some(cb) = cb {
-        emit_nav(&cb, forward);
     }
 }
 
@@ -1790,10 +1805,12 @@ fn track_focus(view: &WebView) {
     let mut token = 0i64;
     // SAFETY: live COM controller and window, on the UI thread.
     let tracked = unsafe {
-        let window = GetAncestor(view.hwnd(), GA_ROOT).0 as isize;
+        let hwnd = view.hwnd();
         view.controller().add_GotFocus(
             &FocusChangedEventHandler::create(Box::new(move |controller, _| {
                 if let Some(controller) = controller {
+                    // Its page can have come from another window.
+                    let window = GetAncestor(hwnd, GA_ROOT).0 as isize;
                     LAST_FOCUS.with_borrow_mut(|last| last.insert(window, controller));
                 }
                 Ok(())
@@ -2167,10 +2184,7 @@ pub(super) fn private_mb(process: u32) -> Option<f32> {
     (counters.PrivateUsage > 0).then_some((counters.PrivateUsage as f64 / 1_048_576.0) as f32)
 }
 
-pub struct Engine {
-    window_signal: Rc<RefCell<Option<WindowSignalCb>>>,
-    downloads: DownloadHooks,
-}
+pub struct Engine;
 
 fn resource_type(context: COREWEBVIEW2_WEB_RESOURCE_CONTEXT) -> ResourceType {
     match context {
@@ -2226,6 +2240,43 @@ pub fn watch_address(view: &WebView, signal: Rc<dyn Fn(TabSignal)>) -> AddressWa
     AddressWatch
 }
 
+/// Tell when the engine draws our pages in another size.
+pub fn watch_scale(chrome: &WebView, tell: WindowSignalCb) {
+    let Ok(controller) = chrome.controller().cast::<ICoreWebView2Controller3>() else { return };
+    let mut token = 0;
+    // SAFETY: live COM controller on the UI thread.
+    let watched = unsafe {
+        controller.add_RasterizationScaleChanged(
+            &RasterizationScaleChangedEventHandler::create(Box::new(move |_, _| {
+                tell(WindowEventSignal::ScaleChanged);
+                Ok(())
+            })),
+            &mut token,
+        )
+    };
+    if let Err(e) = watched {
+        tracing::warn!("could not follow the size of the pages: {e}");
+    }
+}
+
+/// The window doesn't get the keys that are pressed in a view: `tell` does.
+pub fn watch_keys(view: &WebView, tell: WindowSignalCb) {
+    // To try the size of text of Windows (100 to 225) without changing it for every program.
+    #[cfg(debug_assertions)]
+    if let Some(size) = std::env::var("MB_TEXT_SIZE").ok().and_then(|size| size.parse::<f64>().ok())
+        && let Ok(controller) = view.controller().cast::<ICoreWebView2Controller3>()
+    {
+        // SAFETY: live COM controller and window on the UI thread.
+        unsafe {
+            let _ = controller.SetShouldDetectMonitorScaleChanges(false);
+            let _ = controller.SetRasterizationScale(f64::from(dpi_for(view.hwnd())) / 96.0 * size / 100.0);
+        }
+    }
+    if let Err(e) = install_accelerator_hook(&view.controller(), tell) {
+        tracing::warn!("could not watch the keys of a view: {e}");
+    }
+}
+
 /// See [`TELLS_LINK_CLICKS`].
 pub fn decide_navigation(_view: &WebView, _may_load: Rc<dyn Fn(&str) -> bool>, _signal: Rc<dyn Fn(TabSignal)>) {}
 
@@ -2238,52 +2289,15 @@ pub fn link_click_now() -> Option<LinkClick> {
 }
 
 impl Engine {
-    pub fn new(chrome: &WebView, _paths: &Paths, downloads: DownloadHooks, _rules: NativeFilterFn) -> Self {
+    pub fn new(
+        chrome: &WebView,
+        _paths: &Paths,
+        _downloads: DownloadHooks,
+        _rules: NativeFilterFn,
+        _beside: Option<&Self>,
+    ) -> Self {
         track_focus(chrome);
-        let window_signal: Rc<RefCell<Option<WindowSignalCb>>> = Rc::default();
-        if let Ok(controller) = chrome.controller().cast::<ICoreWebView2Controller3>() {
-            let (tell, mut token) = (Rc::clone(&window_signal), 0);
-            // SAFETY: live COM controller on the UI thread.
-            let watched = unsafe {
-                controller.add_RasterizationScaleChanged(
-                    &RasterizationScaleChangedEventHandler::create(Box::new(move |_, _| {
-                        let tell = tell.borrow().clone();
-                        if let Some(tell) = tell {
-                            tell(WindowEventSignal::ScaleChanged);
-                        }
-                        Ok(())
-                    })),
-                    &mut token,
-                )
-            };
-            if let Err(e) = watched {
-                tracing::warn!("could not follow the size of the pages: {e}");
-            }
-        }
-        Self { window_signal, downloads }
-    }
-
-    /// Who answers the keys of the views that [`watch_keys`](Self::watch_keys) knows.
-    pub fn set_window_signal_handler(&self, handler: Rc<dyn Fn(WindowEventSignal)>) {
-        *self.window_signal.borrow_mut() = Some(handler);
-    }
-
-    /// The window doesn't get the keys that are pressed in a view.
-    pub fn watch_keys(&self, view: &WebView) {
-        // To try the size of text of Windows (100 to 225) without changing it for every program.
-        #[cfg(debug_assertions)]
-        if let Some(size) = std::env::var("MB_TEXT_SIZE").ok().and_then(|size| size.parse::<f64>().ok())
-            && let Ok(controller) = view.controller().cast::<ICoreWebView2Controller3>()
-        {
-            // SAFETY: live COM controller and window on the UI thread.
-            unsafe {
-                let _ = controller.SetShouldDetectMonitorScaleChanges(false);
-                let _ = controller.SetRasterizationScale(f64::from(dpi_for(view.hwnd())) / 96.0 * size / 100.0);
-            }
-        }
-        if let Err(e) = install_accelerator_hook(&view.controller(), Rc::clone(&self.window_signal)) {
-            tracing::warn!("could not watch the keys of a view: {e}");
-        }
+        Self
     }
 
     /// Internal pages keep the engine's menu, which follows the language of the system.
@@ -2291,7 +2305,7 @@ impl Engine {
         track_focus(view);
     }
 
-    pub fn attach_tab(&self, view: &WebView, hooks: TabHooks) {
+    pub fn attach_tab(&self, view: &WebView, hooks: TabHooks, owner: Owner) {
         if let Some(block_3p) = LAST_BLOCK_3P_COOKIES.with(Cell::take) {
             let level = if block_3p {
                 COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_BALANCED
@@ -2308,8 +2322,8 @@ impl Engine {
                 .and_then(|p3| unsafe { p3.SetPreferredTrackingPreventionLevel(level) });
         }
         track_focus(view);
-        super::windows_downloads::begin_near(view, &(self.downloads.folder)());
-        if let Err(e) = attach(view, hooks, self.downloads.clone()) {
+        super::windows_downloads::begin_near(view, &(owner.house().downloads.folder)());
+        if let Err(e) = attach(view, hooks, owner) {
             tracing::warn!("could not install tab hooks: {e}");
         }
     }
@@ -2494,7 +2508,7 @@ pub fn remember_forms(view: &WebView, on: bool) {
 
 fn install_accelerator_hook(
     controller: &ICoreWebView2Controller,
-    window_signal: Rc<RefCell<Option<WindowSignalCb>>>,
+    window_signal: WindowSignalCb,
 ) -> windows::core::Result<()> {
     let mut token = 0i64;
     // SAFETY: `controller` is a live COM object owned by the web view on the UI thread.
@@ -2507,27 +2521,21 @@ fn install_accelerator_hook(
                 if kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN && kind != COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN {
                     return Ok(());
                 }
-                if window_signal.borrow().is_none() {
-                    return Ok(());
-                }
                 let mut vk = 0u32;
                 args.VirtualKey(&mut vk)?;
                 if vk == u32::from(VK_BROWSER_BACK.0) {
-                    emit_nav_slot(&window_signal, false);
+                    emit_nav(&window_signal, false);
                     let _ = args.SetHandled(true);
                     return Ok(());
                 }
                 if vk == u32::from(VK_BROWSER_FORWARD.0) {
-                    emit_nav_slot(&window_signal, true);
+                    emit_nav(&window_signal, true);
                     let _ = args.SetHandled(true);
                     return Ok(());
                 }
                 if let Some(pressed) = keys_pressed(vk) {
-                    let cb = window_signal.borrow().clone();
-                    if let Some(cb) = cb {
-                        cb(WindowEventSignal::Keys(pressed));
-                        let _ = args.SetHandled(true);
-                    }
+                    window_signal(WindowEventSignal::Keys(pressed));
+                    let _ = args.SetHandled(true);
                 }
                 Ok(())
             })),
@@ -2742,7 +2750,7 @@ fn source_of(view: &ICoreWebView2) -> Option<String> {
 fn attach(
     view: &WebView,
     hooks: TabHooks,
-    downloads: DownloadHooks,
+    owner: Owner,
 ) -> windows::core::Result<()> {
     let webview = view.webview();
     let env = view.environment();
@@ -3201,8 +3209,10 @@ fn attach(
                     let mut raw_type = PWSTR::null();
                     let content_type = op.MimeType(&mut raw_type).map(|()| take_pwstr(raw_type)).unwrap_or_default();
 
+                    // It stays with the window that it starts in.
+                    let house = owner.house();
                     let held = (arrival == Arrival::New)
-                        .then(|| super::windows_downloads::hold(&args, &op, &wv_dl, &downloads, checked));
+                        .then(|| super::windows_downloads::hold(&args, &op, &wv_dl, &house.downloads, checked));
                     let offer = held
                         .and_then(|held| held.inspect_err(|e| tracing::warn!("a download could not wait: {e}")).ok());
                     if offer.is_none() {

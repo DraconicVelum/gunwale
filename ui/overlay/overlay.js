@@ -1097,6 +1097,7 @@
     addToNewGroup: "folder",
     openInSplit: "split",
     openLinkSplit: "split",
+    moveToNewWindow: "external",
     reloadTab: "reload",
     reload: "reload",
     toggleMute: "muted",
