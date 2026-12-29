@@ -1749,6 +1749,24 @@ fn picture_of(window: &Window) -> Vec<u8> {
     surface.data().expect("nobody else has the picture").to_vec()
 }
 
+/// How many times the threads of the engine's processes for pages went back to sleep.
+#[cfg(target_os = "linux")]
+fn switches() -> u64 {
+    let read = |path: std::path::PathBuf| std::fs::read_to_string(path).unwrap_or_default();
+    let mut all = 0;
+    for process in std::fs::read_dir("/proc").expect("/proc").flatten() {
+        if !read(process.path().join("comm")).starts_with("WebKitWebProces") {
+            continue;
+        }
+        for thread in std::fs::read_dir(process.path().join("task")).into_iter().flatten().flatten() {
+            let status = read(thread.path().join("status"));
+            let line = status.lines().find_map(|line| line.strip_prefix("voluntary_ctxt_switches:"));
+            all += line.and_then(|count| count.trim().parse::<u64>().ok()).unwrap_or(0);
+        }
+    }
+    all
+}
+
 /// The cursor of the bar was drawn twice a second for as long as the New Tab page was open.
 #[cfg(target_os = "linux")]
 fn steady_cursor(window: &Window, view: &WebView, check: &mut dyn FnMut(&str, &str, &str) -> i32) {
@@ -1766,6 +1784,12 @@ fn steady_cursor(window: &Window, view: &WebView, check: &mut dyn FnMut(&str, &s
     };
     check("a text cursor blinks", &pictures(false), "2");
     check("the one of the bar is not drawn again", &pictures(true), "1");
+    // Without a picture the engine could still look at it 60 times a second.
+    let before = switches();
+    wait_for(Duration::from_secs(2), || false);
+    let looked = switches() - before;
+    println!("engine: note - a cursor at rest: the pages worked {looked} times in 2 s");
+    check("nor is it looked at", &(looked < 60).to_string(), "true");
     platform::rest_caret(false);
 }
 

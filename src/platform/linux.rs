@@ -560,11 +560,13 @@ pub fn install_window_hooks(window: &Window, proxy_cb: Rc<dyn Fn(WindowEventSign
 /// New Tab page was open. It follows this setting of GTK at once.
 pub fn rest_caret(on: bool) {
     let Some(settings) = gtk::Settings::default() else { return };
-    if on {
-        settings.set_gtk_cursor_blink(false);
-    } else {
-        // What the person chose for the whole desktop.
-        settings.reset_property("gtk-cursor-blink");
+    // What the person chose for the whole desktop.
+    settings.reset_property("gtk-cursor-blink");
+    settings.reset_property("gtk-cursor-blink-time");
+    if on || !settings.is_gtk_cursor_blink() {
+        // One blink in 23 days. Without any, WebKit looks 60 times a second whether it is time for the next.
+        settings.set_gtk_cursor_blink(true);
+        settings.set_gtk_cursor_blink_time(2_000_000_000);
     }
 }
 
