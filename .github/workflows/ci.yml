@@ -84,7 +84,10 @@ jobs:
         if: runner.os == 'Windows'
         timeout-minutes: 5
         shell: pwsh
-        run: benchmarks/idle.ps1 -Binary target/debug/gunwale.exe
+        run: |
+          # Just opened, before it gives memory back: only to read.
+          benchmarks/idle.ps1 -Binary target/debug/gunwale.exe -Rounds 1 -Wait 8
+          benchmarks/idle.ps1 -Binary target/debug/gunwale.exe
 
       # Opens a window with the engine of the system. Its result is for reading: it depends on
       # the desktop and the engine version of the runner, so it does not decide the build.
