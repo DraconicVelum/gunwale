@@ -30,7 +30,8 @@ pub fn engine_ended(waited: Duration) -> Option<bool> {
     }
     let left = engine_processes()?;
     for (pid, name) in &left {
-        if waited >= ALL_END_WITHIN || waited >= PAGES_END_WITHIN && name.starts_with("WebKitWeb") {
+        // The lists are prepared again at the next start.
+        if name == super::linux_lists::NAME || waited >= ALL_END_WITHIN || waited >= PAGES_END_WITHIN && name.starts_with("WebKitWeb") {
             // SAFETY: a system call on plain numbers. The process was our child a moment ago, and
             // its number is not used again before GLib has collected it.
             unsafe { kill(*pid, SIGKILL) };

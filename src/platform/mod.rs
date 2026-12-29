@@ -101,6 +101,8 @@ mod linux_egl;
 #[cfg(target_os = "linux")]
 mod linux_engine_end;
 #[cfg(target_os = "linux")]
+mod linux_lists;
+#[cfg(target_os = "linux")]
 mod linux_questions;
 #[cfg(target_os = "linux")]
 pub use keyring::keyring;
@@ -276,6 +278,17 @@ static LAST_INPUT: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mut
 /// The last click, key or scrolling in a window of this program, where [`SEES_INPUT`].
 pub fn last_input() -> Option<std::time::Instant> {
     LAST_INPUT.lock().ok().and_then(|at| *at)
+}
+
+/// The code with which this process ends when another one of ours started it for a single task.
+pub fn helper(args: impl Iterator<Item = std::ffi::OsString>) -> Option<i32> {
+    #[cfg(target_os = "linux")]
+    return linux_lists::run(args);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = args;
+        None
+    }
 }
 
 /// This thread gives way to the others: pages and the window come first.

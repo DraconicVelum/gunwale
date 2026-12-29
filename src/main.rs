@@ -393,6 +393,9 @@ fn drop_tab(
 
 fn main() {
     platform::search_only_the_system();
+    if let Some(code) = platform::helper(std::env::args_os().skip(1)) {
+        std::process::exit(code);
+    }
     if !branding::FROM_STORE
         && let Some((plan, program)) = update_install::helper_plan(std::env::args_os().skip(1))
     {

@@ -43,6 +43,7 @@ use webkit2gtk::{
 };
 use wry::{WebView, WebViewBuilder, WebViewBuilderExtUnix, WebViewExtUnix};
 
+use super::linux_lists;
 use super::update::as_launched;
 use super::{
     AddressWatch, ClearKinds, Cut, DownloadHooks, EngineOptions, Enough, FilesDone, LinkClick, MemoryDone, NativeFilterFn, PageText,
@@ -1317,6 +1318,7 @@ type SharedFilter = Rc<RefCell<FilterState>>;
 /// Context passed through the C async callbacks.
 struct LoadCtx {
     store: Rc<FilterStore>,
+    folder: Rc<Path>,
     state: SharedFilter,
     rules: NativeFilter,
     /// What was asked for: differs from the identifier of `rules` after a fallback.
@@ -1327,6 +1329,8 @@ struct LoadCtx {
     filters: Vec<Filter>,
     /// Lists still to compile, the last one next.
     left: Vec<String>,
+    /// Another process has prepared the lists already.
+    prepared: bool,
 }
 
 impl LoadCtx {
@@ -1376,8 +1380,13 @@ thread_local! {
     static NEXT_LOAD_ID: Cell<u64> = const { Cell::new(1) };
 }
 
+/// Text of lists that this process prepares itself: our own rules alone take it 20 ms.
+const SMALL_LISTS: usize = 1024 * 1024;
+
 fn compile_filter(ctx: LoadCtx) {
     let rules = ctx.rules.clone();
+    // What the other process prepared and this one can't read has to be made here.
+    let folder = (!ctx.prepared).then(|| ctx.folder.to_path_buf());
     let id = NEXT_LOAD_ID.with(|n| {
         let cur = n.get();
         n.set(cur.wrapping_add(1).max(1));
@@ -1387,13 +1396,32 @@ fn compile_filter(ctx: LoadCtx) {
         m.borrow_mut().insert(id, ctx);
     });
     let spawned = std::thread::Builder::new().name("filter-compile".into()).spawn(move || {
+        super::give_way();
         let started = std::time::Instant::now();
-        let lists = rules.to_lists();
+        let mut lists = rules.to_lists();
         tracing::debug!("content blocker rules converted in {:?}", started.elapsed());
+        let large = lists.iter().map(String::len).sum::<usize>() > SMALL_LISTS;
+        let prepared = folder.filter(|_| large).is_some_and(|folder| {
+            // The first one comes last, see `save_next`.
+            let named = std::mem::take(&mut lists).into_iter().enumerate().rev();
+            match linux_lists::prepare(&folder, named.map(|(index, list)| (rules.list_name(index), list))) {
+                Ok(true) => return true,
+                other => tracing::warn!("the content blocker is prepared in this process: {other:?}"),
+            }
+            lists = rules.to_lists();
+            false
+        });
+        if prepared {
+            tracing::info!("content blocker prepared in {:?}", started.elapsed());
+        }
         glib::MainContext::default().invoke(move || {
             let Some(mut ctx) = PENDING_LOADS.with(|m| m.borrow_mut().remove(&id)) else { return };
             if !ctx.is_current() {
                 return;
+            }
+            if prepared {
+                ctx.prepared = true;
+                return load_next(Box::new(ctx));
             }
             ctx.left = lists;
             save_next(Box::new(ctx));
@@ -1455,7 +1483,7 @@ unsafe extern "C" fn on_filter_saved(
     if filter.is_null() {
         // One bad downloaded list must not leave the blocker without the built-in rules.
         if let Some(rules) = ctx.rules.without_lists() {
-            load_filter(Rc::clone(&ctx.store), Rc::clone(&ctx.state), rules, ctx.wanted.clone());
+            load_filter(Rc::clone(&ctx.store), Rc::clone(&ctx.folder), Rc::clone(&ctx.state), rules, ctx.wanted.clone());
         }
         return;
     }
@@ -1561,13 +1589,13 @@ fn start_filter_load(filters_dir: &Path, state: SharedFilter, rules: NativeFilte
         tracing::error!("could not create the content filter store");
         return;
     }
-    let wanted = rules.identifier.clone();
-    load_filter(Rc::new(FilterStore(store)), state, rules, wanted);
+    let (wanted, folder) = (rules.identifier.clone(), Rc::from(filters_dir));
+    load_filter(Rc::new(FilterStore(store)), folder, state, rules, wanted);
 }
 
-fn load_filter(store: Rc<FilterStore>, state: SharedFilter, rules: NativeFilter, wanted: String) {
-    let (name, filters, left) = Default::default();
-    load_next(Box::new(LoadCtx { store, state, rules, wanted, name, filters, left }));
+fn load_filter(store: Rc<FilterStore>, folder: Rc<Path>, state: SharedFilter, rules: NativeFilter, wanted: String) {
+    let (name, filters, left, prepared) = Default::default();
+    load_next(Box::new(LoadCtx { store, folder, state, rules, wanted, name, filters, left, prepared }));
 }
 
 /// Look for the list after the ones that were found.
