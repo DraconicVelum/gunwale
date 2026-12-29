@@ -9,6 +9,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
+use gunwale::app::tab_drag::{self, Lands, TabDrag, Under};
 use gunwale::app::{Browser, UserEvent, waiting_session, window_of};
 use gunwale::config::{self, Config, Paths, Session};
 use gunwale::favicons::{self, Fetcher, SharedFavicons};
@@ -20,7 +21,8 @@ use gunwale::storage::{self, StorageHandle, StorageThread};
 use gunwale::timemachine::library::Handle as TimeMachine;
 use gunwale::update_install::{self, Helper};
 use gunwale::platform::{self, MenuChoice};
-use gunwale::tabs::TabId;
+use gunwale::ipc::DragStep;
+use gunwale::tabs::{TabGroupId, TabId};
 use gunwale::{autofill, branding, i18n, keys};
 use tao::event::{ElementState, Event, MouseButton, WindowEvent};
 use gunwale::webapps::{WebApp, WebApps};
@@ -297,6 +299,98 @@ fn own_window(
     Some(id)
 }
 
+/// The pointer moved with a tab, or let it go. `drag` is there from the first move to the end.
+/// Returns the window that is in front after it, if another one is.
+fn drag_tab(
+    target: &EventLoopWindowTarget<UserEvent>,
+    profile: &mut Profile,
+    windows: &mut HashMap<WindowId, Browser>,
+    drag: &mut Option<TabDrag>,
+    (window, tab): (WindowId, TabId),
+    (step, outside, grab): (DragStep, bool, (f64, f64)),
+) -> Option<WindowId> {
+    if drag.as_ref().is_some_and(|d| (d.from, d.tab) != (window, tab)) {
+        end_drag(windows, drag);
+    }
+    let from = windows.get(&window).filter(|b| b.has_tab(tab));
+    let (Some(from), Some(pointer)) = (from.filter(|_| step != DragStep::Cancel), from.and_then(Browser::pointer)) else {
+        end_drag(windows, drag);
+        return None;
+    };
+    let held = drag.get_or_insert_with(|| TabDrag::new(window, tab, grab));
+    if held.asked.is_some() {
+        return None;
+    }
+    let under = match platform::under_pointer(windows.values().map(Browser::window)).map(|w| w.id()) {
+        None => Under::Elsewhere,
+        Some(id) if id == window => Under::TheSame,
+        Some(id) => Under::Ours(id, windows.get(&id).is_some_and(Browser::is_normal)),
+    };
+    let lands = tab_drag::lands(under, outside, from.gives_tab(tab), from.is_all_there_is(tab));
+    if lands != held.lands {
+        if let Lands::Into(before) = held.lands
+            && let Some(before) = windows.get(&before)
+        {
+            before.hide_drop();
+        }
+        held.lands = lands;
+        from.show_drag(lands);
+    }
+    let drop = step == DragStep::Drop;
+    if let Lands::Into(id) = lands
+        && let Some(into) = windows.get(&id)
+    {
+        into.show_drop(pointer, from.is_pinned(tab), drop);
+        if drop {
+            // Its strip answers (`drop_tab`).
+            held.asked = Some(id);
+            held.hide_plate();
+            return None;
+        }
+    }
+    if !drop {
+        held.show_plate(target, from, pointer);
+        return None;
+    }
+    let at = held.place(from, pointer);
+    end_drag(windows, drag);
+    if lands == Lands::OwnWindow { own_window(target, profile, windows, window, tab, Some(at)) } else { None }
+}
+
+/// Nothing of the drag stays on the screen.
+fn end_drag(windows: &HashMap<WindowId, Browser>, drag: &mut Option<TabDrag>) {
+    let Some(drag) = drag.take() else { return };
+    if let Lands::Into(id) = drag.lands
+        && let Some(into) = windows.get(&id)
+    {
+        into.hide_drop();
+    }
+    if let Some(from) = windows.get(&drag.from) {
+        from.show_drag(Lands::Stays);
+    }
+}
+
+/// The strip of `into` has said where the tab goes that was let go over it.
+fn drop_tab(
+    windows: &mut HashMap<WindowId, Browser>,
+    drag: &mut Option<TabDrag>,
+    into: WindowId,
+    index: usize,
+    group: Option<TabGroupId>,
+) -> Option<WindowId> {
+    let (from, tab) = drag.as_ref().filter(|d| d.asked == Some(into)).map(|d| (d.from, d.tab))?;
+    end_drag(windows, drag);
+    let [Some(from), Some(to)] = windows.get_disjoint_mut([&from, &into]) else { return None };
+    if !Browser::move_tab(from, to, tab, Some(index), false) {
+        return None;
+    }
+    if let Some(group) = group {
+        to.join_group(tab, group, index);
+    }
+    to.raise(None);
+    Some(into)
+}
+
 fn main() {
     platform::search_only_the_system();
     if !branding::FROM_STORE
@@ -413,6 +507,7 @@ fn main() {
     };
 
     let mut windows: HashMap<WindowId, Browser> = HashMap::new();
+    let mut drag: Option<TabDrag> = None;
     let mut primary_window_id: Option<WindowId> = first_window.is_normal().then_some(first_window.window_id());
     let mut focused_window: WindowId = first_window.window_id();
     windows.insert(first_window.window_id(), first_window);
@@ -572,6 +667,18 @@ fn main() {
                         (focused_window, primary_window_id) = (id, Some(id));
                     }
                 }
+                UserEvent::TabDrag { window, tab, step, outside, grab } => {
+                    let step = (step, outside, grab);
+                    let front = drag_tab(target, &mut profile, &mut windows, &mut drag, (window, tab), step);
+                    if let Some(id) = front {
+                        (focused_window, primary_window_id) = (id, Some(id));
+                    }
+                }
+                UserEvent::TabDropHere { window, index, group } => {
+                    if let Some(id) = drop_tab(&mut windows, &mut drag, window, index, group) {
+                        (focused_window, primary_window_id) = (id, Some(id));
+                    }
+                }
                 mut other => {
                     // It was on its way while its tab went to another window.
                     if let Some((window, tab)) = other.from_tab()
@@ -613,6 +720,9 @@ fn main() {
             windows.iter().filter(|(_, b)| b.exit_requested()).map(|(&id, _)| id).collect();
         for id in exiting {
             close_window(&mut windows, &mut primary_window_id, id, false);
+        }
+        if drag.as_ref().is_some_and(|d| !windows.contains_key(&d.from) || d.asked.is_some_and(|id| !windows.contains_key(&id))) {
+            end_drag(&windows, &mut drag);
         }
 
         if windows.is_empty() {
@@ -678,6 +788,8 @@ fn event_window_id(event: &UserEvent) -> Option<WindowId> {
         | UserEvent::ExtensionPanel { window, .. }
         | UserEvent::Extensions { window, .. }
         | UserEvent::TabLeaves { window, .. }
+        | UserEvent::TabDrag { window, .. }
+        | UserEvent::TabDropHere { window, .. }
         | UserEvent::WindowSignal { window, .. } => Some(*window),
         UserEvent::Storage(_)
         | UserEvent::OpenWindow { .. }

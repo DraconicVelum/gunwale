@@ -430,6 +430,28 @@ pub fn is_on_this_desktop(window: &Window) -> bool {
     }
 }
 
+/// The first of our windows that is under the pointer, if nothing of another program lies over it.
+pub fn under_pointer<'a>(mut ours: impl Iterator<Item = &'a Window>) -> Option<&'a Window> {
+    let mut at = POINT::default();
+    // SAFETY: a place for the answer, and handles that are only compared.
+    let top = unsafe {
+        GetCursorPos(&mut at).ok()?;
+        GetAncestor(WindowFromPoint(at), GA_ROOT)
+    };
+    ours.find(|window| window.hwnd() == top.0 as isize)
+}
+
+/// `set_inner_size` of `tao` adds the title bar that Windows would draw: the window got 30 px too tall.
+pub fn set_size(window: &Window, size: tao::dpi::PhysicalSize<u32>) {
+    let (inner, outer) = (window.inner_size(), window.outer_size());
+    let whole = |wanted: u32, inner: u32, outer: u32| i32::try_from(wanted + outer.saturating_sub(inner)).unwrap_or(i32::MAX);
+    let (width, height) = (whole(size.width, inner.width, outer.width), whole(size.height, inner.height, outer.height));
+    // SAFETY: only the size of our own window.
+    if let Err(e) = unsafe { SetWindowPos(HWND(window.hwnd() as *mut _), None, 0, 0, width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) } {
+        tracing::warn!("the window kept its size: {e}");
+    }
+}
+
 pub fn raise_window(window: &Window, _activation: Option<&str>) {
     window.set_minimized(false);
     window.set_focus();

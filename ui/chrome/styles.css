@@ -902,6 +902,24 @@ button.pill:hover {
   pointer-events: none;
 }
 
+/* It has the keyboard while a tab is dragged, for Escape. */
+#tabs:focus-visible {
+  box-shadow: none;
+}
+
+/* It would go to another window: it waits in its place. */
+.tab.dragging.leaving {
+  opacity: 0.45;
+}
+
+:root.tab-goes, :root.tab-goes * {
+  cursor: grabbing !important;
+}
+
+:root.tab-refused, :root.tab-refused * {
+  cursor: no-drop !important;
+}
+
 /* Sleeping tabs: quieter title and icon, plus a small dot cut into the icon. */
 .tab.sleeping:not(:hover) {
   color: var(--text-tertiary);

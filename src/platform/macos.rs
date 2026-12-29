@@ -31,25 +31,27 @@ use objc2::{ClassType, MainThreadMarker, MainThreadOnly, Message, msg_send, sel}
 use objc2_app_kit::{
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSBitmapImageFileType,
     NSBitmapImageRep, NSColor, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSImage, NSMenu,
-    NSMenuItem, NSModalResponseOK, NSOpenPanel, NSPasteboard, NSPasteboardContentsOptions, NSPasteboardTypeString,
-    NSSavePanel, NSUserInterfaceItemIdentification, NSView, NSWindow,
+    NSLineBreakMode, NSMenuItem, NSModalResponseOK, NSOpenPanel, NSPasteboard, NSPasteboardContentsOptions, NSPasteboardTypeString,
+    NSSavePanel, NSTextField, NSUserInterfaceItemIdentification, NSView, NSWindow,
 };
 use objc2_core_foundation::{CFRetained, CFRunLoop, CFRunLoopSource, kCFRunLoopCommonModes};
 use objc2_foundation::{
     NSArray, NSData, NSDate, NSDictionary, NSError, NSNumber, NSPoint, NSPropertyListMutabilityOptions,
-    NSPropertyListSerialization, NSSet, NSString, NSURL, NSUserDefaults,
+    NSPropertyListSerialization, NSRect, NSSet, NSSize, NSString, NSURL, NSUserDefaults,
 };
 use objc2_quartz_core::{CAGradientLayer, CATransaction};
 use objc2_web_kit::{
     WKContentRuleList, WKContentRuleListStore, WKContentWorld, WKSnapshotConfiguration, WKUserContentController,
     WKUserScript, WKUserScriptInjectionTime, WKWebView, WKWebViewConfiguration, WKWebsiteDataStore,
 };
+use tao::dpi::{LogicalSize, PhysicalPosition};
+use tao::event_loop::EventLoopWindowTarget;
 use tao::platform::macos::{WindowBuilderExtMacOS, WindowExtMacOS};
 use tao::window::{Window, WindowBuilder};
 use wry::{WebView, WebViewBuilder, WebViewBuilderExtMacos, WebViewExtMacOS, WryWebView};
 
 use super::{
-    ClearKinds, Cut, DownloadHooks, EngineOptions, Enough, FilesDone, MemoryDone, NativeFilterFn, PageText, PictureDone, PrivacyRequestPolicy, TabHooks, TabSignal,
+    ClearKinds, Cut, DownloadHooks, EngineOptions, Enough, FilesDone, MemoryDone, NativeFilterFn, PLATE, PageText, PictureDone, PrivacyRequestPolicy, TabHooks, TabSignal,
     TitlebarMetrics, WindowEventSignal, WindowThemeColors,
 };
 use crate::adblock::NativeFilter;
@@ -258,6 +260,65 @@ pub fn activation_token() -> Option<String> {
 /// The system brings the window to the desktop of the person, or takes them to it, as it is set to.
 pub fn is_on_this_desktop(_window: &Window) -> bool {
     true
+}
+
+pub fn set_size(window: &Window, size: tao::dpi::PhysicalSize<u32>) {
+    window.set_inner_size(size);
+}
+
+/// The first of our windows that is under the pointer, if nothing of another program lies over it.
+pub fn under_pointer<'a>(mut ours: impl Iterator<Item = &'a Window>) -> Option<&'a Window> {
+    let mtm = MainThreadMarker::new()?;
+    let top = NSWindow::windowNumberAtPoint_belowWindowWithWindowNumber(NSEvent::mouseLocation(), 0, mtm);
+    ours.find(|window| {
+        // SAFETY: the window lives as long as `tao`'s.
+        let ns_window = unsafe { &*window.ns_window().cast::<NSWindow>() };
+        ns_window.windowNumber() == top
+    })
+}
+
+/// What goes with the pointer that holds a tab outside of its window.
+pub struct Plate(Window);
+
+impl Plate {
+    pub fn new<T>(target: &EventLoopWindowTarget<T>, _: &Window, title: &str, colors: WindowThemeColors) -> Option<Self> {
+        let mtm = MainThreadMarker::new()?;
+        let (r, g, b) = colors.raised();
+        let window = WindowBuilder::new()
+            .with_decorations(false)
+            .with_resizable(false)
+            .with_always_on_top(true)
+            .with_focused(false)
+            .with_focusable(false)
+            .with_visible(false)
+            .with_background_color((r, g, b, 255))
+            .with_inner_size(LogicalSize::new(PLATE.0, PLATE.1))
+            .build(target)
+            .inspect_err(|e| tracing::warn!("no plate for a dragged tab: {e}"))
+            .ok()?;
+        // SAFETY: the window lives as long as `tao`'s.
+        let ns_window = unsafe { &*window.ns_window().cast::<NSWindow>() };
+        // The question what is under the pointer goes through it.
+        ns_window.setIgnoresMouseEvents(true);
+        let part = |value: u8| f64::from(value) / 255.0;
+        let label = NSTextField::labelWithString(&NSString::from_str(title), mtm);
+        let (r, g, b) = colors.text;
+        label.setTextColor(Some(&NSColor::colorWithSRGBRed_green_blue_alpha(part(r), part(g), part(b), 1.0)));
+        label.setLineBreakMode(NSLineBreakMode::ByTruncatingTail);
+        label.setFrame(NSRect::new(NSPoint::new(10.0, 8.0), NSSize::new(PLATE.0 - 20.0, 16.0)));
+        ns_window.contentView()?.addSubview(&label);
+        Some(Self(window))
+    }
+
+    pub fn show_at(&self, at: PhysicalPosition<f64>) {
+        self.0.set_outer_position(at);
+        // SAFETY: as above.
+        let ns_window = unsafe { &*self.0.ns_window().cast::<NSWindow>() };
+        if !ns_window.isVisible() {
+            // Not `set_visible`: that one gives it the keyboard.
+            ns_window.orderFrontRegardless();
+        }
+    }
 }
 
 pub fn raise_window(window: &Window, _activation: Option<&str>) {

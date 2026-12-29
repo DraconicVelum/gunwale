@@ -13,7 +13,7 @@ use super::{Browser, Job, QueryTarget, UserEvent, is_web};
 use crate::config::{Session, SessionTab};
 use crate::ipc::Source;
 use crate::protocol::InternalPage;
-use crate::tabs::{Activation, TabId};
+use crate::tabs::{Activation, TabGroupId, TabId};
 
 fn move_entry<T>(from: &mut HashMap<TabId, T>, to: &mut HashMap<TabId, T>, id: TabId) {
     if let Some(value) = from.remove(&id) {
@@ -157,6 +157,13 @@ impl Browser {
         true
     }
 
+    /// The tab came to this window over a group: it is a part of it now.
+    pub fn join_group(&mut self, id: TabId, group: TabGroupId, index: usize) {
+        if self.tabs.leaves_with(id).len() == 1 && self.tabs.move_tab_to_group(id, Some(group), Some(index)) {
+            self.mark_changed();
+        }
+    }
+
     /// The last tab went to another window.
     fn end_without_tabs(&mut self) {
         if self.downloads.borrow().active_count() > 0 {
@@ -175,9 +182,12 @@ impl Browser {
 
     pub fn place_window(&self, at: Option<PhysicalPosition<i32>>, size: Option<PhysicalSize<u32>>) {
         if let Some(size) = size {
-            self.views.window.set_inner_size(size);
+            crate::platform::set_size(&self.views.window, size);
         }
         if let Some(at) = at {
+            if self.views.is_maximized() {
+                self.views.window.set_maximized(false);
+            }
             self.views.window.set_outer_position(at);
         }
     }

@@ -198,6 +198,17 @@ impl Shortcut {
     }
 }
 
+/// How far a dragged tab is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DragStep {
+    Move,
+    /// The button was let go.
+    Drop,
+    /// Escape, or the tab is gone.
+    Cancel,
+}
+
 /// Actions from the tab context menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -349,10 +360,30 @@ pub enum IpcMessage {
     SleepInactiveTabs,
     /// Escape in the address bar: give focus back to the page.
     FocusPage,
+    /// A tab is dragged: Escape has to reach the strip.
+    FocusStrip,
     /// Drag-and-drop reorder in the tab strip (index in the final order).
     MoveTab {
         id: TabId,
         index: usize,
+    },
+    /// The pointer holds a tab: at each of its moves, and at the end. `outside`: it is clear of the strip.
+    /// `x`, `y`: where it would be in a window that has only this tab, in CSS pixels.
+    TabDrag {
+        id: TabId,
+        step: DragStep,
+        #[serde(default)]
+        outside: bool,
+        #[serde(default)]
+        x: f64,
+        #[serde(default)]
+        y: f64,
+    },
+    /// A tab of another window was let go over this strip: its place here, and its group.
+    TabDropHere {
+        index: usize,
+        #[serde(default)]
+        group_id: Option<TabGroupId>,
     },
     /// Typing in the address bar: ask for suggestions. The rectangle is the
     /// address bar's, in top bar CSS pixels, so the list can sit under it.
@@ -1102,6 +1133,9 @@ impl IpcMessage {
             | Self::RemoveBookmark { .. }
             | Self::Workspace { .. }
             | Self::WebApp { .. }
+            // A private tab keeps to its window, and no other tab comes in.
+            | Self::TabDrag { .. }
+            | Self::TabDropHere { .. }
             | Self::RenameBookmark { .. }
             | Self::CreateBookmarkFolder { .. }
             | Self::RenameBookmarkFolder { .. }
@@ -1204,6 +1238,7 @@ impl IpcMessage {
             | Self::PromptAnswer { .. }
             | Self::AskHandler { .. }
             | Self::NewTabShown { .. }
+            | Self::FocusStrip
             | Self::FocusPage => true,
 
             // Going to a page, and what is on it.
@@ -1404,7 +1439,10 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
                 | M::OpenSettings
                 | M::SleepInactiveTabs
                 | M::FocusPage
+                | M::FocusStrip
                 | M::MoveTab { .. }
+                | M::TabDrag { .. }
+                | M::TabDropHere { .. }
                 | M::Suggest { .. }
                 | M::SaveDraft { .. }
                 | M::NewTabShown { .. }
@@ -1770,6 +1808,8 @@ mod tests {
             r#"{"cmd":"findClose"}"#,
             r#"{"cmd":"zoomReset"}"#,
             r#"{"cmd":"moveTab","id":1,"index":0}"#,
+            r#"{"cmd":"tabDrag","id":1,"step":"drop","outside":true}"#,
+            r#"{"cmd":"tabDropHere","index":0}"#,
             r#"{"cmd":"suggest","text":"a","x":0,"y":0,"width":10}"#,
             r#"{"cmd":"openPanel","panel":"downloads","x":0,"y":0}"#,
             r#"{"cmd":"prepareOverlay"}"#,
@@ -1816,8 +1856,12 @@ mod tests {
         assert_eq!(authorize(Capability::Settings, pause, None), Err(Denied::NotAllowed));
         assert!(authorize(Capability::Overlay, pause, None).is_ok());
         let mv = r#"{"cmd":"moveTab","id":2,"index":0}"#;
-        assert!(authorize(Capability::Chrome, mv, None).is_ok());
-        assert_eq!(authorize(Capability::Bookmarks, mv, None), Err(Denied::NotAllowed));
+        let drag = r#"{"cmd":"tabDrag","id":2,"step":"move","outside":true,"x":40.5,"y":20}"#;
+        for mv in [mv, drag, r#"{"cmd":"tabDropHere","index":1,"groupId":3}"#] {
+            assert!(authorize(Capability::Chrome, mv, None).is_ok(), "{mv}");
+            assert_eq!(authorize(Capability::Bookmarks, mv, None), Err(Denied::NotAllowed));
+            assert_eq!(authorize(Capability::Overlay, mv, None), Err(Denied::NotAllowed));
+        }
     }
 
     /// B71-2: "Reset…" and "Clear data…" of a private window reached for the normal profile.

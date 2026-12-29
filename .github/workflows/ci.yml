@@ -107,6 +107,14 @@ jobs:
         shell: bash
         run: python benchmarks/first_paint.py target/debug/gunwale.exe
 
+      # With the real mouse and keyboard, so for reading as well.
+      - name: New windows, and tabs that change their window
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: bash
+        run: python benchmarks/move_tabs.py target/debug/gunwale.exe
+
       # Opens a window with the engine of the system. Its result is for reading: it depends on
       # the desktop and the engine version of the runner, so it does not decide the build.
       - name: Engine checks (scroll bars, theme, clipboard, page menu)

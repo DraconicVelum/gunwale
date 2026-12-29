@@ -121,6 +121,10 @@ pub use windows_downloads::{
 #[cfg(target_os = "windows")]
 pub use windows_edge::DrawerEdge;
 #[cfg(target_os = "windows")]
+mod windows_plate;
+#[cfg(target_os = "windows")]
+pub use windows_plate::Plate;
+#[cfg(target_os = "windows")]
 mod windows_questions;
 #[cfg(target_os = "windows")]
 pub use windows_questions::{OWN_QUESTIONS, engine_answers, forget_answer, open_in_program};
@@ -494,6 +498,17 @@ pub struct WindowThemeColors {
     /// What pages are told, which the person can choose apart.
     pub dark_pages: bool,
 }
+
+impl WindowThemeColors {
+    /// The ground of something that lies over the windows.
+    pub fn raised(&self) -> (u8, u8, u8) {
+        let mix = |ground: u8, text: u8| ((u16::from(ground) * 5 + u16::from(text)) / 6) as u8;
+        (mix(self.bg.0, self.text.0), mix(self.bg.1, self.text.1), mix(self.bg.2, self.text.2))
+    }
+}
+
+/// How large the plate is that goes with a dragged tab, in logical pixels.
+pub const PLATE: (f64, f64) = (190.0, 32.0);
 
 impl Default for WindowThemeColors {
     fn default() -> Self {

@@ -29,6 +29,7 @@ mod titles;
 mod updates;
 mod windows;
 mod webapps;
+pub mod tab_drag;
 mod tab_moves;
 mod workspaces;
 
@@ -63,7 +64,7 @@ use crate::favicons::{self, SharedFavicons};
 use crate::fullscreen::FullScreen;
 use crate::i18n;
 use crate::import_preview;
-use crate::ipc::{self, Capability, HttpsWarningAction, IpcMessage, Shortcut, Source, TabAction};
+use crate::ipc::{self, Capability, DragStep, HttpsWarningAction, IpcMessage, Shortcut, Source, TabAction};
 use crate::keys::{self, Combo, Pressed};
 use crate::launch::LaunchRequest;
 use crate::link_preview;
@@ -356,6 +357,20 @@ pub enum UserEvent {
     TabLeaves {
         window: WindowId,
         tab: TabId,
+    },
+    /// The pointer holds a tab (`IpcMessage::TabDrag`).
+    TabDrag {
+        window: WindowId,
+        tab: TabId,
+        step: DragStep,
+        outside: bool,
+        grab: (f64, f64),
+    },
+    /// Where in the strip of `window` the tab goes that was let go over it.
+    TabDropHere {
+        window: WindowId,
+        index: usize,
+        group: Option<TabGroupId>,
     },
     /// An internal page's view wants to show a website or the New Tab page
     /// (or the other way round): the tab needs a view of the other kind.
@@ -1377,9 +1392,13 @@ impl Browser {
         self.retheme();
     }
 
+    pub(super) fn theme_colors(&self) -> WindowThemeColors {
+        theme_colors_for(&self.config, self.is_private(), self.system_dark)
+    }
+
     /// Everything takes the colours of the settings: the window, our pages and what sites are told.
     fn retheme(&mut self) {
-        self.views.set_window_theme(theme_colors_for(&self.config, self.is_private(), self.system_dark));
+        self.views.set_window_theme(self.theme_colors());
         self.broadcast_appearance_to_internal_pages();
         if self.overlay.panel.is_some() {
             self.overlay.refresh_pending = true;
@@ -1404,7 +1423,7 @@ impl Browser {
 
     /// The colours of the address of a link in a corner of the page.
     fn link_look(&self) -> link_preview::Look {
-        link_preview::Look::of(theme_colors_for(&self.config, self.is_private(), self.system_dark))
+        link_preview::Look::of(self.theme_colors())
     }
 
     /// It follows the settings in the pages that are open too.
@@ -3001,7 +3020,12 @@ impl Browser {
             UserEvent::PageLoad { tab, finished, url, .. } => self.on_page_load(tab, finished, &url),
             UserEvent::TimeMachine { event, .. } => self.on_machine(event),
             UserEvent::News { news, .. } => self.on_news(news),
-            UserEvent::OpenWindow { .. } | UserEvent::NewWindow | UserEvent::TabLeaves { .. } => {} // main.rs opens it.
+            // main.rs has all the windows.
+            UserEvent::OpenWindow { .. }
+            | UserEvent::NewWindow
+            | UserEvent::TabLeaves { .. }
+            | UserEvent::TabDrag { .. }
+            | UserEvent::TabDropHere { .. } => {}
             UserEvent::NewWindowRequested { opener, url, click, .. } => self.on_new_window(opener, &url, click),
             UserEvent::CrossNavigate { tab, url, .. } => {
                 let display = protocol::to_display_url(&url);
@@ -4288,9 +4312,18 @@ impl Browser {
                     self.send_page_state(id, cap);
                 }
             }
+            IpcMessage::FocusStrip => self.views.focus_chrome(),
             IpcMessage::FocusPage => {
                 self.hide_overlay();
                 self.focus_active();
+            }
+            IpcMessage::TabDrag { id, step, outside, x, y } => {
+                let window = self.window_id();
+                let _ = self.proxy.send_event(UserEvent::TabDrag { window, tab: id, step, outside, grab: (x, y) });
+            }
+            IpcMessage::TabDropHere { index, group_id } => {
+                let window = self.window_id();
+                let _ = self.proxy.send_event(UserEvent::TabDropHere { window, index, group: group_id });
             }
             IpcMessage::MoveTab { id, index } => {
                 if self.tabs.move_tab(id, index) {

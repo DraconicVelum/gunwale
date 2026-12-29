@@ -26,6 +26,8 @@ use std::time::{Duration, Instant};
 
 use gtk::prelude::*;
 use gtk::{gdk, gio, glib};
+use tao::dpi::PhysicalPosition;
+use tao::event_loop::EventLoopWindowTarget;
 use tao::platform::unix::WindowExtUnix;
 use tao::window::{Window, WindowBuilder};
 use webkit2gtk::ffi as wk;
@@ -44,7 +46,7 @@ use wry::{WebView, WebViewBuilder, WebViewBuilderExtUnix, WebViewExtUnix};
 use super::update::as_launched;
 use super::{
     AddressWatch, ClearKinds, Cut, DownloadHooks, EngineOptions, Enough, FilesDone, LinkClick, MemoryDone, NativeFilterFn, PageText,
-    PictureDone, PrivacyRequestPolicy, TabHooks, TabSignal,
+    PLATE, PictureDone, PrivacyRequestPolicy, TabHooks, TabSignal,
     TitlebarMetrics, WebContextMenuInfo, WindowEventSignal, WindowThemeColors, linux_chooser, linux_copy, linux_egl,
     linux_questions::{self, PermissionAnswers},
 };
@@ -848,6 +850,68 @@ fn text_size() -> f64 {
     let size = dpi / 96.0;
     // WebKit leaves out a difference this small, and `-1` means that the system says nothing.
     if dpi <= 0.0 || (size - 1.0).abs() <= 0.02 { 1.0 } else { size.clamp(0.25, 8.0) }
+}
+
+pub fn set_size(window: &Window, size: tao::dpi::PhysicalSize<u32>) {
+    window.set_inner_size(size);
+}
+
+/// The first of our windows that is under the pointer, if nothing of another program lies over it.
+/// Wayland only knows the window that the button went down in.
+pub fn under_pointer<'a>(mut ours: impl Iterator<Item = &'a Window>) -> Option<&'a Window> {
+    let pointer = gdk::Display::default()?.default_seat()?.pointer()?;
+    let top = pointer.window_at_position().0?.toplevel();
+    ours.find(|window| window.gtk_window().window().is_some_and(|w| w == top))
+}
+
+/// What goes with the pointer that holds a tab outside of its window.
+pub struct Plate(gtk::Window);
+
+impl Plate {
+    /// None under Wayland, where a program can't put a window at a place.
+    pub fn new<T>(_: &EventLoopWindowTarget<T>, _: &Window, title: &str, colors: WindowThemeColors) -> Option<Self> {
+        if gdk::Display::default()?.backend().is_wayland() {
+            return None;
+        }
+        // No window manager has a say in this kind of window: it takes no keyboard and no place.
+        let window = gtk::Window::new(gtk::WindowType::Popup);
+        window.set_type_hint(gdk::WindowTypeHint::Dnd);
+        window.set_default_size(PLATE.0 as i32, PLATE.1 as i32);
+        let label = gtk::Label::new(Some(title));
+        label.set_ellipsize(gtk::pango::EllipsizeMode::End);
+        label.set_xalign(0.0);
+        let ((r, g, b), text) = (colors.raised(), colors.text);
+        let style = gtk::CssProvider::new();
+        let css = format!(
+            "window {{ background: rgb({r},{g},{b}); border: 1px solid rgba({t},0.25); }} \
+             label {{ color: rgb({t}); padding: 0 10px; font-size: 12px; }}",
+            t = format_args!("{},{},{}", text.0, text.1, text.2)
+        );
+        if style.load_from_data(css.as_bytes()).is_ok() {
+            for widget in [window.upcast_ref::<gtk::Widget>(), label.upcast_ref()] {
+                widget.style_context().add_provider(&style, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+            }
+        }
+        window.add(&label);
+        Some(Self(window))
+    }
+
+    pub fn show_at(&self, at: PhysicalPosition<f64>) {
+        let at = at.to_logical::<i32>(f64::from(self.0.scale_factor()));
+        self.0.move_(at.x, at.y);
+        if !self.0.is_visible() {
+            self.0.show_all();
+            // The clicks and the question what is under the pointer go through it.
+            self.0.input_shape_combine_region(Some(&gtk::cairo::Region::create()));
+        }
+    }
+}
+
+impl Drop for Plate {
+    fn drop(&mut self) {
+        // SAFETY: nobody else has this window.
+        unsafe { self.0.destroy() };
+    }
 }
 
 /// Pointer position inside the window, in physical pixels. Asked to the window and not to the

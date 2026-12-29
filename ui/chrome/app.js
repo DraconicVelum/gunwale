@@ -1267,7 +1267,11 @@
   }
 
   var drag = null;
+  // A tab of another window that is over this one.
+  var visitor = null;
   var dropLineEl = null;
+  // How far from the strip the pointer has to be, in pixels, until the tab leaves it.
+  var LEAVES_AT = 48;
 
   function ensureDropLine() {
     if (!dropLineEl) {
@@ -1431,11 +1435,12 @@
     if (lineCoord !== null) {
       var tabsRect = els.tabs.getBoundingClientRect();
       if (d.vertical) {
-        var localY = Math.max(0, Math.round(lineCoord - tabsRect.top + els.tabs.scrollTop));
+        // Behind the last tab the list ends: the line stays inside of it.
+        var localY = Math.max(0, Math.round(Math.min(lineCoord - tabsRect.top, els.tabs.clientHeight - 2) + els.tabs.scrollTop));
         line.style.top = localY + "px";
         line.style.left = "";
       } else {
-        var localX = Math.max(0, Math.round(lineCoord - tabsRect.left + els.tabs.scrollLeft));
+        var localX = Math.max(0, Math.round(Math.min(lineCoord - tabsRect.left, els.tabs.clientWidth - 2) + els.tabs.scrollLeft));
         line.style.left = localX + "px";
         line.style.top = "";
       }
@@ -1453,6 +1458,98 @@
     return { index: targetIndex, dropChipGroupId: null, dropGroupId: dropGroupId };
   }
 
+  // Whether the pointer is over the right edge of the page, where a tab goes into Split View.
+  function atSplitEdge(d, x, y) {
+    if (!state || !state.appearance || !state.appearance.allowDragSplit) return false;
+    var inside = x >= window.innerWidth - 72 && x <= window.innerWidth && y >= 0 && y <= window.innerHeight;
+    return inside && splitPartner(d) !== null;
+  }
+
+  // Whether the pointer is clear of the strip: of its row, or of the sidebar.
+  function isOutside(d, x, y) {
+    if (atSplitEdge(d, x, y)) return false;
+    var r = (d.vertical ? els.sidebar : els.tabs).getBoundingClientRect();
+    var beside = d.vertical ? Math.max(r.left - x, x - r.right) : Math.max(-x, x - window.innerWidth);
+    var over = d.vertical ? Math.max(-y, y - window.innerHeight) : Math.max(r.top - y, y - r.bottom);
+    return Math.max(beside, over) > LEAVES_AT;
+  }
+
+  // Tell the window about the drag (only it sees the other windows). Private tabs never leave theirs.
+  function tellDrag(d, step) {
+    if (state && !state.isPrivate) {
+      MB.send({ cmd: "tabDrag", id: d.id, step: step, outside: d.outside, x: d.grabX, y: d.grabY });
+    }
+  }
+
+  // How the dragged tab looks: it follows the pointer in the strip, and stays pale in its place while it
+  // would go to another window.
+  function showLanding(d, lands) {
+    d.lands = lands;
+    d.el.classList.toggle("leaving", lands !== "stays");
+    document.documentElement.classList.toggle("tab-goes", lands === "own" || lands === "into");
+    document.documentElement.classList.toggle("tab-refused", lands === "refused");
+    if (lands !== "stays") {
+      d.el.style.transform = "";
+      d.splitEdge = null;
+      els.splitDropCue.hidden = true;
+      clearDragIndicators();
+    }
+  }
+
+  function endDrag() {
+    var d = drag;
+    drag = null;
+    els.splitDropCue.hidden = true;
+    clearDragIndicators();
+    els.tabs.classList.remove("reordering");
+    if (!d) return;
+    showLanding(d, "stays");
+    d.el.classList.remove("dragging");
+    d.el.style.transform = "";
+    if (d.moved) {
+      els.tabs.blur();
+      els.tabs.removeAttribute("tabindex");
+      MB.send({ cmd: "focusPage" });
+    }
+  }
+
+  function cancelDrag() {
+    if (!drag) return;
+    if (drag.moved) tellDrag(drag, "cancel");
+    endDrag();
+  }
+
+  // Where a tab of another window goes in this strip: nearest to the pointer, wherever over the window it is.
+  function tabOver(x, y, pinned, drop) {
+    if (x === null || !state) {
+      visitor = null;
+      if (!drag) clearDragIndicators();
+      return;
+    }
+    if (!visitor) visitor = { id: -1, vertical: isSidebarLayout(state.appearance.layout) };
+    visitor.pinned = pinned;
+    var r = els.tabs.getBoundingClientRect();
+    var place = updateDragDropTarget(visitor, x, Math.min(Math.max(y, r.top + 1), r.bottom - 1));
+    if (!drop) return;
+    visitor = null;
+    clearDragIndicators();
+    var index = place.index;
+    var group = place.dropGroupId;
+    if (index === null) {
+      // On the name of a group: at its end.
+      index = 0;
+      state.tabs.forEach(function (t, i) { if (t.groupId === group) index = i + 1; });
+    }
+    MB.send({ cmd: "tabDropHere", index: index, groupId: pinned ? null : group });
+  }
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape" || !drag || !drag.moved) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    cancelDrag();
+  }, true);
+
   // A click on the tab that is already open takes its page to the top, and back (Rust decides).
   // It waits for the time of a double click, which means something else.
   var againTimer = 0;
@@ -1468,6 +1565,8 @@
     if (id !== prevActiveId) MB.send({ cmd: "activateTab", id: id });
     var el = tabEls.get(id);
     var vertical = !!(state && state.appearance && isSidebarLayout(state.appearance.layout));
+    var box = el.getBoundingClientRect();
+    var strip = els.tabs.getBoundingClientRect();
     drag = {
       id: id,
       el: el,
@@ -1481,6 +1580,11 @@
       dropChipGroupId: null,
       dropGroupId: null,
       targetIndex: null,
+      outside: false,
+      lands: "stays",
+      // The first tab of a window has the corner of this strip.
+      grabX: vertical ? e.clientX : strip.left + Math.min(e.clientX - box.left, 180),
+      grabY: vertical ? strip.top + e.clientY - box.top : e.clientY,
     };
   });
 
@@ -1535,15 +1639,29 @@
     }
     if (!drag) return;
     var dist = drag.vertical ? (e.clientY - drag.startY) : (e.clientX - drag.startX);
-    if (!drag.moved && Math.abs(dist) < 6) return;
+    // The button was let go where nobody told this page.
+    if (!(e.buttons & 1) || !drag.el.isConnected) return cancelDrag();
+    drag.outside = isOutside(drag, e.clientX, e.clientY);
+    if (!drag.moved && Math.abs(dist) < 6 && !drag.outside) return;
     if (!drag.moved) {
       drag.moved = true;
       drag.el.classList.add("dragging");
       els.tabs.classList.add("reordering");
+      // For Escape: the page has the keyboard since the tab was clicked.
+      els.tabs.tabIndex = -1;
+      els.tabs.focus({ preventScroll: true });
+      MB.send({ cmd: "focusStrip" });
+    }
+    tellDrag(drag, "move");
+    if (state && state.isPrivate) showLanding(drag, drag.outside ? "refused" : "stays");
+    if (drag.lands !== "stays") return;
+    if (drag.outside) {
+      // The only tab of its window, over that window: nothing would happen.
+      drag.el.style.transform = "";
+      return clearDragIndicators();
     }
     drag.el.style.transform = drag.vertical ? "translateY(" + dist + "px)" : "translateX(" + dist + "px)";
-    var canSplit = !!(state && state.appearance && state.appearance.allowDragSplit);
-    var nearRight = canSplit && e.clientX >= window.innerWidth - 72 && splitPartner(drag) !== null;
+    var nearRight = atSplitEdge(drag, e.clientX, e.clientY);
     drag.splitEdge = nearRight ? "right" : null;
     els.splitDropCue.hidden = !nearRight;
     if (nearRight) {
@@ -1583,10 +1701,8 @@
     }
     if (!drag) return;
     var d = drag;
-    drag = null;
-    els.splitDropCue.hidden = true;
     if (!d.moved) {
-      clearDragIndicators();
+      endDrag();
       if (d.prevActiveId === d.id && e.detail === 1) {
         againTimer = setTimeout(function () {
           if (state && state.activeId === d.id) MB.send({ cmd: "activateTab", id: d.id, again: true });
@@ -1594,11 +1710,12 @@
       }
       return;
     }
-    var drop = d.splitEdge ? null : updateDragDropTarget(d, e.clientX, e.clientY);
-    clearDragIndicators();
-    d.el.classList.remove("dragging");
-    els.tabs.classList.remove("reordering");
-    d.el.style.transform = "";
+    d.outside = isOutside(d, e.clientX, e.clientY);
+    var leaves = d.outside || d.lands !== "stays";
+    tellDrag(d, leaves ? "drop" : "cancel");
+    var drop = leaves || d.splitEdge ? null : updateDragDropTarget(d, e.clientX, e.clientY);
+    endDrag();
+    if (leaves) return;
     if (d.splitEdge) {
       var partnerId = splitPartner(d);
       var first = partnerId === d.prevActiveId;
@@ -1630,14 +1747,9 @@
   window.addEventListener("blur", function () {
     winDrag = null;
     cancelTabHover(true);
-    clearDragIndicators();
-    els.splitDropCue.hidden = true;
-    if (drag) {
-      drag.el.classList.remove("dragging");
-      drag.el.style.transform = "";
-      els.tabs.classList.remove("reordering");
-      drag = null;
-    }
+    // The page of the tab gets the keyboard while the button is still down: the next move of the pointer
+    // says whether it is.
+    if (!drag || !drag.moved) clearDragIndicators();
   });
 
   els.tabs.addEventListener("click", function (e) {
@@ -2036,6 +2148,8 @@
   }
 
   els.address.addEventListener("focus", function () {
+    // WebKitGTK goes on to the next field when this page gets the keyboard for a dragged tab.
+    if (drag && drag.moved) return els.tabs.focus({ preventScroll: true });
     clearTimeout(blurTimer);
     if (draft !== null) return;
     if (state) els.address.value = addressText(state.url, true);
@@ -2192,6 +2306,9 @@
       closeSuggestions();
       syncAddress();
     },
+    // Where the dragged tab of this window would go now.
+    tabLands: function (lands) { if (drag) showLanding(drag, lands); },
+    tabOver: tabOver,
     blurAddress: function () {
       suggestions = [];
       selected = -1;
