@@ -54,9 +54,14 @@ $results = foreach ($round in 1..$Rounds) {
     '{"onboardingCompleted":true,"updates":{"autoCheck":false}}' | Set-Content -LiteralPath "$home_\config\config.json"
     $env:MB_PROFILE_DIR = $home_
     $started = Start-Process -FilePath $Binary -PassThru
-    Start-Sleep -Seconds $Wait
-    if ($started.HasExited) { throw "the browser ended with code $($started.ExitCode)" }
-    $tree = @(Get-Tree $started.Id $mark)
+    # The first start on a slow computer can take longer than $Wait: without a page yet, it waits once more.
+    foreach ($try in 1..6) {
+        Start-Sleep -Seconds $Wait
+        if ($started.HasExited) { throw "the browser ended with code $($started.ExitCode)" }
+        $tree = @(Get-Tree $started.Id $mark)
+        if ($tree | Where-Object { (Get-Kind $_ $started.Id) -eq "renderer" }) { break }
+        "round {0}  no page after {1} s" -f $round, ($try * $Wait) | Out-Host
+    }
     $sets = @{}
     Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | ForEach-Object { $sets[[int]$_.IDProcess] = $_ }
     $rows = $tree | ForEach-Object {
