@@ -857,7 +857,7 @@
   function renderBookmarksBar() {
     var a = state.appearance || {};
     var mode = a.bookmarksBarMode;
-    var show = mode ? (mode === "always" || (mode === "newTab" && !!state.newTab)) : !!a.showBookmarksBar;
+    var show = mode ? (mode === "always" || (mode === "newTab" && (!!state.newTab || newTabStays()))) : !!a.showBookmarksBar;
     els.bookmarksBar.hidden = !show;
     if (!show) return;
     var pinnedGroups = Array.isArray(state.pinnedTabGroups) ? state.pinnedTabGroups : [];
@@ -1053,14 +1053,23 @@
     lastLoading = { id: state.activeId, loading: loading };
   }
 
+  // The New Tab page covers the next one until that is drawn. The bookmarks bar over it stays as long,
+  // or everything on it would jump up first.
+  function newTabStays() {
+    return !state.newTab && (newTabShown !== null || newTabLeaves !== null);
+  }
+
+  function renderHeight() {
+    if (state.chromeHeight === lastChromeH || newTabStays()) return;
+    lastChromeH = state.chromeHeight;
+    document.documentElement.style.setProperty("--chrome-h", state.chromeHeight + "px");
+  }
+
   function update(next) {
     state = next;
     MB.applyAppearance(state.appearance);
     var root = document.documentElement;
-    if (state.chromeHeight !== lastChromeH) {
-      lastChromeH = state.chromeHeight;
-      root.style.setProperty("--chrome-h", state.chromeHeight + "px");
-    }
+    renderHeight();
     var a = state.appearance || {};
     var layout = a.layout || "standard";
     if (layout !== lastLayoutMode) {
@@ -1119,7 +1128,7 @@
         // Back where the person was writing.
         if (tabChanged && state.searchDraft && draft === null) window.mbNtp.focusSearch();
       } else if (newTabShown !== null) {
-        // It covers the next page until that is drawn. This view gets small then.
+        // This view gets small once the next page is drawn.
         clearTimeout(newTabLeaves);
         newTabLeaves = setTimeout(leaveNewTab, 300);
       }
@@ -1152,7 +1161,11 @@
   function leaveNewTab() {
     clearTimeout(newTabLeaves);
     newTabLeaves = null;
-    if (!state.newTab) window.mbNtp.render(null, state.activeId);
+    if (state.newTab) return;
+    window.mbNtp.render(null, state.activeId);
+    renderHeight();
+    renderBookmarksBar();
+    scheduleTitlebarMetrics();
   }
 
   window.addEventListener("resize", function () {
