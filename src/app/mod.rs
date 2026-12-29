@@ -938,7 +938,7 @@ impl Browser {
         let is_private = storage_policy.is_ephemeral();
         // One of the windows with tabs does it.
         let leads = app.is_none() && beside.is_none_or(|b| !b.is_normal());
-        let look = app.as_ref().map_or_else(|| config.appearance.clone(), |_| config.appearance.of_app());
+        let look = config.appearance.of_window(app.is_some(), is_private).into_owned();
         let adblock = Rc::new(AdBlocker::new(config.adblock.enabled, &config.privacy.paused_sites));
         let tier = config.adblock.tier;
         adblock.set_cache_path(paths.filters_dir().join(adblock::tier_snapshot_filename(tier)));

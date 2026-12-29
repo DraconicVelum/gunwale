@@ -259,7 +259,7 @@ impl Browser {
             None => None,
         };
         let on_new_tab = is_new_tab(url);
-        let mut bar = if self.config.appearance.bookmarks_bar_visible(on_new_tab) && self.is_normal() {
+        let mut bar = if self.look().bookmarks_bar_visible(on_new_tab) {
             entries(&self.bookmark_folders, &self.bookmarks, None)
                 .take(BAR_ITEMS + 1)
                 .map(|entry| match entry {

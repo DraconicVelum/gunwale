@@ -29,8 +29,7 @@ impl Browser {
 
     /// The look of this window. The settings stay as they are for the others.
     pub(super) fn look(&self) -> std::borrow::Cow<'_, Appearance> {
-        use std::borrow::Cow;
-        if self.app.is_some() { Cow::Owned(self.config.appearance.of_app()) } else { Cow::Borrowed(&self.config.appearance) }
+        self.config.appearance.of_window(self.app.is_some(), self.is_private())
     }
 
     /// What the bar of the window says.

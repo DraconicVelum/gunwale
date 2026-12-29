@@ -858,7 +858,6 @@
     var a = state.appearance || {};
     var mode = a.bookmarksBarMode;
     var show = mode ? (mode === "always" || (mode === "newTab" && !!state.newTab)) : !!a.showBookmarksBar;
-    if (state.isPrivate) show = false;
     els.bookmarksBar.hidden = !show;
     if (!show) return;
     var pinnedGroups = Array.isArray(state.pinnedTabGroups) ? state.pinnedTabGroups : [];

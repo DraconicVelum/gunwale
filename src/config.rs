@@ -766,9 +766,14 @@ impl Appearance {
         }
     }
 
-    /// The look of a window with one site: a single row, whatever the other windows have.
-    pub fn of_app(&self) -> Self {
-        Self { layout: LayoutMode::Compact, bookmarks_bar_mode: BookmarksBarMode::Never, ..self.clone() }
+    /// The look of one window. A window with one site has a single row, whatever the other windows have,
+    /// and neither it nor a private one shows the bookmarks: no room is left for them there.
+    pub fn of_window(&self, one_site: bool, private: bool) -> Cow<'_, Self> {
+        if !one_site && !private {
+            return Cow::Borrowed(self);
+        }
+        let layout = if one_site { LayoutMode::Compact } else { self.layout };
+        Cow::Owned(Self { layout, bookmarks_bar_mode: BookmarksBarMode::Never, ..self.clone() })
     }
 
     /// What `Ctrl+B` does: show the tabs in a sidebar and go back to the layout
@@ -2361,6 +2366,28 @@ mod tests {
         a.bookmarks_bar_mode = BookmarksBarMode::Always;
         a.show_bookmarks_bar = true;
         assert_eq!(a.chrome_height(), without + a.bookmarks_bar_height());
+    }
+
+    /// #57: a private window left an empty row for a bar that it doesn't show.
+    #[test]
+    fn a_window_without_the_bookmarks_bar_leaves_no_room_for_it() {
+        for layout in [LayoutMode::Standard, LayoutMode::Compact, LayoutMode::SidebarLeft, LayoutMode::SidebarRight] {
+            for density in [Density::Comfortable, Density::Compact, Density::Spacious] {
+                let look = |bookmarks_bar_mode| Appearance { layout, density, bookmarks_bar_mode, ..Default::default() };
+                let (never, new_tab, always) =
+                    (look(BookmarksBarMode::Never), look(BookmarksBarMode::NewTab), look(BookmarksBarMode::Always));
+                let bare = never.chrome_height();
+                for a in [&never, &new_tab, &always] {
+                    for on_new_tab in [false, true] {
+                        assert_eq!(a.of_window(false, true).chrome_height_for(on_new_tab), bare, "private: {layout:?}");
+                        let bar = if a.bookmarks_bar_visible(on_new_tab) { a.bookmarks_bar_height() } else { 0 };
+                        assert_eq!(a.of_window(false, false).chrome_height_for(on_new_tab), bare + bar, "{layout:?}");
+                    }
+                }
+                assert_eq!(always.of_window(false, true).layout, layout, "only the bar is different");
+                assert_eq!(always.of_window(true, false).layout, LayoutMode::Compact);
+            }
+        }
     }
 
     #[test]
