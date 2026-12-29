@@ -17,6 +17,9 @@ under `results/`.
 Memory is sampled `--settle` seconds (default 6) after the state is reached, three
 samples, median.
 
+What the window shows while a page opens (light flashes between dark pages, and pictures drawn while nobody
+does anything) is a measurement of its own, on Windows: `first_paint.py`. It reads the window from the screen.
+
 ## Scenarios
 
 1. **Idle New Tab**: start, wait for the New Tab page, settle, sample (5 runs, median).

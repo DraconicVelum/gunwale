@@ -231,6 +231,10 @@ fn app_page() -> String {
             Some("/sign-in") => ("text/html", SIGN_IN_PAGE),
             Some("/second-step") => ("text/html", SECOND_STEP_PAGE),
             Some("/pushy") => ("text/html", PUSHY_PAGE),
+            Some("/no-colour") => {
+                std::thread::sleep(Duration::from_secs(1));
+                ("text/html", "a page that names no colour")
+            }
             Some("/p.svg") => ("image/svg+xml", "<svg xmlns='http://www.w3.org/2000/svg' width='60' height='60'><circle r='9'/></svg>"),
             _ => ("text/html", SAVED_PAGE),
         };
@@ -366,6 +370,7 @@ fn main() {
                     drawer(&window, &page, &mut check);
                     later_script(&page, &mut check);
                     drop(page);
+                    canvas(&host, &window, options, &mut check);
                     ads(|hooks| page_of_a_tab(&engine, &host, &window, &mut context, options, hooks), &mut check);
                     questions(|hooks| page_of_a_tab(&engine, &host, &window, &mut context, options, hooks), &mut check);
                     #[cfg(not(target_os = "macos"))]
@@ -1654,6 +1659,13 @@ fn seen_at(window: &Window, view: &WebView, x: f64) -> &'static str {
 /// The window as GTK draws it: the page is green.
 #[cfg(target_os = "linux")]
 fn seen_at(window: &Window, _: &WebView, x: f64) -> &'static str {
+    let [red, green, blue] = color_at(window, x);
+    if green > 200 && red < 40 && blue < 40 { "page" } else { "no page" }
+}
+
+/// The colour of the window, 400 points from its top.
+#[cfg(target_os = "linux")]
+fn color_at(window: &Window, x: f64) -> [u8; 3] {
     use gtk::prelude::WidgetExt;
     use tao::platform::unix::WindowExtUnix;
     let mut surface =
@@ -1665,7 +1677,65 @@ fn seen_at(window: &Window, _: &WebView, x: f64) -> &'static str {
     let row = surface.stride() as usize * 400;
     let data = surface.data().expect("nobody else has the picture");
     let pixel = &data[row + x as usize * 4..][..3];
-    if pixel[1] > 200 && pixel[0] < 40 && pixel[2] < 40 { "page" } else { "no page" }
+    [pixel[2], pixel[1], pixel[0]]
+}
+
+#[cfg(windows)]
+fn color_at(window: &Window, x: f64) -> [u8; 3] {
+    use windows::Win32::Graphics::Gdi::{GetDC, GetPixel, ReleaseDC};
+    let (corner, scale) = (window.inner_position().unwrap_or_default(), window.scale_factor());
+    // SAFETY: reads one point of the screen.
+    let color = unsafe {
+        let screen = GetDC(None);
+        let color = GetPixel(screen, corner.x + (x * scale) as i32, corner.y + (400.0 * scale) as i32);
+        ReleaseDC(None, screen);
+        color.0
+    };
+    let [red, green, blue, _] = color.to_le_bytes();
+    [red, green, blue]
+}
+
+#[cfg(target_os = "macos")]
+fn color_at(window: &Window, x: f64) -> [u8; 3] {
+    let corner = window.inner_position().unwrap_or_default().to_logical::<f64>(window.scale_factor());
+    let folder = tempfile::tempdir().expect("a folder for the picture");
+    let file = folder.path().join("point.bmp");
+    let place = format!("{},{},2,2", corner.x + x, corner.y + 400.0);
+    let _ = std::process::Command::new("/usr/sbin/screencapture").args(["-x", "-t", "bmp", "-R", &place]).arg(&file).status();
+    let picture = std::fs::read(&file).unwrap_or_default();
+    // Where the points begin is in the header.
+    let start = picture.get(10..14).map_or(0, |at| u32::from_le_bytes([at[0], at[1], at[2], at[3]]) as usize);
+    picture.get(start..start + 3).filter(|_| start > 0).map_or([1, 2, 3], |point| [point[2], point[1], point[0]])
+}
+
+/// Before the first page of a view arrives it has the colour of the theme: white flashed between two dark
+/// pages. A website that names no colour has to be white all the same.
+fn canvas(host: &WebViewHost, window: &Window, options: EngineOptions, check: &mut dyn FnMut(&str, &str, &str) -> i32) {
+    let (tell, told) = std::sync::mpsc::channel();
+    let builder = WebViewBuilder::new()
+        .with_bounds(wry::Rect {
+            position: tao::dpi::LogicalPosition::new(0, 0).into(),
+            size: LogicalSize::new(800, 600).into(),
+        })
+        .with_background_color((90, 0, 0, 255))
+        .with_url(app_page().replace("/one", "/no-colour"))
+        .with_on_page_load_handler(move |event, _| {
+            if matches!(event, wry::PageLoadEvent::Finished) {
+                tell.send(()).unwrap_or_default();
+            }
+        });
+    let page = host.build(window, platform::configure_builder(builder, options)).expect("the view of a website");
+    let name = |color: [u8; 3]| match color {
+        [60..=140, 0..=40, 0..=40] => "the theme".to_string(),
+        [240..=255, 240..=255, 240..=255] => "white".to_string(),
+        other => format!("{other:?}"),
+    };
+    wait_for(Duration::from_millis(700), || false);
+    check("a view without a page yet has the colour of the theme", &name(color_at(window, 600.0)), "the theme");
+    wait_for(Duration::from_secs(10), || told.try_recv().is_ok());
+    page.set_background_color((255, 255, 255, 255)).expect("the engine takes a colour");
+    wait_for(Duration::from_millis(700), || false);
+    check("a page that names no colour is white", &name(color_at(window, 600.0)), "white");
 }
 
 #[cfg(target_os = "macos")]
