@@ -765,6 +765,13 @@ fn platform_browser_roots() -> Vec<BrowserRoot> {
             path: l.join("Chromium").join("User Data"),
             flat_profile: false,
         });
+        roots.push(BrowserRoot {
+            slug: "helium",
+            name: "Helium",
+            family: BrowserFamily::Chromium,
+            path: l.join("imput").join("Helium").join("User Data"),
+            flat_profile: false,
+        });
         // Arc on Windows (MSIX package under %LOCALAPPDATA%\Packages\TheBrowserCompany.Arc_*).
         let packages = l.join("Packages");
         if let Ok(entries) = fs::read_dir(&packages) {
@@ -892,6 +899,20 @@ fn platform_browser_roots() -> Vec<BrowserRoot> {
             flat_profile: false,
         },
         BrowserRoot {
+            slug: "helium",
+            name: "Helium",
+            family: BrowserFamily::Chromium,
+            path: app_support.join("net.imput.helium"),
+            flat_profile: false,
+        },
+        BrowserRoot {
+            slug: "arc",
+            name: "Arc",
+            family: BrowserFamily::Chromium,
+            path: app_support.join("Arc").join("User Data"),
+            flat_profile: false,
+        },
+        BrowserRoot {
             slug: "firefox",
             name: "Mozilla Firefox",
             family: BrowserFamily::Gecko,
@@ -993,6 +1014,13 @@ fn browser_roots_in(home: &Path, config: &Path) -> Vec<BrowserRoot> {
             path: config.join("chromium"),
             flat_profile: false,
         },
+        BrowserRoot {
+            slug: "helium",
+            name: "Helium",
+            family: BrowserFamily::Chromium,
+            path: config.join("net.imput.helium"),
+            flat_profile: false,
+        },
         // Snap and Flatpak keep each app's files in a folder of its own.
         BrowserRoot {
             slug: "chromium",
@@ -1027,6 +1055,21 @@ fn browser_roots_in(home: &Path, config: &Path) -> Vec<BrowserRoot> {
             name: "Zen Browser",
             family: BrowserFamily::Gecko,
             path: home.join(".zen"),
+            flat_profile: false,
+        },
+        // New profiles since Zen 1.18.6.
+        BrowserRoot {
+            slug: "zen",
+            name: "Zen Browser",
+            family: BrowserFamily::Gecko,
+            path: config.join("zen"),
+            flat_profile: false,
+        },
+        BrowserRoot {
+            slug: "zen",
+            name: "Zen Browser",
+            family: BrowserFamily::Gecko,
+            path: home.join(".var/app/app.zen_browser.zen/.zen"),
             flat_profile: false,
         },
     ]
@@ -2428,6 +2471,9 @@ mod tests {
             "snap/firefox/common/.config/mozilla/firefox/d.default",
             ".var/app/org.mozilla.firefox/.mozilla/firefox/e.default",
             ".var/app/org.mozilla.firefox/config/mozilla/firefox/f.default",
+            ".zen/g.default",
+            ".config/zen/h.default",
+            ".var/app/app.zen_browser.zen/.zen/i.default",
         ] {
             let dir = home.path().join(profile);
             fs::create_dir_all(&dir).expect("profile");
@@ -2436,19 +2482,26 @@ mod tests {
         let chromium = home.path().join("snap/chromium/common/chromium/Default");
         fs::create_dir_all(&chromium).expect("profile");
         fs::write(chromium.join("Bookmarks"), b"{}").expect("bookmarks");
+        let helium = home.path().join(".config/net.imput.helium/Default");
+        fs::create_dir_all(&helium).expect("profile");
+        fs::write(helium.join("Bookmarks"), b"{}").expect("bookmarks");
 
         let found = scan_roots(browser_roots_in(home.path(), &home.path().join(".config")));
         let ids: Vec<&str> = found.iter().map(|b| b.id.as_str()).collect();
         assert_eq!(
             ids,
             [
+                "helium:default",
                 "chromium:default",
                 "firefox:a-default",
                 "firefox:b-default",
                 "firefox:c-default",
                 "firefox:d-default",
                 "firefox:e-default",
-                "firefox:f-default"
+                "firefox:f-default",
+                "zen:g-default",
+                "zen:h-default",
+                "zen:i-default"
             ]
         );
     }
