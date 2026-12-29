@@ -199,12 +199,21 @@ const SAVED_PAGE: &str = "<!doctype html><title>app</title><link rel=stylesheet 
 <img src=/p.svg style='width:60px;height:60px' alt='The boat'><a href=/tides>Tides</a>
 <input id=typed><script>document.getElementById('typed').value = 'SECRET'</script>";
 
-/// Says whether it can speak for the tab that opened it.
+/// Says whether it can speak for the tab that opened it, and closes when it is told to. Before that it can
+/// open a window of its own, as some do for the second step.
 const SIGN_IN_PAGE: &str = "<title>Sign in</title><script>
   var ear = window.webkit && webkit.messageHandlers && webkit.messageHandlers.ipc;
+  document.cookie = 'session=yes';
   opener.postMessage(ear || window.ofTheTab ? 'as the tab' : 'signed in', '*');
-  onmessage = function () { window.close() };
+  onmessage = function (e) {
+    if (e.data === 'second step') open('/second-step', 'second', 'width=300,height=200');
+    if (e.data === 'done') { document.title = 'Both steps'; document.cookie = 'steps=2' }
+    if (!e.data) window.close();
+  };
 </script>";
+const SECOND_STEP_PAGE: &str = "<title>Second step</title><script>opener.postMessage('done', '*'); window.close()</script>";
+/// Opens a window without a click.
+const PUSHY_PAGE: &str = "<title>Pushy</title><script>open('/one', 'popup', 'width=300,height=200')</script>";
 
 /// The address of a page on a server of this computer. A page without one can't change it.
 fn app_page() -> String {
@@ -219,6 +228,8 @@ fn app_page() -> String {
             Some("/s.css") => ("text/css", "h1 { color: rgb(1, 2, 3) }"),
             Some("/opener") => ("text/html", "<script>onmessage = function (e) { document.title = e.data + ' ' + new URL(e.origin).hostname }</script>"),
             Some("/sign-in") => ("text/html", SIGN_IN_PAGE),
+            Some("/second-step") => ("text/html", SECOND_STEP_PAGE),
+            Some("/pushy") => ("text/html", PUSHY_PAGE),
             Some("/p.svg") => ("image/svg+xml", "<svg xmlns='http://www.w3.org/2000/svg' width='60' height='60'><circle r='9'/></svg>"),
             _ => ("text/html", SAVED_PAGE),
         };
@@ -366,6 +377,15 @@ fn main() {
                     private_session(&host, &window, options, &mut check);
                     #[cfg(not(target_os = "macos"))]
                     popup(&engine, &view, &mut check);
+                    #[cfg(not(windows))]
+                    passkeys(
+                        |script| {
+                            let builder = WebViewBuilder::new_with_web_context(&mut context)
+                                .with_url(app_page().replace("127.0.0.1", "localhost"))
+                                .with_initialization_script(script);
+                            host.build(&window, platform::configure_builder(builder, options)).expect("a page")
+                        },
+                    );
                     #[cfg(target_os = "linux")]
                     wheel_at_the_edge(&view, &mut check);
                     #[cfg(target_os = "linux")]
@@ -1445,6 +1465,12 @@ fn ask(page: &WebView, script: &str) -> String {
     answer.unwrap_or_default()
 }
 
+/// As the browser answers a page that opens a window with a size, in a tab and in such a window.
+#[cfg(target_os = "macos")]
+fn open_window(url: String, features: wry::NewWindowFeatures) -> NewWindowResponse {
+    platform::open_popup(&url, &features, |builder| builder.with_new_window_req_handler(open_window))
+}
+
 /// A window to sign in talks with the page that opened it, says which site it is and closes when its page
 /// does. Until 1.0-b8 it was a tab here, and the site waited for an answer that never came (#9).
 #[cfg(target_os = "macos")]
@@ -1461,7 +1487,7 @@ fn popup(
     let titles = || {
         let windows = NSApplication::sharedApplication(main).windows();
         let shown = windows.iter().filter(|w| w.isVisible()).map(|w| w.title().to_string());
-        shown.filter(|title| title.contains("localhost") || title == "about:blank").collect::<Vec<_>>().join(", ")
+        shown.filter(|title| title.starts_with("http") || title == "about:blank").collect::<Vec<_>>().join(", ")
     };
     let site = app_page().replace("/one", "");
     let signs_in = site.replace("127.0.0.1", "localhost");
@@ -1473,7 +1499,7 @@ fn popup(
         .with_on_page_load_handler(move |_, _| {
             let _ = tell.send(());
         })
-        .with_new_window_req_handler(|url, features| platform::open_popup(&url, &features, |builder| builder));
+        .with_new_window_req_handler(open_window);
     let page = host.build(window, platform::configure_builder(builder, options)).expect("the page of a tab");
     engine.attach_tab(&page, failure_hooks(Told::default(), |_| {}));
     wait_for(Duration::from_secs(10), || told.try_iter().count() > 1);
@@ -1482,9 +1508,20 @@ fn popup(
     wait_for(Duration::from_secs(10), || titles().contains("Sign in"));
     check("a site opens a window of its own, with its name", &titles(), &format!("{signs_in} \u{2014} Sign in"));
     check("which talks with the page of the tab, and not as it", &ask(&page, "document.title"), "\"signed in localhost\"");
+    // Its own window goes on with the session, tells it and closes.
+    page.evaluate_script("signIn.postMessage('second step', '*')").expect("the page runs scripts");
+    wait_for(Duration::from_secs(10), || titles().contains("Both steps"));
+    check("and goes on in a second one", &titles(), &format!("{signs_in} \u{2014} Both steps"));
     page.evaluate_script("signIn.postMessage('', '*')").expect("the page runs scripts");
     wait_for(Duration::from_secs(5), || titles().is_empty());
     check("and closes when its page does", &format!("{}{}", titles(), ask(&page, "signIn.closed")), "true");
+    page.load_url(&format!("{signs_in}/one")).expect("the page loads");
+    wait_for(Duration::from_secs(10), || ask(&page, "document.title") == "\"app\"");
+    check("the tab is signed in then", &ask(&page, "document.cookie"), "\"session=yes; steps=2\"");
+    page.load_url(&format!("{site}/pushy")).expect("the page loads");
+    wait_for(Duration::from_secs(10), || ask(&page, "document.title") == "\"Pushy\"");
+    wait_for(Duration::from_secs(1), || !titles().is_empty());
+    check("a page that nobody clicked on opens none", &titles(), "");
     page.evaluate_script(OPEN_WINDOW).expect("the page runs scripts");
     wait_for(Duration::from_secs(5), || !titles().is_empty());
     check("an empty one says so", &titles(), "about:blank");
@@ -1492,6 +1529,35 @@ fn popup(
     let closed = platform::close_popups(&page) > 0;
     wait_for(Duration::from_secs(5), || titles().is_empty());
     check("and it closes with the window of its page", &format!("{closed}{}", titles()), "true");
+}
+
+/// What a site finds that asks for a passkey or a security key. It only tells, for now.
+#[cfg(not(windows))]
+fn passkeys(mut page: impl FnMut(&str) -> WebView) {
+    const ASK: &str = "(async function () {
+        var end = typeof PublicKeyCredential, key = { challenge: new Uint8Array(16), timeout: 3000 };
+        if (window.PublicKeyCredential) end += ' ' + await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+        if (!navigator.credentials) return end;
+        var user = { id: key.challenge, name: 'me', displayName: 'me' };
+        var made = Object.assign({ rp: { name: 'app' }, user: user, pubKeyCredParams: [{ type: 'public-key', alg: -7 }] }, key);
+        for (var ask of [['get', { publicKey: key }], ['create', { publicKey: made }]])
+            await navigator.credentials[ask[0]](ask[1]).then(
+                function () { end += ', ' + ask[0] + ': yes' },
+                function (e) { end += ', ' + ask[0] + ': ' + e.name + ' (' + e.message + ')' });
+        return end;
+    })().catch(function (e) { return 'failed: ' + e }).then(function (end) { window.said = end })";
+    let mut says = |script| {
+        let page = page(script);
+        wait_for(Duration::from_secs(10), || ask(&page, "document.title") == "\"app\"");
+        page.evaluate_script(ASK).expect("the page runs scripts");
+        let mut said = String::new();
+        wait_for(Duration::from_secs(20), || {
+            said = ask(&page, "window.said || ''");
+            said.len() > 2
+        });
+        said
+    };
+    println!("engine: note - passkeys as the engine has them: {}", says(""));
 }
 
 /// The tabs of a private window are one session, that no other window has. Each had one of its own until
