@@ -719,7 +719,7 @@ impl Browser {
                 }
             }
             ExtensionAct::Pin => {
-                self.change_extensions(|all| all.find_mut(id).map(|e| e.pinned = !e.pinned).is_some());
+                self.change_extensions(|all| all.find_mut(id).map(|e| e.pinned = mark == "on").is_some());
             }
             ExtensionAct::Remove => {
                 let removed = self.change_extensions(|all| {

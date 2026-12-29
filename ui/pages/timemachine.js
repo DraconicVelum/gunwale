@@ -318,6 +318,7 @@
     var watched = isWatched(d.name), never = isNever(d.name);
     var watch = action("star", watched ? "unwatch" : "watch", function () { ask("watch", { domain: d.name, on: !watched }); }, true);
     watch.classList.toggle("on", watched);
+    watch.setAttribute("aria-pressed", String(watched));
     watch.title = t("watchNote");
     var off = action("block", never ? "saveAgain" : "never", function () { ask("never", { domain: d.name, on: !never }); }, true);
     off.title = t("neverNote");
@@ -913,6 +914,7 @@
     var buttons = el("div", "tm-buttons");
     var pin = action("pin", s.pinned ? "unpin" : "pin", function () { ask("pinSession", { id: s.id, on: !s.pinned }, reload); });
     pin.classList.toggle("on", s.pinned);
+    pin.setAttribute("aria-pressed", String(s.pinned));
     buttons.append(
       pin,
       action("edit", "rename", function () {

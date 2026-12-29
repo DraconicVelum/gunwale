@@ -1128,6 +1128,11 @@ button.pill:hover {
   fill: currentColor;
 }
 
+/* Two pages are side by side: one half is filled. */
+#split-btn.on .icon :last-child {
+  fill: currentColor;
+}
+
 /* The store page of an extension is open. */
 #add-extension {
   color: var(--accent-text);

@@ -643,7 +643,7 @@ fn optional_buttons_show_only_when_chosen_and_when_they_can_do_something() {
         var pages = ["", "https://a.example/", "https://b.example/"].map(function (url, i) { return { id: i + 1, title: "T", state: "background", url: url }; });
         show(1, "", { tabs: pages, appearance: all }); same(el("split-btn").disabled, true, "the New Tab page is no half of the window");
         show(2, "https://a.example/", { tabs: pages.slice(0, 2), appearance: all }); same(el("split-btn").disabled, true, "nor the other half of a page");
-        show(2, "https://a.example/", { tabs: pages, appearance: all }); same(el("split-btn").disabled, false, "two pages");
+        show(2, "https://a.example/", { tabs: pages, appearance: all }); same([el("split-btn").disabled, el("split-btn").getAttribute("aria-pressed")], [false, "false"], "two pages");
         show(1, "https://a.example/", { tabs: tabs(1), appearance: { layout: "sidebarRight" } }); same(el("sidebar-toggle").hidden, false, "side tabs always have theirs");
         show(1, "https://a.example/", { tabs: tabs(1), zoom: 120 }); same(el("zoom").hidden, false, "another zoom level");
         show(1, "https://a.example/", { tabs: tabs(1), zoom: 120, appearance: { layout: "standard", toolbarButtons: { zoom: false } } });

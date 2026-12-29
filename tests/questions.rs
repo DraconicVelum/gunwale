@@ -208,3 +208,48 @@ fn an_extension_asks_in_the_same_box() {
         );
     }
 }
+
+/// Which ones are in the toolbar can be seen without reading, and a click changes only its own pin.
+#[test]
+fn a_pin_says_how_it_stands_and_changes_in_its_place() {
+    for language in ["en", "pt-BR", "fr", "ru"] {
+        run_in(
+            language,
+            r#"function list(on) {
+                 var item = function (id, pinned, enabled) {
+                   return { id: id, name: "Name " + id, icon: "", source: "own", enabled: enabled, pinned: pinned, asks: false, failed: false, may: [], granted: [] };
+                 };
+                 return { panel: "extensions", width: 340, runs: true, items: [item("a", on, true), item("b", false, true), item("c", true, false)] };
+               }
+               function pins() { return PANEL.querySelectorAll("button").filter(function (b) { return b.getAttribute("aria-pressed"); }); }
+               function state(pin) { return [pin.classList.contains("on"), pin.getAttribute("aria-pressed"), pin.title === MB.t("extensions.pinned")]; }
+               ov.show(list(false));
+               var pin = pins()[0];
+               same(pins().length, 2, "one that is off has no button in the toolbar");
+               same(PANEL.textContent === undefined || text(PANEL).indexOf(MB.t("extensions.off")) >= 0, true, "and says so");
+               same(state(pin), [false, "false", false]);
+               same(pin.getAttribute("aria-label"), "Name a: " + MB.t("extensions.notPinned"));
+               pin.focus();
+               sent = [];
+               pin.click();
+               same(state(pin), [true, "true", true], "at once");
+               same(messages("extension").map(function (m) { return [m.act, m.id, m.mark]; }), [["pin", "a", "on"]]);
+               ov.update(list(true));
+               same(pins()[0] === pin && document.activeElement === pin, true, "the same row, with the focus");
+               // Ten quick clicks, and the answers come after them.
+               for (var i = 0; i < 10; i++) pin.click();
+               same(state(pin), [true, "true", true]);
+               for (i = 0; i < 10; i++) ov.update(list(i % 2 === 1));
+               same(state(pin), [true, "true", true]);
+               same(pins()[0] === pin, true);
+               // Changed in another window.
+               ov.update(list(false));
+               same(state(pin), [false, "false", false]);
+               // Another list is drawn again.
+               var other = list(false);
+               other.items.pop();
+               ov.update(other);
+               same(pins()[0] === pin, false);"#,
+        );
+    }
+}

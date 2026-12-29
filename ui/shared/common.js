@@ -57,6 +57,37 @@
     };
   }
 
+  // The pin of an extension says how it stands and not what a click does: filled and pressed, or an outline.
+  // It changes at once. `send` tells the browser, and an answer to an older click changes nothing.
+  function pinButton(button, name, on, send) {
+    var wanted = null;
+    function show() {
+      button.classList.toggle("on", on);
+      button.setAttribute("aria-pressed", String(on));
+      button.title = t(on ? "extensions.pinned" : "extensions.notPinned");
+      button.setAttribute("aria-label", name + ": " + button.title);
+    }
+    button.addEventListener("click", function () {
+      on = wanted = !on;
+      show();
+      send(on);
+    });
+    show();
+    return function (now) {
+      if (wanted !== null && now !== wanted) return;
+      wanted = null;
+      if (now !== on) {
+        on = now;
+        show();
+      }
+    };
+  }
+
+  // What the lists of extensions show, but for the pins: while it is the same, no row is made again.
+  function extensionsShape(content) {
+    return JSON.stringify(content, function (key, value) { return key === "pinned" ? undefined : value; });
+  }
+
   // For the × of a row: who goes on clicking means each row that comes under the pointer. Only the
   // second click of a quick double click is left out.
   var lastClick = 0;
@@ -564,6 +595,8 @@
     t: t,
     plural: plural,
     single: single,
+    pinButton: pinButton,
+    extensionsShape: extensionsShape,
     eachRow: eachRow,
     percent: percent,
     applyI18n: applyI18n,

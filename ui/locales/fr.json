@@ -2060,8 +2060,8 @@
     "asks": "Demande plus d’accès",
     "off": "Désactivée",
     "refused": "N’a pas démarré",
-    "pin": "Épingler à la barre d’outils",
-    "unpin": "Retirer de la barre d’outils",
+    "pinned": "Épinglé à la barre d’outils",
+    "notPinned": "Pas épinglé à la barre d’outils",
     "may": {
       "everywhere": "Lire et modifier tout sur tous les sites, y compris ce que vous saisissez",
       "sites": "Lire et modifier tout sur ces sites :",

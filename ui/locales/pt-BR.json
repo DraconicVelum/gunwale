@@ -2060,8 +2060,8 @@
     "asks": "Pede mais acesso",
     "off": "Desativada",
     "refused": "Não iniciou",
-    "pin": "Fixar na barra de ferramentas",
-    "unpin": "Desafixar da barra de ferramentas",
+    "pinned": "Fixado na barra de ferramentas",
+    "notPinned": "Não fixado na barra de ferramentas",
     "may": {
       "everywhere": "Ler e alterar tudo em todos os sites, inclusive o que você digita",
       "sites": "Ler e alterar tudo nestes sites:",

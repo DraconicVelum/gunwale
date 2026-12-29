@@ -2666,6 +2666,7 @@
   SECTIONS.extensions = function () {
     var known = null; // what Rust said last
     var open = null; // the one whose rights are shown
+    var pins = new Map(), shape = "";
 
     function act(what, id) { MB.send({ cmd: "extension", act: what, id: id || "", mark: "" }); }
     function mb(n) { return { mb: n < 1 ? "< 1" : Math.round(n) }; }
@@ -2701,8 +2702,11 @@
       what.setAttribute("aria-expanded", String(open === e.id));
       tools.appendChild(what);
       if (e.enabled) {
-        var pin = iconButton("pin", e.pinned ? "extensions.unpin" : "extensions.pin", function () { act("pin", e.id); });
-        pin.setAttribute("aria-pressed", String(e.pinned));
+        var pin = button("row-action");
+        pin.appendChild(icon("pin"));
+        pins.set(e.id, MB.pinButton(pin, e.name, e.pinned, function (on) {
+          MB.send({ cmd: "extension", act: "pin", id: e.id, mark: on ? "on" : "off" });
+        }));
         tools.appendChild(pin);
         if (e.options && known.runs) {
           tools.appendChild(iconButton("edit", "settings.extensions.options", function () { act("options", e.id); }));
@@ -2762,6 +2766,7 @@
       if (!known) return; // a private window is told nothing
       $("extension-group").hidden = false;
       var list = $("extension-list");
+      pins.clear();
       list.replaceChildren.apply(list, known.items.map(buildRow));
       if (!known.items.length) list.appendChild(el("p", "empty", MB.t("settings.extensions.empty")));
       $("extensions-wait").hidden = !known.waits;
@@ -2784,7 +2789,11 @@
 
     handlers.extensions = function (msg) {
       known = msg.extensions;
-      render();
+      var next = MB.extensionsShape(known);
+      // Only pins changed: every row stays, with the focus that it has.
+      if (shape === next) known.items.forEach(function (e) { if (pins.has(e.id)) pins.get(e.id)(e.pinned); });
+      else render();
+      shape = next;
     };
 
     return { render: render, show: function () { act("measure"); } };

@@ -1182,6 +1182,11 @@ body::after {
   overflow-wrap: anywhere;
 }
 
+/* Pinned: the pin is filled, too. */
 .workspace .icon-btn.on {
   color: var(--accent-text);
+}
+
+.workspace .icon-btn.on .icon {
+  fill: currentColor;
 }

@@ -1571,7 +1571,7 @@
     timeMachine: { render: renderTimeMachine, fade: true },
     workspaces: { render: renderWorkspaces, fade: true },
     webApps: { render: renderWebApps, fade: true },
-    extensions: { render: renderExtensions, fade: true },
+    extensions: { render: renderExtensions, patch: patchExtensions, fade: true },
   };
 
   // ------------------------------------------------------------------
@@ -1799,7 +1799,7 @@
     function act(what, id, mark) { MB.send({ cmd: "extension", act: what, id: id || "", mark: mark || "" }); }
     var t = function (key, vars) { return MB.t("extensions." + key, vars); };
     var body = el("div", "body");
-    refs = {};
+    refs = { shape: MB.extensionsShape(content), pins: new Map() };
 
     // The engine reads this once, when it starts.
     function askRestart() {
@@ -1884,6 +1884,13 @@
     return list;
   }
 
+  // Only pins changed: the list keeps its place, its focus and its scrolling.
+  function patchExtensions(content) {
+    if (!refs.pins || refs.shape !== MB.extensionsShape(content)) return false;
+    content.items.forEach(function (e) { if (refs.pins.has(e.id)) refs.pins.get(e.id)(e.pinned); });
+    return true;
+  }
+
   function extensionRow(e, runs, act) {
     var row = el("div", "workspace");
     var state = e.asks ? "asks" : !e.enabled ? "off" : e.failed ? "refused" : "";
@@ -1896,9 +1903,9 @@
     if (state) use.appendChild(el("span", e.asks ? "row-detail is-active" : "row-detail", MB.t("extensions." + state)));
     row.appendChild(use);
     if (e.enabled) {
-      var pin = iconButton("pin", e.pinned ? "extensions.unpin" : "extensions.pin", function () { act("pin", e.id); });
-      pin.classList.toggle("on", e.pinned);
-      pin.setAttribute("aria-pressed", String(e.pinned));
+      var pin = button("icon-btn");
+      pin.appendChild(icon("pin"));
+      refs.pins.set(e.id, MB.pinButton(pin, e.name, e.pinned, function (on) { act("pin", e.id, on ? "on" : "off"); }));
       row.appendChild(pin);
     }
     return row;

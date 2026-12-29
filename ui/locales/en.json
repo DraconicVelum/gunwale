@@ -2060,8 +2060,8 @@
     "asks": "Asks for more",
     "off": "Off",
     "refused": "Didn't start",
-    "pin": "Pin to the toolbar",
-    "unpin": "Unpin from the toolbar",
+    "pinned": "Pinned to the toolbar",
+    "notPinned": "Not pinned to the toolbar",
     "may": {
       "everywhere": "Read and change everything on every site, including what you type",
       "sites": "Read and change everything on these sites:",

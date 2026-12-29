@@ -1004,6 +1004,7 @@ pub enum ExtensionAct {
     Review,
     Enable,
     Disable,
+    /// `mark` is `on` for a button in the toolbar.
     Pin,
     Remove,
     /// What the person allowed it later. `mark` is the right.

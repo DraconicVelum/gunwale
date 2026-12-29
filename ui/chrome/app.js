@@ -711,6 +711,7 @@
     els.timeMachine.classList.toggle("has-snapshots", !!state.hasSnapshots);
     els.splitBtn.hidden = !tb.splitView;
     els.splitBtn.classList.toggle("on", !!state.split);
+    els.splitBtn.setAttribute("aria-pressed", String(!!state.split));
     els.splitBtn.disabled = !state.split && splitPartner({ id: state.activeId }) === null;
     setTip(els.splitBtn, els.splitBtn.disabled ? MB.t("chrome.splitNeedsTwo") : MB.withKeys(MB.t("chrome.splitView"), "toggle-split"));
     els.tabCount.hidden = !tb.tabCount;

@@ -1376,8 +1376,13 @@ a.kv {
   opacity: 0.45;
 }
 
+/* Pinned: the pin is filled, too. */
 .row-action[aria-pressed="true"] {
   color: var(--accent-text);
+}
+
+.row-action[aria-pressed="true"] .icon {
+  fill: currentColor;
 }
 
 .rights {
