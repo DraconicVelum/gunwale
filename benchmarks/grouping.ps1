@@ -18,10 +18,17 @@ function Get-Rows {
     $root = [Windows.Automation.AutomationElement]::RootElement
     $here = [Windows.Automation.TreeScope]::Children
     $all = [Windows.Automation.Condition]::TrueCondition
+    $walker = [Windows.Automation.TreeWalker]::ControlViewWalker
     foreach ($window in $root.FindAll($here, $all)) {
         if ($window.Current.Name -notmatch "Task Manager") { continue }
         foreach ($row in $window.FindAll([Windows.Automation.TreeScope]::Descendants, $all)) {
-            if ($row.Current.Name -match "gunwale|webview2") { $row.Current.Name }
+            if ($row.Current.Name -notmatch "gunwale|webview2") { continue }
+            # The rows that hold it, up to the window.
+            $path = @("$($row.Current.Name) [$($row.Current.LocalizedControlType)]")
+            for ($up = $walker.GetParent($row); $up -and $up -ne $window; $up = $walker.GetParent($up)) {
+                if ($up.Current.Name) { $path += "$($up.Current.Name) [$($up.Current.LocalizedControlType)]" }
+            }
+            $path -join " < "
         }
     }
     Stop-Process -Name taskmgr -Force -ErrorAction SilentlyContinue
