@@ -136,8 +136,7 @@ mod windows_pipe {
     use std::path::Path;
     use std::time::{Duration, Instant};
 
-    use aes_gcm::aead::OsRng;
-    use aes_gcm::aead::rand_core::RngCore;
+    use aes_gcm::aead::Generate;
     use windows::Win32::Foundation::{
         ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL, LocalFree,
     };
@@ -225,7 +224,7 @@ mod windows_pipe {
     }
 
     fn new_name() -> String {
-        format!("{}-{:016x}{:016x}", crate::branding::APP_ID, OsRng.next_u64(), OsRng.next_u64())
+        format!("{}-{:016x}{:016x}", crate::branding::APP_ID, u64::generate(), u64::generate())
     }
 
     fn pipe_path(name: &str) -> String {

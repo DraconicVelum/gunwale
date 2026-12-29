@@ -14,7 +14,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use aes_gcm::aead::rand_core::RngCore;
+use aes_gcm::aead::Generate;
 use serde::Serialize;
 
 use crate::downloader::{SpeedTracker, part_path_for};
@@ -274,7 +274,7 @@ pub fn save_secret(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let name = path.file_name().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "no file name"))?;
     let mut hidden = std::ffi::OsString::from(".");
     hidden.push(name);
-    let beside = path.with_file_name(hidden).with_extension(format!("{:016x}.tmp", aes_gcm::aead::OsRng.next_u64()));
+    let beside = path.with_file_name(hidden).with_extension(format!("{:016x}.tmp", u64::generate()));
     let written = create_new(&beside, true)
         .and_then(|mut file| file.write_all(bytes).and_then(|()| file.sync_all()))
         .and_then(|()| std::fs::rename(&beside, path));

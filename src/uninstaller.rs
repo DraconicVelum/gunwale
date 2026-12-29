@@ -12,8 +12,7 @@ use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use aes_gcm::aead::OsRng;
-use aes_gcm::aead::rand_core::RngCore;
+use aes_gcm::aead::Generate;
 
 use crate::branding;
 use crate::config::Paths;
@@ -238,7 +237,7 @@ fn start_cleanup(cleanup: Cleanup) -> Result<PathBuf, UninstallError> {
     let ending = if cfg!(windows) { "cmd" } else { "sh" };
     // Everybody can write to that folder on some systems: nobody knows the name before the file is
     // there, and nobody else can read or change it then.
-    let name = format!("{}-uninstall-{:016x}.{ending}", env!("CARGO_PKG_NAME"), OsRng.next_u64());
+    let name = format!("{}-uninstall-{:016x}.{ending}", env!("CARGO_PKG_NAME"), u64::generate());
     let file = std::env::temp_dir().join(&name);
     let (text, mut command) = if cfg!(windows) {
         let mut command = Command::new(system32("cmd.exe"));
