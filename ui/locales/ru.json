@@ -867,6 +867,8 @@
       "offerSave": "Предлагать сохранять новые пароли",
       "rememberForms": "Подсказывать то, что вы вводите в формы",
       "rememberFormsHint": "Имена, адреса и другой текст, введённый на сайтах. Хранится на этом устройстве, вне сейфа и без шифрования.",
+      "passkeys": "Ключи доступа и ключи безопасности",
+      "passkeysHint": "Они пока не работают в {app} в этой системе. Сайты узнают об этом и предлагают другой способ входа: пароль, код или телефон.",
       "paymentsEnabled": "Платёжные карты",
       "contactsEnabled": "Адреса и контакты",
       "documentsEnabled": "Документы и данные для поездок",
@@ -965,7 +967,8 @@
       "scripts": "tampermonkey greasemonkey violentmonkey stylus userscript юзерскрипт расширение дополнение плагин",
       "memory": "озу ram мб оперативная расход заморозить медленно",
       "machine": "история архив версии git различия копия офлайн хранилище",
-      "extensions": "расширение плагин дополнение аддон crx webstore разработчик ublock bitwarden dark reader"
+      "extensions": "расширение плагин дополнение аддон crx webstore разработчик ublock bitwarden dark reader",
+      "passkeys": "passkey touch id отпечаток yubikey fido webauthn 2fa двухфакторная двухэтапная проверка вход"
     },
     "tabs": {
       "sleeping": "Спящие вкладки",

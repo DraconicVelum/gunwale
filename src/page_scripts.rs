@@ -409,6 +409,17 @@ pub fn parse_sleep_probe(json: &str) -> Option<SleepProbe> {
 pub const LEAVE_FULL_SCREEN: &str = "(function(d){if(d.fullscreenElement)d.exitFullscreen().catch(function(){});\
 else if(d.webkitFullscreenElement)d.webkitExitFullscreen()})(document)";
 
+/// WebKit on macOS shows passkeys and security keys to every site, and refuses each request without a word in a
+/// program that Apple has not approved as a browser for them. The site takes that for a "no" of the person and
+/// waits. One that finds none offers its other ways, and one that asks anyway is told that there are none.
+pub const HIDE_PASSKEYS: &str = r#"(function(){"use strict";
+["PublicKeyCredential","AuthenticatorResponse","AuthenticatorAttestationResponse","AuthenticatorAssertionResponse"]
+.forEach(function(name){delete window[name]});
+var way=window.CredentialsContainer&&CredentialsContainer.prototype;
+if(way)["get","create"].forEach(function(name){var own=way[name];way[name]=function(options){
+return options&&options.publicKey?Promise.reject(new DOMException("The operation is not supported.","NotSupportedError"))
+:own.apply(this,arguments)}})})()"#;
+
 /// WebKit without compositing leaves a `<video>` that fills the screen black: it counts on a layer
 /// that nobody draws then (`RenderVideo::paintReplaced`). An element around a video is drawn, and most
 /// sites use one; the engine's own controls and an address of a video don't. While such a video fills the

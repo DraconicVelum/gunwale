@@ -120,6 +120,8 @@ use crate::timemachine::files::PageFiles;
 
 /// Popups use wry's handler (WebView2 opens real popups with `window.opener`).
 pub const NATIVE_POPUPS: bool = false;
+/// WebView2 leaves passkeys and security keys to Windows, which asks for them.
+pub const HIDE_PASSKEYS: &str = "";
 /// `DownloadStarting` tells about each download, see `windows_downloads`.
 pub const NATIVE_DOWNLOADS: bool = true;
 

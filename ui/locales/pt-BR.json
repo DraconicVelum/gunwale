@@ -867,6 +867,8 @@
       "offerSave": "Oferecer para salvar novas senhas",
       "rememberForms": "Sugerir o que você digita em formulários",
       "rememberFormsHint": "Nomes, endereços e outros textos digitados em sites. Ficam neste dispositivo, fora do cofre e sem criptografia.",
+      "passkeys": "Chaves de acesso e chaves de segurança",
+      "passkeysHint": "Ainda não funcionam no {app} neste sistema. Os sites são avisados disso e oferecem outra forma de entrar: sua senha, um código ou seu celular.",
       "paymentsEnabled": "Cartões de pagamento",
       "contactsEnabled": "Endereços e contatos",
       "documentsEnabled": "Documentos e dados de viagem",
@@ -965,7 +967,8 @@
       "scripts": "tampermonkey greasemonkey violentmonkey stylus userscript extensão complemento plugin",
       "memory": "ram mb consumo uso dormir congelar lento",
       "machine": "histórico arquivo versões git diferença cópia offline armazenamento espaço",
-      "extensions": "extensão plugin complemento addon crx webstore descompactada desenvolvedor ublock bitwarden dark reader"
+      "extensions": "extensão plugin complemento addon crx webstore descompactada desenvolvedor ublock bitwarden dark reader",
+      "passkeys": "passkey touch id digital impressão yubikey fido webauthn 2fa dois fatores duas etapas verificação login entrar"
     },
     "tabs": {
       "sleeping": "Abas suspensas",

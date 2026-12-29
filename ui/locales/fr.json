@@ -867,6 +867,8 @@
       "offerSave": "Proposer d’enregistrer les nouveaux mots de passe",
       "rememberForms": "Suggérer ce que vous saisissez dans les formulaires",
       "rememberFormsHint": "Noms, adresses et autres textes saisis sur des sites. Ils restent sur cet appareil, hors du coffre et sans chiffrement.",
+      "passkeys": "Clés d’accès et clés de sécurité",
+      "passkeysHint": "Elles ne fonctionnent pas encore dans {app} sur ce système. Les sites en sont informés et proposent un autre moyen de se connecter : votre mot de passe, un code ou votre téléphone.",
       "paymentsEnabled": "Cartes de paiement",
       "contactsEnabled": "Adresses et contacts",
       "documentsEnabled": "Documents et informations de voyage",
@@ -965,7 +967,8 @@
       "scripts": "tampermonkey greasemonkey violentmonkey stylus userscript extension module complémentaire plugin",
       "memory": "ram mo mémoire vive consommation suspendre lent",
       "machine": "historique archive versions git différences copie hors ligne stockage",
-      "extensions": "extension plugin module complémentaire addon crx webstore développeur ublock bitwarden dark reader"
+      "extensions": "extension plugin module complémentaire addon crx webstore développeur ublock bitwarden dark reader",
+      "passkeys": "passkey touch id empreinte yubikey fido webauthn 2fa deux facteurs deux étapes validation connexion"
     },
     "tabs": {
       "sleeping": "Onglets en veille",

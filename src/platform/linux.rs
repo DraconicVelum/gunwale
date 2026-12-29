@@ -59,6 +59,8 @@ use crate::timemachine::files::PageFiles;
 
 /// WebKitGTK popups are created natively (see [`Engine::attach_tab`]).
 pub const NATIVE_POPUPS: bool = true;
+/// WebKitGTK shows no passkeys to a page.
+pub const HIDE_PASSKEYS: &str = "";
 /// Downloads are handled natively on the shared context.
 pub const NATIVE_DOWNLOADS: bool = true;
 

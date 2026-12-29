@@ -1042,7 +1042,7 @@ impl Views {
                 let mut builder =
                     builder.with_devtools(true).with_initialization_script_for_main_only(shortcuts, true);
                 // Performance rule: inject zero bytes when a script is empty. In frames too.
-                for script in [privacy_script, video_script].into_iter().filter(|script| !script.is_empty()) {
+                for script in [privacy_script, video_script, platform::HIDE_PASSKEYS].into_iter().filter(|script| !script.is_empty()) {
                     builder = builder.with_initialization_script(script);
                 }
                 if !self.is_private && inject_login_detector {

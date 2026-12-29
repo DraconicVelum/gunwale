@@ -61,6 +61,9 @@ use crate::memory::{PageMemory, Pressure};
 use crate::timemachine::files::PageFiles;
 
 pub const NATIVE_POPUPS: bool = false;
+/// Goes with the entitlement `com.apple.developer.web-browser.public-key-credential`, which Apple gives to
+/// the account of an organization on request. Without it no passkey and no security key works here.
+pub const HIDE_PASSKEYS: &str = crate::page_scripts::HIDE_PASSKEYS;
 pub const NATIVE_DOWNLOADS: bool = false;
 
 /// Whether the downloads of the engine go on when their window closed, and still tell their end.

@@ -867,6 +867,8 @@
       "offerSave": "Offer to save new passwords",
       "rememberForms": "Suggest what you type in forms",
       "rememberFormsHint": "Names, addresses and other text typed on websites. It is kept on this device, outside the vault and not encrypted.",
+      "passkeys": "Passkeys and security keys",
+      "passkeysHint": "They don't work in {app} on this system yet. Websites are told so, and offer another way to sign in: your password, a code or your phone.",
       "paymentsEnabled": "Payment cards",
       "contactsEnabled": "Addresses and contacts",
       "documentsEnabled": "Documents and travel details",
@@ -965,7 +967,8 @@
       "scripts": "tampermonkey greasemonkey violentmonkey stylus userscript user script extension add-on plugin",
       "memory": "ram mb usage suspend discard freeze slow",
       "machine": "snapshot history archive versions git diff backup offline copy storage",
-      "extensions": "extension plugin add-on addon crx webstore unpacked developer ublock bitwarden dark reader"
+      "extensions": "extension plugin add-on addon crx webstore unpacked developer ublock bitwarden dark reader",
+      "passkeys": "passkey touch id fingerprint yubikey fido webauthn 2fa two-factor two-step verification sign in"
     },
     "tabs": {
       "sleeping": "Sleeping tabs",

@@ -385,6 +385,7 @@ fn main() {
                                 .with_initialization_script(script);
                             host.build(&window, platform::configure_builder(builder, options)).expect("a page")
                         },
+                        &mut check,
                     );
                     #[cfg(target_os = "linux")]
                     wheel_at_the_edge(&view, &mut check);
@@ -1531,9 +1532,10 @@ fn popup(
     check("and it closes with the window of its page", &format!("{closed}{}", titles()), "true");
 }
 
-/// What a site finds that asks for a passkey or a security key. It only tells, for now.
+/// WebKit on macOS shows passkeys to every site and refuses each request in a program without Apple's
+/// permission: the site waited for a window that never came. Where none works a site has to find none.
 #[cfg(not(windows))]
-fn passkeys(mut page: impl FnMut(&str) -> WebView) {
+fn passkeys(mut page: impl FnMut(&str) -> WebView, check: &mut dyn FnMut(&str, &str, &str) -> i32) {
     const ASK: &str = "(async function () {
         var end = typeof PublicKeyCredential, key = { challenge: new Uint8Array(16), timeout: 3000 };
         if (window.PublicKeyCredential) end += ' ' + await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
@@ -1558,6 +1560,9 @@ fn passkeys(mut page: impl FnMut(&str) -> WebView) {
         said
     };
     println!("engine: note - passkeys as the engine has them: {}", says(""));
+    let refusal = "NotSupportedError (The operation is not supported.)";
+    let none = if cfg!(target_os = "macos") { format!("\"undefined, get: {refusal}, create: {refusal}\"") } else { "\"undefined\"".into() };
+    check("a site finds no passkey where none works", &says(platform::HIDE_PASSKEYS), &none);
 }
 
 /// The tabs of a private window are one session, that no other window has. Each had one of its own until

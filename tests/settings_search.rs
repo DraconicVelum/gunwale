@@ -180,6 +180,8 @@ fn the_words_that_people_know_find_the_row() {
         ("pt-BR", "extensão", extensions),
         ("en", "addon", extensions),
         ("ru", "плагин", extensions),
+        ("en", "touch id", "settings.autofill.passkeys"),
+        ("pt-BR", "passkey", "settings.autofill.passkeys"),
         ("en", "ram", memory),
         // Not "enquadramento".
         ("pt-BR", "ram", memory),
