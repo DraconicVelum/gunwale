@@ -58,6 +58,8 @@ pub enum LoadEnd {
     Done,
     /// Stopped on purpose, by the user or by another load.
     Cancelled,
+    /// The server wants a password. The engine loads the address again after the answer, whatever that is.
+    SignIn,
     /// Either stopped on purpose or cut by the network: the engine uses one word for both.
     /// Only the second one brings up the engine's error page (see [`LoadTracker::error_page`]).
     Aborted,
@@ -147,7 +149,7 @@ impl LoadTracker {
     pub fn finished(&mut self, engine_id: u64, end: LoadEnd) -> Option<(String, LoadId)> {
         let load = self.current.take_if(|l| l.engine_id == engine_id)?;
         let failed = match end {
-            LoadEnd::Done | LoadEnd::Cancelled => false,
+            LoadEnd::Done | LoadEnd::Cancelled | LoadEnd::SignIn => false,
             LoadEnd::Aborted => load.error_page,
             LoadEnd::Failed => true,
         };
@@ -316,6 +318,20 @@ mod tests {
         t.started(4, PAGE);
         t.finished(4, LoadEnd::Done);
         assert!(!t.is_own_retry(5, PAGE));
+    }
+
+    /// The engine shows an empty page of its own under the question and loads the address again after it.
+    /// Refused as a retry of its own, the right password brought no page.
+    #[test]
+    fn the_load_after_a_password_is_not_refused() {
+        let mut t = LoadTracker::default();
+        t.started(1, PAGE);
+        t.error_page(1);
+        assert!(t.finished(1, LoadEnd::SignIn).is_none(), "nothing failed yet");
+        assert!(!t.is_own_retry(2, PAGE));
+        t.started(2, PAGE);
+        t.error_page(2);
+        assert!(t.finished(2, LoadEnd::Failed).is_some(), "refused, and the server has nothing to show");
     }
 
     #[test]
