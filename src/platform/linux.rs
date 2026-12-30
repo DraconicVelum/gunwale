@@ -300,6 +300,7 @@ pub(super) fn with_files_at_start(command: &mut std::process::Command) {
 /// Programs that this one starts must not get what is set here: see `update::as_launched`.
 pub fn prepare_environment(hardware_acceleration: bool, data_dir: &Path) {
     allow_more_files();
+    keep_no_freed_memory();
     let graphics_card = has_graphics_card(Path::new("/dev"));
     if !hardware_acceleration || !graphics_card {
         // SAFETY: called first thing in `main`, while the process is still
@@ -340,6 +341,21 @@ fn keep_opengl_out(data_dir: &Path, graphics_card: bool) {
 
 /// Databases the engine creates in the profile, readable by the group unless they exist already.
 pub const ENGINE_DATABASES: &[&str] = &["cookies", "hsts-storage.sqlite"];
+
+/// What was freed goes back at once. The C library lets its limit grow with the largest piece that it
+/// ever gave back, and `malloc_trim` leaves the end of each thread's memory alone: a thread that had read
+/// the blocker's lists left 20 MB behind until the program ended.
+fn keep_no_freed_memory() {
+    #[cfg(target_env = "gnu")]
+    {
+        unsafe extern "C" {
+            fn mallopt(what: i32, value: i32) -> i32;
+        }
+        const M_TRIM_THRESHOLD: i32 = -1;
+        // SAFETY: takes no pointers and may be called at any time.
+        unsafe { mallopt(M_TRIM_THRESHOLD, 128 * 1024) };
+    }
+}
 
 /// Give the memory this process freed back to the system. The C library keeps it otherwise:
 /// about 10 MB once the window is up.
@@ -2754,6 +2770,37 @@ fn pressure_in(meminfo: &str) -> Pressure {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// In a process of its own: the memory of the other tests would be counted too.
+    #[cfg(target_env = "gnu")]
+    #[test]
+    fn what_a_thread_freed_goes_back_to_the_system() {
+        const ALONE: &str = "MB_TEST_FREED_MEMORY";
+        if std::env::var_os(ALONE).is_none() {
+            let name = "what_a_thread_freed_goes_back_to_the_system";
+            let run = std::process::Command::new(std::env::current_exe().unwrap()).arg(name).env(ALONE, "1").output();
+            let run = run.unwrap();
+            let said = String::from_utf8_lossy(&run.stdout);
+            return assert!(run.status.success() && said.contains("1 passed"), "{said}");
+        }
+        let private_mb = || {
+            let all = std::fs::read_to_string("/proc/self/smaps_rollup").unwrap();
+            let line = all.lines().find(|l| l.starts_with("Private_Dirty:")).unwrap();
+            line.split_whitespace().nth(1).unwrap().parse::<usize>().unwrap() / 1024
+        };
+        keep_no_freed_memory();
+        let before = private_mb();
+        std::thread::spawn(|| {
+            // The large piece is what let the limit of the C library grow.
+            drop(vec![1u8; 30 << 20]);
+            let texts: Vec<String> = (0..150_000).map(|n| format!("a rule of the blocker with the number {n:040}")).collect();
+            assert_eq!(texts.len(), 150_000);
+        })
+        .join()
+        .unwrap();
+        let after = private_mb();
+        assert!(after < before + 15, "{before} MB before and {after} after");
+    }
 
     #[test]
     fn american_keys_by_number() {
