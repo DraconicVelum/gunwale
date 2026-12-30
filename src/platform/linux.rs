@@ -48,7 +48,7 @@ use super::update::as_launched;
 use super::{
     AddressWatch, ClearKinds, Cut, DownloadHooks, EngineOptions, Enough, FilesDone, LinkClick, MemoryDone, NativeFilterFn, PageText,
     PLATE, PictureDone, PrivacyRequestPolicy, TabHooks, TabSignal,
-    TitlebarMetrics, WebContextMenuInfo, WindowEventSignal, WindowThemeColors, linux_chooser, linux_copy, linux_egl,
+    TitlebarMetrics, WebContextMenuInfo, WindowEventSignal, WindowThemeColors, linux_chooser, linux_copy, linux_egl, linux_nvidia,
     linux_questions::{self, PermissionAnswers},
 };
 use crate::adblock::NativeFilter;
@@ -302,11 +302,15 @@ pub fn prepare_environment(hardware_acceleration: bool, data_dir: &Path) {
     allow_more_files();
     keep_no_freed_memory();
     let graphics_card = has_graphics_card(Path::new("/dev"));
-    if !hardware_acceleration || !graphics_card {
+    let instead = if hardware_acceleration && graphics_card { linux_nvidia::instead_of_the_card() } else { None };
+    if !hardware_acceleration || !graphics_card || instead == Some(linux_nvidia::Instead::NoCard) {
         // SAFETY: called first thing in `main`, while the process is still
         // single-threaded, so no other thread can be reading the environment.
         unsafe { std::env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1") };
         keep_opengl_out(data_dir, graphics_card);
+    } else if instead.is_some() {
+        // SAFETY: as above. NVIDIA's driver, which has just been asked, leaves no thread behind.
+        unsafe { std::env::set_var(linux_nvidia::IN_MEMORY, "1") };
     }
 }
 

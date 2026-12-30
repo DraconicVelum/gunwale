@@ -103,6 +103,8 @@ mod linux_engine_end;
 #[cfg(target_os = "linux")]
 mod linux_lists;
 #[cfg(target_os = "linux")]
+mod linux_nvidia;
+#[cfg(target_os = "linux")]
 mod linux_questions;
 #[cfg(target_os = "linux")]
 pub use keyring::keyring;
