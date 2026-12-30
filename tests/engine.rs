@@ -1852,7 +1852,8 @@ fn steady_cursor(window: &Window, view: &WebView, check: &mut dyn FnMut(&str, &s
     // Without a picture the engine could still look at it 60 times a second.
     let before = switches();
     wait_for(Duration::from_secs(2), || false);
-    let looked = switches() - before;
+    // A process that ended meanwhile takes its number with it.
+    let looked = switches().saturating_sub(before);
     println!("engine: note - a cursor at rest: the pages worked {looked} times in 2 s");
     check("nor is it looked at", &(looked < 60).to_string(), "true");
     platform::rest_caret(false);

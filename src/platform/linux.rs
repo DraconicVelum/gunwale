@@ -808,6 +808,29 @@ pub fn before_website(theme: wry::RGBA) -> wry::RGBA {
     theme
 }
 
+/// WebKit asks a page that comes to fill the screen for a new picture, and waits for it. Before 2.52 a
+/// page without compositing that has nothing new to draw never answers.
+fn draws_when_asked() -> bool {
+    // SAFETY: they only read numbers.
+    unsafe { (wk::webkit_get_major_version(), wk::webkit_get_minor_version()) >= (2, 52) }
+}
+
+/// So give the page something to draw for its first second there. A tab that closed while the engine
+/// still waited took the whole browser with it: the answer looks for a view that is gone.
+fn draw_for_full_screen(wv: &webkit2gtk::WebView) {
+    const EACH: Duration = Duration::from_millis(100);
+    let page = wv.downgrade();
+    let mut left = 10_u8;
+    glib::timeout_add_local(EACH, move || {
+        let Some(page) = page.upgrade() else { return glib::ControlFlow::Break };
+        left -= 1;
+        // Nobody can see the difference, and the last one is `website_canvas`.
+        let red = if left.is_multiple_of(2) { 1.0 } else { 254.0 / 255.0 };
+        page.set_background_color(&gdk::RGBA::new(red, 1.0, 1.0, 1.0));
+        if left == 0 { glib::ControlFlow::Break } else { glib::ControlFlow::Continue }
+    });
+}
+
 /// Websites expect a white canvas: many name no colour of their own.
 pub fn website_canvas(view: &WebView) -> wry::Result<()> {
     view.set_background_color((255, 255, 255, 255))
@@ -2035,8 +2058,12 @@ impl Engine {
 
         // A video in full screen: WebKit takes the window there and back, but not our bars.
         let signal = Rc::clone(&hooks.signal);
-        wv.connect_enter_fullscreen(move |_| {
+        let draws_late = !draws_when_asked();
+        wv.connect_enter_fullscreen(move |wv| {
             signal(TabSignal::FullScreen(true));
+            if draws_late {
+                draw_for_full_screen(wv);
+            }
             false
         });
         let signal = Rc::clone(&hooks.signal);
