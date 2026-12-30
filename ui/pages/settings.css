@@ -507,7 +507,13 @@ a.kv {
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: conic-gradient(#ff6b6b, #f5a524, #4cc38a, #5e8bff, #c678dd, #ff6b6b);
+}
+
+/* Never a conic-gradient: the graphics process took 200 ms to prepare it, at the first opening of
+   Settings after each start (Windows 11, RTX 4060). */
+.color-picker svg {
+  position: absolute;
+  inset: 0;
 }
 
 .color-picker.selected {

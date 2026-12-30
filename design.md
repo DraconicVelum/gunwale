@@ -7,7 +7,7 @@ Sources of truth: `VERSIONING.md` (channels **Harbor** / **Open Sea**, codenames
 ## 1. Principles
 
 1. **Calm and precise.** Minimal, dark, uncluttered. Think Linear, Arc, Zen. If a screen feels crowded, remove something instead of shrinking it.
-2. **Cheap to draw.** Memory is the product's first goal. No `backdrop-filter` blur, no heavy shadows, no web fonts, no animated gradients, no images when CSS or inline SVG will do.
+2. **Cheap to draw.** Memory is the product's first goal. No `backdrop-filter` blur, no heavy shadows, no web fonts, no animated gradients, no `conic-gradient` (the graphics process of Windows stood still for 200 ms to prepare one), no images when CSS or inline SVG will do.
 3. **Tokens, not values.** Never write a color, radius, or font size by hand. Use a token. If none fits, add a token.
 4. **Familiar words.** Use common browser terms. No engineering jargon in the UI (no "IPC", "heap", "WebView", engine flags, allocator names).
 5. **Customizable by design.** Accent, corner style, layout and density must keep working on every new surface.
