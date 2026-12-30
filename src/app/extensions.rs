@@ -16,7 +16,7 @@ use crate::extensions::{package, Asked, Extension, Extensions, Refusals, Source,
 use crate::ipc::{ExtensionAct, StoreAct};
 use crate::prompts::{Ask, OfExtension, Question, hold};
 use crate::protocol::InternalPage;
-use crate::tabs::TabId;
+use crate::tabs::{Tab, TabId};
 use crate::webview::{LogicalRect, PanelNews};
 use crate::{favicons, platform, private_mode};
 
@@ -640,11 +640,14 @@ impl Browser {
         if let Some(Some((tab, site))) = self.extension(id, asks) {
             return self.extension_wants(tab, id, None, vec![site]);
         }
+        // Our own pages, and a new tab, are nothing that it can see.
+        let seen = |t: &Tab| (is_web(&t.url) || id_of_address(&t.url).is_some()) && !self.tab_errors.contains_key(&t.id);
+        let over_a_page = self.tabs.active().is_some_and(seen);
         let Some(Some((url, first, script))) = self.extension(id, |e| {
             let now = &e.now;
             let first = now.popup.is_empty().then(|| format!("self[{}]()", json!(now.mark)));
             let page = if first.is_some() { e.address(&format!("{}.html", now.mark)) } else { e.address(&now.popup) };
-            e.enabled.then(|| (page, first, page_script(&now.mark, true)))
+            e.enabled.then(|| (page, first, page_script(&now.mark, Some(over_a_page))))
         }) else {
             return;
         };
@@ -773,7 +776,7 @@ impl Browser {
     /// The scripts for a tab that shows a page of an extension. `None`: it can't be shown.
     pub(super) fn extension_page(&self, url: &str) -> Option<String> {
         let id = id_of_address(url).filter(|_| self.engine_switches.extensions)?;
-        self.extension(id, |e| e.enabled.then(|| page_script(&e.now.mark, false)))?
+        self.extension(id, |e| e.enabled.then(|| page_script(&e.now.mark, None)))?
     }
 
     // ------------------------------------------------------------------

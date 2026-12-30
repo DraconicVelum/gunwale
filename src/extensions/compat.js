@@ -12,8 +12,11 @@
   if (!c || !c.runtime || !c.runtime.id || !c.tabs || self[MARK]) return;
   Object.defineProperty(self, MARK, { value: click });
   var PAGE = c.runtime.getURL(MARK + ".html");
-  // The browser gives this name to the panel under the button.
-  var panel = self.name === MARK;
+  // The browser gives this name to the panel under the button, with a "-" when the page behind it is a new
+  // tab or one of its own: the engine would name the page that was there before.
+  var alone = self.name === MARK + "-", panel = alone || self.name === MARK;
+  var NEW_TAB = { id: -1, windowId: -1, index: 0, active: true, highlighted: true, pinned: false, incognito: false,
+    status: "complete", url: "chrome://newtab/", title: "" };
   var query = c.tabs.query.bind(c.tabs), create = c.tabs.create.bind(c.tabs);
 
   // As the functions of the engine: with a promise, or with a function at the end.
@@ -39,7 +42,7 @@
   var windows = null;
   if (panel) {
     windows = Promise.all([c.tabs.getCurrent(), query({ active: true, lastFocusedWindow: true })]).then(function (found) {
-      return { own: found[0] && found[0].windowId, front: found[1][0] };
+      return { own: found[0] && found[0].windowId, front: alone ? NEW_TAB : found[1][0] };
     });
     windows.then(function (both) { tell({ windows: both }); });
     // Pages lay themselves out in another way in a tab, which this is for the engine.
@@ -120,9 +123,11 @@
     if (!windows || !current) return query(asks);
     return Promise.all([windows, c.windows.getLastFocused()]).then(function (found) {
       if (panel || found[1].id === found[0].own) {
+        var front = found[0].front;
+        if (!front || front.id === NEW_TAB.id) return front && !asks.url && asks.active !== false ? [front] : [];
         delete asks.currentWindow;
         delete asks.lastFocusedWindow;
-        asks.windowId = found[0].front && found[0].front.windowId;
+        asks.windowId = front.windowId;
       }
       return query(asks);
     });

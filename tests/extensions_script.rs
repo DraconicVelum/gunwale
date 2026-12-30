@@ -63,6 +63,10 @@ const CHROME: &str = r#"
 
 /// Runs our script, in the panel or not, and then each step, with everything that waits done in between.
 fn run(panel: bool, steps: &[&str]) -> String {
+    run_in(panel.then_some(true), steps)
+}
+
+fn run_in(panel: Option<bool>, steps: &[&str]) -> String {
     let context = Context::new();
     let script = page_script(MARK, panel).replace("window.name", "self.name");
     for code in [CHROME, &script].iter().chain(steps) {
@@ -91,6 +95,20 @@ fn the_page_on_the_screen_is_the_one_behind_the_panel() {
     // Without a panel the engine knows best.
     assert_eq!(run(false, &["focused = 5", asks[1]]), r#"["50"]"#);
     assert_eq!(run(false, &[&note, "focused = 5", asks[1]]), r#"["50"]"#);
+}
+
+/// Dark Reader named the site of the tab before, on the New Tab page (seen on Windows 11).
+#[test]
+fn a_new_tab_behind_the_panel_is_not_the_page_that_was_there_before() {
+    let asks = [
+        "function page(info) { chrome.tabs.query(info).then(function (found) { got.push(found.map(function (t) { return t.url; }).join()); }); }",
+        "page({ active: true, currentWindow: true })",
+        "page({ active: true, lastFocusedWindow: true, windowType: 'normal' })",
+        "page({ currentWindow: true, url: 'https://*/*' })",
+        "got.push(sent[0]['0123456789abcdef0123456789abcdef'].windows.front.id)",
+        "ids({ windowType: 'normal' })",
+    ];
+    assert_eq!(run_in(Some(false), &asks), r#"["chrome://newtab/","chrome://newtab/","",-1,"50,70,90"]"#);
 }
 
 /// Bitwarden was 25 pixels wide: it doesn't ask for a width in a tab.

@@ -39,9 +39,11 @@ fn compat(mark: &str) -> String {
     include_str!("compat.js").replace("{mark}", mark)
 }
 
-/// The scripts for a page of the extension. `panel`: the one under its button.
-pub fn page_script(mark: &str, panel: bool) -> String {
-    if panel { format!("window.name = \"{mark}\";\n{}", compat(mark)) } else { compat(mark) }
+/// The scripts for a page of the extension. `panel`: the one under its button, and whether a page that the
+/// extension can see is behind it.
+pub fn page_script(mark: &str, panel: Option<bool>) -> String {
+    let Some(over_a_page) = panel else { return compat(mark) };
+    format!("window.name = \"{mark}{}\";\n{}", if over_a_page { "" } else { "-" }, compat(mark))
 }
 
 /// What the pages of the two stores get. `name`: that of the function that answers them.
