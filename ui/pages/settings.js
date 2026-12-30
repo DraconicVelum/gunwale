@@ -693,6 +693,67 @@
       lightTheme: themeGrid($("light-themes"), "lightTheme", MB.THEMES.light),
     };
 
+    // The icon: each style large and small, as it looks on a light and on a dark taskbar.
+    var icons = MB.meta.icons.map(function (style) {
+      var card = button("theme-card", null, function () {
+        if (!config || config.appearance.icon === style) return;
+        config.appearance.icon = style;
+        shortcutsSaid = "";
+        apply();
+        save();
+      });
+      var preview = el("span", "theme-preview icon-preview");
+      ["light", "dark"].forEach(function (ground) {
+        var half = el("span", ground);
+        [[40, 64], [16, window.devicePixelRatio > 1 ? 32 : 16]].forEach(function (size) {
+          var img = el("img");
+          img.alt = "";
+          img.width = img.height = size[0];
+          img.src = MB.shipPicture(style, size[1]);
+          half.appendChild(img);
+        });
+        preview.appendChild(half);
+      });
+      card.dataset.icon = style;
+      card.setAttribute("role", "radio");
+      card.appendChild(preview);
+      card.appendChild(label("span", "theme-name", "settings.appearance.icons." + style));
+      $("icon-styles").appendChild(card);
+      return card;
+    });
+
+    var shortcutsRow = $("icon-shortcuts-row");
+    if (shortcutsRow && !MB.meta.iconShortcuts) {
+      shortcutsRow.remove();
+      shortcutsRow = null;
+    }
+    var shortcutsSaid = "";
+    if (shortcutsRow) {
+      onClick("icon-shortcuts", MB.single(function () { MB.send({ cmd: "setShortcutIcons" }); }));
+      handlers.shortcutIcons = function (msg) {
+        var done = msg.done;
+        var parts = [];
+        if (done && done.changed) parts.push(MB.t("settings.appearance.iconChanged", { count: done.changed }));
+        if (done && done.refused) parts.push(MB.t("settings.appearance.iconRefused", { count: done.refused }));
+        if (!parts.length) parts.push(MB.t(done ? "settings.appearance.iconNone" : "settings.appearance.iconFailed"));
+        shortcutsSaid = parts.join(" ");
+        renderIcon();
+      };
+    }
+
+    function renderIcon() {
+      icons.forEach(function (card) {
+        var on = card.dataset.icon === config.appearance.icon;
+        card.classList.toggle("selected", on);
+        card.setAttribute("aria-checked", on ? "true" : "false");
+      });
+      if (!shortcutsRow) return;
+      var hint = MB.meta.platform === "windows" ? "iconShortcutsWindows" : "iconShortcutsLinux";
+      $("icon-shortcuts-hint").textContent = shortcutsSaid || MB.t("settings.appearance." + hint);
+      var classic = config.appearance.icon === "classic";
+      $("icon-shortcuts").textContent = MB.t("settings.appearance." + (classic ? "iconRestore" : "iconUse"));
+    }
+
     function usesCustom() {
       return resolvedTheme(config.appearance) === "custom";
     }
@@ -892,6 +953,7 @@
       applyLocalAppearance();
       renderControls($("appearance"));
       renderTheme();
+      renderIcon();
     }
 
     function renderTheme() {
@@ -960,6 +1022,7 @@
         renderMinSize();
         renderFrom();
         renderTheme();
+        renderIcon();
       },
     };
   };

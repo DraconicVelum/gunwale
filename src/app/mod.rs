@@ -1158,6 +1158,7 @@ impl Browser {
             is_private,
             maximized,
             theme_colors,
+            config.appearance.icon,
             &title,
             &config.language,
             favicons,
@@ -1423,6 +1424,7 @@ impl Browser {
     /// Everything takes the colours of the settings: the window, our pages and what sites are told.
     fn retheme(&mut self) {
         self.views.set_window_theme(self.theme_colors());
+        self.views.set_icon(self.config.appearance.icon);
         self.broadcast_appearance_to_internal_pages();
         if self.overlay.panel.is_some() {
             self.overlay.refresh_pending = true;
@@ -4640,6 +4642,13 @@ impl Browser {
                     platform::make_default_browser(move |done| {
                         let _ = proxy.send_event(UserEvent::DefaultBrowserAsked { window, tab, cap, done });
                     });
+                }
+            }
+            IpcMessage::SetShortcutIcons => {
+                if let Some(id) = source_tab {
+                    let done = platform::set_shortcut_icons(&self.paths.data_dir, self.config.appearance.icon)
+                        .inspect_err(|e| tracing::warn!("the shortcuts keep their icon: {e}"));
+                    self.send_to_page(id, cap, &serde_json::json!({ "type": "shortcutIcons", "done": done.ok() }));
                 }
             }
             IpcMessage::CompleteOnboarding => {

@@ -23,7 +23,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use tao::platform::windows::WindowExtWindows;
-use tao::window::{Window, WindowBuilder};
+use tao::window::{Icon, Window, WindowBuilder};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
     AddScriptToExecuteOnDocumentCreatedCompletedHandler,
@@ -116,6 +116,7 @@ use crate::energy::PowerStatus;
 use crate::keys::{self, Combo, Key};
 use crate::loads::{LoadEnd, LoadTracker};
 use crate::memory::{PageMemory, Pressure};
+use crate::ship_icon::ShipIcon;
 use crate::timemachine::files::PageFiles;
 use crate::webview::Owner;
 
@@ -1063,6 +1064,13 @@ pub fn is_window_maximized(window: &Window) -> bool {
 /// Theme the native title bar via DWM. On Windows 11 the caption, border and
 /// text colours match the active theme (dark, light, OLED, Private Mode); on
 /// Windows 10 the immersive dark mode flag toggles the dark/light frame.
+/// The small icon is the one of the title and of Alt+Tab, the big one that of the taskbar.
+pub fn set_window_icon(window: &Window, _ship: ShipIcon, picture: impl Fn(u32) -> Option<Icon>) {
+    let side = |at_100: f64| (at_100 * window.scale_factor()).ceil() as u32;
+    window.set_window_icon(picture(side(16.0)));
+    window.set_taskbar_icon(picture(side(32.0)));
+}
+
 pub fn apply_window_theme(window: &Window, colors: WindowThemeColors) {
     let hwnd = window.hwnd() as _;
     let set = |attr: u32, value: u32| {

@@ -46,6 +46,7 @@ pub mod prompts;
 pub mod protocol;
 mod public_suffix;
 pub mod release_notes;
+pub mod ship_icon;
 pub mod startup;
 pub mod stats;
 pub mod storage;

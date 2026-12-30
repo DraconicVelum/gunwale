@@ -15,6 +15,7 @@ use crate::assets::Packed;
 use crate::branding::PROTOCOL_SCHEME;
 use crate::i18n;
 use crate::packed;
+use crate::ship_icon::ShipIcon;
 
 /// Pages served by the internal protocol.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -319,10 +320,19 @@ const QL_GITHUB_SVG: &[u8] = include_bytes!("../assets/icons/quicklinks/github.s
 const QL_YOUTUBE_SVG: &[u8] = include_bytes!("../assets/icons/quicklinks/youtube.svg");
 const QL_HACKERNEWS_SVG: &[u8] = include_bytes!("../assets/icons/quicklinks/hackernews.svg");
 
+/// `<style>/<side>.png`: the pictures of [`ShipIcon`].
+const SHIP_ICONS: &str = "/assets/icon/";
+
+fn ship_picture(name: &str) -> Option<&'static [u8]> {
+    let (style, side) = name.strip_suffix(".png")?.split_once('/')?;
+    ShipIcon::of_id(style)?.png(side.parse().ok()?)
+}
+
 fn static_asset(path: &str) -> Option<(&'static [u8], &'static str, bool)> {
     match path {
         "/assets/ship-mark.svg" | "/ship-mark.svg" => Some((SHIP_MARK_SVG, SVG, true)),
         "/assets/ship-mark-small.svg" => Some((SHIP_MARK_SMALL_SVG, SVG, true)),
+        _ if path.starts_with(SHIP_ICONS) => ship_picture(&path[SHIP_ICONS.len()..]).map(|png| (png, "image/png", true)),
         "/assets/ql/wikipedia.svg" | "/ql/wikipedia.svg" => Some((QL_WIKIPEDIA_SVG, SVG, true)),
         "/assets/ql/github.svg" | "/ql/github.svg" => Some((QL_GITHUB_SVG, SVG, true)),
         "/assets/ql/youtube.svg" | "/ql/youtube.svg" => Some((QL_YOUTUBE_SVG, SVG, true)),
@@ -763,6 +773,16 @@ mod tests {
             assert!(res.headers()["Content-Security-Policy"].to_str().unwrap().contains("sandbox"));
             assert!(!res.body().is_empty());
         }
+        for style in ShipIcon::ALL {
+            let request = Request::builder().uri(load_url_for("settings", &format!("/assets/icon/{}/16.png?1", style.id())));
+            let answer = handle(&request.body(Vec::new()).unwrap(), "en");
+            assert_eq!(answer.status(), StatusCode::OK, "{style:?}");
+            assert!(answer.body().starts_with(b"\x89PNG"), "{style:?}");
+        }
+        for wrong in ["forest/17.png", "forest/16.svg", "../16.png", "forest", "other/16.png"] {
+            assert!(static_asset(&format!("/assets/icon/{wrong}")).is_none(), "{wrong}");
+        }
+
         // Pure vector ship-mark SVG is served immutably with sandboxed CSP.
         for url in [
             load_url_for(ASSETS_HOST, "/ship-mark.svg"),

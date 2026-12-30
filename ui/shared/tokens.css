@@ -777,6 +777,21 @@ svg.icon {
   mask-image: url("/assets/ship-mark-small.svg");
 }
 
+/* Another style of the icon is a picture with colours of its own. */
+:root[data-ship]:not([data-ship="classic"]) :is(.ship-mark, .wordmark-logo, .internal-logo) {
+  -webkit-mask: none;
+  mask: none;
+  background: var(--ship) center / contain no-repeat;
+}
+
+:root[data-ship]:not([data-ship="classic"]) :is(.ship-mark.small, .internal-logo) {
+  background-image: var(--ship-small);
+}
+
+:root[data-ship]:not([data-ship="classic"]) :is(.wordmark-logo, .internal-logo) > use {
+  display: none;
+}
+
 /* ---------- Shared Custom Form Controls ---------- */
 
 /* Precision Range Slider (zero raw OS blue slider) */

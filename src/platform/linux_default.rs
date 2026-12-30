@@ -12,10 +12,11 @@ use gtk::glib::{self, translate::FromGlibPtrFull};
 
 use super::update::as_launched;
 use crate::default_browser::{Standing, Way, desktop_entry, program_of_entry};
+use crate::ship_icon::ShipIcon;
 use crate::{branding, startup};
 
 /// The entry that the packages bring.
-const PACKAGED: &str = "gunwale.desktop";
+pub(super) const PACKAGED: &str = "gunwale.desktop";
 const LINKS: [&str; 2] = ["x-scheme-handler/http", "x-scheme-handler/https"];
 const FILES: [&str; 2] = ["text/html", "application/xhtml+xml"];
 /// Plasma keeps the browser in a place of its own too, and this program knows where.
@@ -26,7 +27,7 @@ unsafe extern "C" {
     fn g_desktop_app_info_new_from_filename(file: *const c_char) -> *mut gio::ffi::GAppInfo;
 }
 
-fn own_entry() -> String {
+pub(super) fn own_entry() -> String {
     format!("{}.desktop", branding::APP_ID)
 }
 
@@ -88,6 +89,16 @@ fn standing(own: &Path) -> Standing {
     }
 }
 
+/// Whole or not at all: the desktop reads such a file at any time.
+pub(super) fn write_whole(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let half = file.with_extension("new");
+    std::fs::write(&half, bytes)?;
+    std::fs::rename(&half, file)
+}
+
 /// The entry of this copy: the one of its package, or its own, written now with the place that it has now.
 fn entry_of_this_copy(own: &Path) -> Result<gio::AppInfo, String> {
     let packaged = glib::system_data_dirs().into_iter().find_map(|dir| {
@@ -97,19 +108,11 @@ fn entry_of_this_copy(own: &Path) -> Result<gio::AppInfo, String> {
         return Ok(entry);
     }
     let data = glib::user_data_dir();
-    let write = |file: PathBuf, bytes: &[u8]| -> std::io::Result<PathBuf> {
-        if let Some(dir) = file.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        // Whole or not at all: the desktop reads it at any time.
-        let half = file.with_extension("new");
-        std::fs::write(&half, bytes)?;
-        std::fs::rename(&half, &file)?;
-        Ok(file)
-    };
     let icon = data.join("icons/hicolor/256x256/apps").join(format!("{}.png", branding::APP_ID));
-    let icon = write(icon, include_bytes!("../../assets/icons/gunwale-256.png")).ok();
-    let file = write(data.join("applications").join(own_entry()), desktop_entry(own, icon.as_deref()).as_bytes())
+    // One that is there may be another style that the person asked for.
+    let has_icon = icon.exists() || write_whole(&icon, ShipIcon::Classic.png(256).unwrap_or_default()).is_ok();
+    let file = data.join("applications").join(own_entry());
+    write_whole(&file, desktop_entry(own, has_icon.then_some(icon.as_path())).as_bytes())
         .map_err(|e| format!("could not write the entry for the desktop: {e}"))?;
     read_entry(&file).ok_or_else(|| "the desktop can't read the entry".into())
 }

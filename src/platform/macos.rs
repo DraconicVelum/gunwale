@@ -27,7 +27,7 @@ use dispatch2::DispatchQueue;
 use objc2::ffi::class_addMethod;
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
-use objc2::{ClassType, MainThreadMarker, MainThreadOnly, Message, msg_send, sel};
+use objc2::{AnyThread, ClassType, MainThreadMarker, MainThreadOnly, Message, msg_send, sel};
 use objc2_app_kit::{
     NSAlert, NSApplication, NSApplicationActivationPolicy,
     NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSBitmapImageFileType,
@@ -48,7 +48,7 @@ use objc2_web_kit::{
 use tao::dpi::{LogicalSize, PhysicalPosition};
 use tao::event_loop::EventLoopWindowTarget;
 use tao::platform::macos::{WindowBuilderExtMacOS, WindowExtMacOS};
-use tao::window::{Window, WindowBuilder};
+use tao::window::{Icon, Window, WindowBuilder};
 use wry::{WebView, WebViewBuilder, WebViewBuilderExtDarwin, WebViewBuilderExtMacos, WebViewExtDarwin, WebViewExtMacOS, WryWebView};
 
 use super::{
@@ -61,6 +61,7 @@ use crate::drawer;
 use crate::energy::PowerStatus;
 use crate::keys::{self, Combo, Key};
 use crate::memory::{PageMemory, Pressure};
+use crate::ship_icon::{ShipIcon, Shortcuts};
 use crate::timemachine::files::PageFiles;
 use crate::webview::Owner;
 
@@ -552,6 +553,22 @@ fn appearance(dark: bool) -> Option<Retained<NSAppearance>> {
 
 /// Switch the native `NSWindow` appearance between Dark Aqua and Aqua so the
 /// title bar and system surfaces match the active browser theme.
+/// The Finder reads the icon out of the signed app, and a change there breaks the signature.
+pub const ICON_SHORTCUTS: bool = false;
+
+pub fn set_shortcut_icons(_data: &Path, _ship: ShipIcon) -> std::io::Result<Shortcuts> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
+/// The icon in the Dock, for as long as the program runs. The Finder shows the one of the signed app.
+pub fn set_window_icon(_window: &Window, ship: ShipIcon, _picture: impl Fn(u32) -> Option<Icon>) {
+    let Some(mtm) = MainThreadMarker::new() else { return };
+    let png = Some(ship).filter(|&ship| ship != ShipIcon::Classic).and_then(|ship| ship.png(256));
+    let image = png.and_then(|png| NSImage::initWithData(NSImage::alloc(), &NSData::with_bytes(png)));
+    // SAFETY: none gives back the icon of the app.
+    unsafe { NSApplication::sharedApplication(mtm).setApplicationIconImage(image.as_deref()) };
+}
+
 pub fn apply_window_theme(window: &Window, colors: WindowThemeColors) {
     let ptr = window.ns_window() as *const NSWindow;
     if ptr.is_null() {

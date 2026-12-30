@@ -363,6 +363,11 @@
     if (root.dataset[name] !== value) root.dataset[name] = value;
   }
 
+  // A new version can draw it another way, and the engine keeps what an address gave it.
+  function shipPicture(style, side) {
+    return "/assets/icon/" + (style || "classic") + "/" + side + ".png?" + META.version;
+  }
+
   function applyAppearance(a) {
     if (!a) return;
     var root = document.documentElement;
@@ -375,6 +380,11 @@
     var custom = theme === "custom" ? a.customTheme || {} : null;
     var borders = (custom && custom.borderIntensity) || a.borderIntensity || "subtle";
     setData(root, "borders", borders);
+    if (a.icon !== root.dataset.ship) {
+      setData(root, "ship", a.icon || "classic");
+      root.style.setProperty("--ship", 'url("' + shipPicture(a.icon, 256) + '")');
+      root.style.setProperty("--ship-small", 'url("' + shipPicture(a.icon, 32) + '")');
+    }
     var colors = JSON.stringify([theme, custom, borders, !!a.accentFromTheme, a.accentColor]);
     if (colors === lastColors) return;
     var wasCustom = root.dataset.theme === "custom";
@@ -637,6 +647,7 @@
     saver: saver,
     sendDraft: sendDraft,
     applyAppearance: applyAppearance,
+    shipPicture: shipPicture,
     THEMES: THEMES,
     THEME_PREVIEW: THEME_PREVIEW,
     ACCENTS: ACCENTS,

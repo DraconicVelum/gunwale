@@ -17,8 +17,9 @@ use serde_json::Value;
 
 use crate::assets::Packed;
 use crate::branding;
-use crate::packed;
+use crate::{packed, platform};
 use crate::protocol::InternalPage;
+use crate::ship_icon::ShipIcon;
 
 /// `(language code, display name, embedded JSON)`.
 pub const LOCALES: &[(&str, &str, Packed)] = &[
@@ -120,6 +121,8 @@ pub fn meta_json(lang: &str) -> Value {
         "languages": langs,
         "platform": std::env::consts::OS,
         "fromStore": branding::FROM_STORE,
+        "icons": ShipIcon::ALL.iter().map(|style| style.id()).collect::<Vec<_>>(),
+        "iconShortcuts": platform::ICON_SHORTCUTS,
         // Not the main one: what belongs to the program and not to a profile is set there.
         "profiles": crate::platform::has_profiles(),
         "otherProfile": crate::profiles::here().is_some(),

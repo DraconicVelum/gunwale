@@ -825,6 +825,8 @@ pub enum IpcMessage {
     /// Whether links of other programs open here, as the system says now.
     GetDefaultBrowser,
     MakeDefaultBrowser,
+    /// The shortcuts of the system get the icon that the settings name.
+    SetShortcutIcons,
     CompleteOnboarding,
     /// Export bookmarks as standard Netscape HTML (saved into downloads folder).
     ExportBookmarksHtml,
@@ -1235,6 +1237,7 @@ impl IpcMessage {
             | Self::ClearNewTabWallpaper
             | Self::UseOpenPagesForStartup
             | Self::SetAutostart { .. }
+            | Self::SetShortcutIcons
             | Self::RecordShortcut { .. }
             | Self::UpdateAdblockLists
             | Self::InstallUpdate
@@ -1647,6 +1650,7 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
                 | M::UpdateAdblockLists
                 | M::GetDefaultBrowser
                 | M::MakeDefaultBrowser
+                | M::SetShortcutIcons
                 | M::CheckForUpdates
                 | M::CheckUpdatesChannel { .. }
                 | M::SkipUpdateVersion { .. }
@@ -2143,6 +2147,7 @@ mod tests {
             r#"{"cmd":"updateAdblockLists"}"#,
             r#"{"cmd":"getDefaultBrowser"}"#,
             r#"{"cmd":"makeDefaultBrowser"}"#,
+            r#"{"cmd":"setShortcutIcons"}"#,
             r#"{"cmd":"completeOnboarding"}"#,
             r#"{"cmd":"getBookmarkFolders"}"#,
             r#"{"cmd":"createBookmarkFolder","name":"Work"}"#,

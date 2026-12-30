@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="32" y1="0" x2="32" y2="64"><stop offset="0" stop-color="#5b2a86"/><stop offset=".45" stop-color="#e2506a"/><stop offset=".72" stop-color="#ff9f45"/><stop offset="1" stop-color="#ffcf6b"/></linearGradient><clipPath id="c"><path d="M21 1L43 1C54.05 1 63 9.95 63 21L63 43C63 54.05 54.05 63 43 63L21 63C9.95 63 1 54.05 1 43L1 21C1 9.95 9.95 1 21 1Z"/></clipPath></defs>
+  <path d="M21 1L43 1C54.05 1 63 9.95 63 21L63 43C63 54.05 54.05 63 43 63L21 63C9.95 63 1 54.05 1 43L1 21C1 9.95 9.95 1 21 1Z" fill="url(#g)"/>
+  <path d="M53 31C53 42.05 44.05 51 33 51C21.95 51 13 42.05 13 31C13 19.95 21.95 11 33 11C44.05 11 53 19.95 53 31Z" fill="#ffe08a"/>
+  <path d="M0 48L64 48L64 64L0 64Z" fill="#3b1748" clip-path="url(#c)"/>
+  <path d="M20 52L46 52" fill="none" stroke="#ffb35c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M25 56L41 56" fill="none" stroke="#ffb35c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M29 60L37 60" fill="none" stroke="#ffb35c" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M27.99 11.39L27.99 32.45" fill="none" stroke="#2a0f36" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M27.99 10.61L20.97 12.33L27.99 14.67Z" fill="#2a0f36"/>
+  <path d="M21.05 16.62L36.02 18.96C38.05 22.86 38.05 26.6 35.56 30.03C30.41 28.47 25.1 28.78 19.02 31.59C21.83 26.6 22.61 21.76 21.05 16.62Z" fill="#2a0f36"/>
+  <path d="M13.56 32.06L17.93 30.81L18.86 34.24C20.42 34.56 22.14 34.56 23.7 34.4L23.86 31.9C31.97 30.03 39.46 26.29 47.1 20.36L48.82 22.23C48.35 31.59 46.16 39.39 41.17 46.57C33.37 47.82 25.57 47.82 18.4 46.57C15.74 43.14 14.18 37.99 13.56 32.06Z" fill="#2a0f36"/>
+</svg>

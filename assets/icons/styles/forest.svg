@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs><clipPath id="c"><path d="M15 3L49 3C55.63 3 61 8.37 61 15L61 49C61 55.63 55.63 61 49 61L15 61C8.37 61 3 55.63 3 49L3 15C3 8.37 8.37 3 15 3Z"/></clipPath></defs>
+  <path d="M15 1L49 1C56.73 1 63 7.27 63 15L63 49C63 56.73 56.73 63 49 63L15 63C7.27 63 1 56.73 1 49L1 15C1 7.27 7.27 1 15 1Z" fill="#173f2c"/>
+  <path d="M15 2L49 2C56.18 2 62 7.82 62 15L62 49C62 56.18 56.18 62 49 62L15 62C7.82 62 2 56.18 2 49L2 15C2 7.82 7.82 2 15 2Z" fill="none" stroke="#6fa07f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M10 20L15.75 30.35L12.88 30.35L18.62 39.55L15.18 39.55L21.5 49.9L-1.5 49.9L4.83 39.55L1.38 39.55L7.12 30.35L4.25 30.35Z" fill="#2a6a49" clip-path="url(#c)"/>
+  <path d="M54 14L61 26.6L57.5 26.6L64.5 37.8L60.3 37.8L68 50.4L40 50.4L47.7 37.8L43.5 37.8L50.5 26.6L47 26.6Z" fill="#2a6a49" clip-path="url(#c)"/>
+  <path d="M44 24L48.5 32.1L46.25 32.1L50.75 39.3L48.05 39.3L53 47.4L35 47.4L39.95 39.3L37.25 39.3L41.75 32.1L39.5 32.1Z" fill="#22593d" clip-path="url(#c)"/>
+  <path d="M0 49L64 49L64 65L0 65Z" fill="#0f2f20" clip-path="url(#c)"/>
+  <path d="M27.49 13.89L27.49 34.95" fill="none" stroke="#7a4a22" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M27.49 13.11L20.47 14.83L27.49 17.17Z" fill="#7a4a22"/>
+  <path d="M20.55 19.12L35.52 21.46C37.55 25.36 37.55 29.1 35.06 32.53C29.91 30.97 24.6 31.28 18.52 34.09C21.33 29.1 22.11 24.26 20.55 19.12Z" fill="#f6ecd2"/>
+  <path d="M13.06 34.56L17.43 33.31L18.36 36.74C19.92 37.06 21.64 37.06 23.2 36.9L23.36 34.4C31.47 32.53 38.96 28.79 46.6 22.86L48.32 24.73C47.85 34.09 45.66 41.89 40.67 49.07C32.87 50.32 25.07 50.32 17.9 49.07C15.24 45.64 13.68 40.49 13.06 34.56Z" fill="#a8672f"/>
+  <path d="M19.14 40.02C28.97 39.71 38.33 36.12 47.22 29.72" fill="none" stroke="#6d3f1b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M15.71 43.61C26.16 43.76 36.77 40.8 45.66 34.72" fill="none" stroke="#6d3f1b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M9.64 52.49C13.6 54.55 17.55 54.55 21.34 52.32C25.12 50.25 28.9 50.25 32.52 52.32C36.3 54.55 40.08 54.55 43.7 52.32C46.96 50.43 50.58 50.43 54.36 52.32" fill="none" stroke="#8fc3a0" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

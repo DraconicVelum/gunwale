@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="16"><stop offset="0" stop-color="#7a2f86"/><stop offset=".6" stop-color="#f0655a"/><stop offset="1" stop-color="#ffb04f"/></linearGradient><clipPath id="c"><path d="M5 0L11 0C13.76 0 16 2.24 16 5L16 11C16 13.76 13.76 16 11 16L5 16C2.24 16 0 13.76 0 11L0 5C0 2.24 2.24 0 5 0Z"/></clipPath></defs>
+  <path d="M5 0L11 0C13.76 0 16 2.24 16 5L16 11C16 13.76 13.76 16 11 16L5 16C2.24 16 0 13.76 0 11L0 5C0 2.24 2.24 0 5 0Z" fill="url(#g)"/>
+  <path d="M13.5 7C13.5 9.87 11.17 12.2 8.3 12.2C5.43 12.2 3.1 9.87 3.1 7C3.1 4.13 5.43 1.8 8.3 1.8C11.17 1.8 13.5 4.13 13.5 7Z" fill="#ffe08a"/>
+  <path d="M0 12.3L16 12.3L16 16.3L0 16.3Z" fill="#3b1748" clip-path="url(#c)"/>
+  <path d="M6.86 2.92L6.86 8.84" fill="none" stroke="#2a0f36" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M6.86 2.76L5.18 3.16L6.86 3.72Z" fill="#2a0f36"/>
+  <path d="M6.86 2.76L5.18 3.16L6.86 3.72Z" fill="none" stroke="#2a0f36" stroke-width=".4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M4.94 4.28L9.02 4.92C9.58 6.04 9.58 7.16 9.02 8.2C7.5 7.72 5.9 7.8 4.22 8.52C5.1 7.16 5.34 5.72 4.94 4.28Z" fill="#2a0f36"/>
+  <path d="M2.86 8.68L3.58 11.8C7.26 12.52 10.62 10.76 12.86 6.52C10.7 8.28 8.3 9.16 5.74 9.32L4.7 8.52Z" fill="#2a0f36"/>
+  <path d="M6 14L10.5 14" fill="none" stroke="#ffb35c" stroke-width=".9" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -54,6 +54,7 @@ use crate::platform::{
 };
 use crate::privacy::PrivacySettings;
 use crate::protocol::{self, InternalPage, SavedPage};
+use crate::ship_icon::ShipIcon;
 use crate::storage::{Job, StorageHandle, unix_now};
 use crate::tabs::{SplitOrientation, SplitView, TabId};
 use crate::timemachine::library::Handle;
@@ -62,7 +63,6 @@ use crate::timemachine::store::from_hex;
 mod extensions;
 pub use extensions::PanelNews;
 
-const WINDOW_ICON_PNG: &[u8] = include_bytes!("../assets/icons/gunwale-48.png");
 
 /// How long to wait for the engine of a copy that just closed, and between two tries.
 const PROFILE_BUSY_LIMIT: Duration = Duration::from_secs(10);
@@ -79,15 +79,10 @@ const OVERLAY_RESTS: Duration = Duration::from_secs(1);
 /// The same for one that was only prepared: the pointer passed and no panel was opened.
 const OVERLAY_UNUSED: Duration = Duration::from_secs(8);
 
-/// Decode the embedded 48x48 rounded-square PNG window icon once (< 1 KB compressed).
-fn window_icon() -> Option<Icon> {
-    static DECODED: OnceLock<Option<(Vec<u8>, u32, u32)>> = OnceLock::new();
-    let cached = DECODED.get_or_init(|| {
-        let img = image::load_from_memory(WINDOW_ICON_PNG).ok()?.to_rgba8();
-        let (w, h) = img.dimensions();
-        Some((img.into_raw(), w, h))
-    });
-    cached.as_ref().and_then(|(rgba, w, h)| Icon::from_rgba(rgba.clone(), *w, *h).ok())
+/// The picture of a window with at least this many pixels on a side.
+fn window_icon(style: ShipIcon, side: u32) -> Option<Icon> {
+    let picture = style.picture(side)?;
+    Icon::from_rgba(picture.rgba, picture.side, picture.side).ok()
 }
 
 /// Optional vertical tab sidebar side.
@@ -362,6 +357,8 @@ pub struct Views {
     dark_pages: bool,
     /// See [`EngineOptions::remember_forms`].
     remember_forms: bool,
+    /// The icon that the window has.
+    ship: ShipIcon,
     bg_rgba: (u8, u8, u8, u8),
     language: Arc<RwLock<String>>,
     wallpaper: WallpaperSlot,
@@ -685,6 +682,7 @@ impl Views {
         is_private: bool,
         maximized: bool,
         theme_colors: WindowThemeColors,
+        ship: ShipIcon,
         title: &str,
         language: &str,
         favicons: SharedFavicons,
@@ -702,12 +700,10 @@ impl Views {
             .with_theme(Some(if theme_colors.dark { Theme::Dark } else { Theme::Light }))
             .with_background_color(bg_rgba);
         wb = platform::configure_window_builder(wb);
-        if let Some(icon) = window_icon() {
-            wb = wb.with_window_icon(Some(icon));
-        }
         let window = wb.build(target).map_err(ViewError::Window)?;
         let window_id = window.id();
         platform::apply_window_theme(&window, theme_colors);
+        platform::set_window_icon(&window, ship, |side| window_icon(ship, side));
         platform::install_window_hooks(&window, tell_window(&proxy, window_id));
         // After the hooks, which follow the state of the window, and before anything is drawn.
         if maximized {
@@ -813,6 +809,7 @@ impl Views {
             dark_pages: theme_colors.dark_pages,
             remember_forms: true,
             bg_rgba,
+            ship,
             language,
             wallpaper,
             favicons,
@@ -849,6 +846,13 @@ impl Views {
     /// The pages made from now on tell for this long that the person uses them.
     pub fn ask_for_use(&mut self, time: Duration) {
         self.used_until = unix_millis() + time.as_millis() as u64;
+    }
+
+    /// Nothing happens when the window has this icon already.
+    pub fn set_icon(&mut self, ship: ShipIcon) {
+        if std::mem::replace(&mut self.ship, ship) != ship {
+            platform::set_window_icon(&self.window, ship, |side| window_icon(ship, side));
+        }
     }
 
     pub fn set_window_theme(&mut self, colors: WindowThemeColors) {
@@ -2413,7 +2417,7 @@ mod tests {
     }
 
     #[test]
-    fn window_icon_decodes_cleanly() {
-        assert!(window_icon().is_some());
+    fn every_window_icon_can_be_read() {
+        assert!(ShipIcon::ALL.iter().all(|&style| window_icon(style, 48).is_some()));
     }
 }

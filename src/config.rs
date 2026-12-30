@@ -25,6 +25,7 @@ use crate::navigation::{self, SearchEngine};
 use crate::platform::{EngineSwitches, LinkClick};
 use crate::preload::PreloadConfig;
 use crate::privacy::PrivacySettings;
+use crate::ship_icon::ShipIcon;
 use crate::tabs::{SplitOrientation, TabGroupColor};
 use crate::timemachine::TimeMachinePrefs;
 use crate::updater::UpdatePrefs;
@@ -576,6 +577,8 @@ pub struct Appearance {
     pub accent_color: String,
     /// Each theme brings its own accent; `accent_color` waits for its turn.
     pub accent_from_theme: bool,
+    /// The ship in our pages, of the window, and of the shortcuts when the person asks for it.
+    pub icon: ShipIcon,
     pub private_tint: PrivateTint,
     pub corner_style: CornerStyle,
     pub border_intensity: BorderIntensity,
@@ -628,6 +631,7 @@ impl Default for Appearance {
             saved_themes: Vec::new(),
             accent_color: DEFAULT_ACCENT.to_string(),
             accent_from_theme: true,
+            icon: ShipIcon::default(),
             private_tint: PrivateTint::default(),
             corner_style: CornerStyle::default(),
             border_intensity: BorderIntensity::default(),

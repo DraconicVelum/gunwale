@@ -63,6 +63,7 @@ src/
   profiles.rs      other profiles: the list, making and erasing one, and the process that each has
   prompts.rs       what pages ask the person (rights, links for other programs, messages, leaving, sign-ins): who asks, which question is next, what was answered before
   preload.rs       opt-in privacy-respecting preconnect / single-slot prefetch (off by default, blocked in Private/Energy/AdBlock)
+  ship_icon.rs     the 20 styles of the icon that a person can choose: the bytes of their files, and nothing decoded before something shows it
   startup.rs       startup URL sanitization & cross-platform OS autostart (Win32 Run + StartupApproved check, `--autostart`, Linux .desktop, macOS LaunchAgent)
   stats.rs         100% local SQLite v4 statistics engine (local days and hours, debounced recorder, zero Private Mode tracking)
   consumption.rs   what all processes of the browser take, by kind: read for `stats` when somebody looks, never by itself
@@ -75,7 +76,7 @@ src/
   public_suffix.rs registrable-domain lookup over a compact table built from filters/public_suffixes.txt
   protocol.rs      internal scheme: embedded minified assets, CSP, immutable vector SVG & Quick Link assets, favicon/wallpaper routes, error/stats/welcome/https-warning
   ipc.rs           typed messages (camelCase) + capability-based authorisation (incl. ErrorPageAction, Stats, TabGroupContextMenu, NewTabContextMenu, ToolbarContextMenu, ContextMenuAction, ToggleOpenWhenDone, RetryDownload, OpenDownloadsFolder, PauseAllDownloads, LoginEvent, PasswordPrompt, UninstallApp)
-  i18n.rs          partitioned, compressed locale loading (`en`, `pt-BR`, `fr`, `ru`; only the language in use stays in memory), live locale metadata, 100% key-parity tests of every file (2,004 keys), {app} placeholder
+  i18n.rs          partitioned, compressed locale loading (`en`, `pt-BR`, `fr`, `ru`; only the language in use stays in memory), live locale metadata, 100% key-parity tests of every file (2,037 keys), {app} placeholder
   adblock.rs       ContentFilter trait + `adblock` engine (public list tiers compact/balanced/full, `balanced` is written `standard` in the settings: Peter Lowe, EasyList, EasyPrivacy, uBlock Filters, EasyList Cookie, Fanboy Annoyances; same-site guard, MBAB/MBAC snapshots, cosmetic CSS, ad-redirect clean target extractor)
   extensions/      extensions of Chrome and Edge (Windows): `mod.rs` (the list, and the next step of the engine), `package.rs` (`.crx`, `.zip`, signature), `manifest.rs` (what it may do, what is new in a version), `install.rs` (stores, files, folders), `compat.js` (what the engine doesn't answer), `store.js` (the buttons of both stores)
   fullscreen.rs    full screen: who asked for it (the person or a page), and when it ends
@@ -101,7 +102,7 @@ src/
   outside.rs       what the browser itself may ask from the network: the resolved address, and each redirect
   page_scripts.rs  on-demand scripts (find, scroll, block probe) + reply parsers
   platform/        ALL OS-specific code (Windows WebView2 native errors/downloads/context menus/F6, Linux WebKitGTK, macOS WKWebView, `instance.rs` Unix socket / named pipe, `keyring.rs` Linux Secret Service, `update.rs` what an update needs from the system, `elevation.rs` starts again without administrator rights on Windows, `package.rs` profile folder and start with Windows of the Store package, `linux_extension.c` WebKit extension: request headers, selected text, folder inputs, `linux_chooser.rs` file dialogs, `linux_engine_end.rs` waits for the engine at exit, `linux_egl.c`/`linux_egl.rs` loads Mesa only when a page draws with it, `linux_lists.rs` prepares the blocker's lists in a short process of its own, `linux_copy.rs` / `platform::copy_secret` copied passwords, `windows_default.rs` / `macos_default.rs` / `linux_default.rs` ask the system for the default browser, `windows_edge.rs` line and shadow of the open sidebar, `windows_plate.rs` the small picture of a tab that is dragged, `windows_shortcuts.rs` the shortcuts of installed sites, `windows_downloads.rs` the downloads that WebView2 writes itself, `macos_menu.rs` menu bar, `macos_loads.rs` load failures and ends of downloads of WKWebView, `macos_popups.rs` the windows of sites, `windows_questions.rs` / `linux_questions.rs` / `macos_questions.rs` hand the questions of the engine to `prompts.rs`)
-build.rs, build/   compile-time minifier (minify.rs), UI compression, public-suffix table (suffix_hash.rs), Windows icon
+build.rs, build/   compile-time minifier (minify.rs), the icon styles drawn from `assets/icons/styles` (icons.rs), UI compression, public-suffix table (suffix_hash.rs), Windows icon
 .cargo/config.toml LIBSQLITE3_FLAGS: SQLite without the features the app never uses
 assets/icons/      pure vector UI ship mark (`ship-mark.svg`), immutable Quick Link SVGs (`quicklinks/`), and OS app icons (`.ico`, `.png`)
 packaging/         `check_tag.sh` (a tag must be the version of Cargo.toml), `release_version.sh` (the version in the names of the files), Windows NSIS (runs as the person, `/REMOVE_DATA=1|0`, tested by `test_installer.py`) + portable zip + MSIX for the Microsoft Store (`make_msix.ps1`, `STORE.md`), Linux .desktop/.deb/AppImage (`AppRun` says what to install when the engine is missing, `try_appimage.sh` tries that on other systems), macOS .app/.dmg + `smoke_test.sh` (opens the packaged app: window, screenshot, clean quit)
@@ -444,6 +445,15 @@ Windows 11). Linux: `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev`.
 - **`start_apart`:** on Unix the other profile is nobody's child, or it would stay as a zombie and count in the memory of this one.
 - **macOS** keeps the data of websites outside of our folder: each profile has a store of the engine by its id (macOS 14 and later; before, there are no profiles). Nobody has tried it on a Mac.
 - **Trying it:** `benchmarks/profiles.py`, in the CI of Windows and Linux ("profiles:").
+
+### Icon styles (`ship_icon.rs`, `build/icons.rs`)
+
+- **Two drawings for each style**, `<id>.svg` (64 units) and `<id>-small.svg` (16 units, for 16 to 32 px). `build/icons.rs` draws them and packs one `.ico` of 16, 24, 32, 48, 64 and 256 px; no picture is in the repository. It reads only absolute `M L C Z` paths, `#rrggbb`, gradients in the units of the drawing, strokes, `opacity` and `clipPath`, and stops the build at anything else. A new style is two files and a line in `styles!`, with its name in the four languages.
+- **Tests decide what may go in:** at 16 px each one differs from every other without its colours, and none gets lost on a light or a dark ground.
+- **Classic is as it always was:** the mark in the colour of the text inside the browser (`.ship-mark`), the blue plate in the system. Every other style is a picture: `data-ship` on `<html>` and `--ship` change all places at once, so a new place for the logo uses `.ship-mark`, `.wordmark-logo` or `.internal-logo`.
+- **An unknown style is the classic one** (`from = "String"`): a file with a customization can come from a newer version.
+- **The system.** The window changes by itself (`platform::set_window_icon`; on macOS the Dock, while the program runs). Shortcuts change only on the click in Settings (`set_shortcut_icons`), in the main profile: on Windows those that open this program without a word after it (desktop, Start menu, taskbar), with the picture in `data/icons`; on Linux the pictures go to `~/.local/share/icons/hicolor`, which wins over the package, and end with a mark that says that they are ours. No entry of a package and no picture of the person is changed. Classic puts all of it back.
+- **What the systems don't allow:** the Finder shows the icon of the signed app, the tile of the Store package is fixed, and Wayland takes the icon of a window from the entry of the desktop.
 
 ### Installed sites (`webapps.rs`)
 

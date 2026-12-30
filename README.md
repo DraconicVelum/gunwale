@@ -59,7 +59,7 @@ Gunwale is an open-source desktop browser written in Rust (`tao` + `wry`, editio
 | **Near-zero idle CPU & GPU** | Event-driven Rust loop (`ControlFlow::Wait`), zero idle polling timers, compositor-only transitions (`transform`/`opacity`), zero `backdrop-filter` blur (`0.04%` Rust CPU, `0%` GPU idle). |
 | **Privacy without bloat** | Ad & Tracker Blocker, Resist Fingerprinting, granular API blocks, HTTPS-Only mode, tracking-parameter stripping, and ephemeral Private Browsing — injecting 0 bytes of JS for disabled protections. |
 | **No runtime baggage** | Plain HTML/CSS/JS embedded at compile time; lazy-loaded SQLite, vault, adblock, and updater modules. |
-| **Calm customization** | Frameless custom titlebar, 18 themes + Custom Theme Studio, editable keyboard shortcuts, Vertical Sidebar, modular hide/restore toolbar icons, live New Tab preview, per-site CSS/JS, and `en` / `pt-BR` / `fr` / `ru`. |
+| **Calm customization** | Frameless custom titlebar, 18 themes + Custom Theme Studio, 20 styles of the icon, editable keyboard shortcuts, Vertical Sidebar, modular hide/restore toolbar icons, live New Tab preview, per-site CSS/JS, and `en` / `pt-BR` / `fr` / `ru`. |
 
 ## Installation
 
@@ -521,6 +521,7 @@ src/
   private_mode.rs      Ephemeral Private Browsing profiles & startup orphan cleanup
   timemachine/         Time Machine: reads a page once, writes it again without scripts, keeps and compares it
   drawer.rs            The narrow sidebar that opens over the page: when, how far, how fast
+  ship_icon.rs         The 20 styles of the icon, for the browser, its windows and shortcuts
   import_preview.rs    What an imported customization changes, before it is accepted
   stats.rs             100% local SQLite statistics engine (no Private Mode tracking)
   vault.rs             Lazy AES-256-GCM local encrypted vault & CSV import/export
@@ -542,7 +543,7 @@ src/
   favicons.rs, downloads.rs, zoom.rs, page_scripts.rs, wallpaper.rs, pictures.rs
   platform/            Windows (WebView2/DWM), Linux (WebKitGTK), macOS (WKWebView)
 ui/
-  locales/             en, pt-BR, fr & ru (2,004 keys, exact parity tested)
+  locales/             en, pt-BR, fr & ru (2,037 keys, exact parity tested)
   shared/              tokens.css, motion.css, common.js, newtab.js
   chrome/              Frameless top bar, vertical sidebar, Tab Groups, Split View, clean NTP
   overlay/             Shared overlay: popovers, 368px Downloads popover, native context menus, login popups

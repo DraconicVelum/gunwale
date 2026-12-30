@@ -12,6 +12,7 @@ fn main() {
     name_the_build();
     asset_minify::build_all();
     suffix_table::build();
+    icons::build();
     web_process_libraries::build();
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         // The libraries that Windows loads before `main` come from System32 only, not from the folder of the
@@ -44,6 +45,8 @@ fn name_the_build() {
     }
 }
 
+#[path = "build/icons.rs"]
+mod icons;
 #[path = "build/minify.rs"]
 mod minify;
 #[path = "build/suffix_hash.rs"]

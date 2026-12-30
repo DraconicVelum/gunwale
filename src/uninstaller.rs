@@ -328,6 +328,10 @@ fn unix_script(cleanup: &Cleanup) -> Result<String, UninstallError> {
         // Made by the person, by a tool for AppImages or when this copy became the default browser.
         format!("rm -f -- \"$HOME/.local/share/applications/{app_id}.desktop\" 2>/dev/null"),
         format!("rm -f -- \"$HOME/.local/share/icons/hicolor/256x256/apps/{app_id}.png\" 2>/dev/null"),
+        // The icon of another style in the menu, which ends with this name (`platform::linux_icons`).
+        "for f in \"$HOME\"/.local/share/icons/hicolor/*/apps/gunwale.png; do".into(),
+        format!("  tail -c {} \"$f\" 2>/dev/null | grep -qF '{app_id}' && rm -f -- \"$f\"", app_id.len()),
+        "done".into(),
     ];
     for item in &cleanup.items {
         let (path, remove) = match item {

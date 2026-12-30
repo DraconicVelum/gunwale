@@ -29,7 +29,7 @@ use gtk::{gdk, gio, glib};
 use tao::dpi::PhysicalPosition;
 use tao::event_loop::EventLoopWindowTarget;
 use tao::platform::unix::WindowExtUnix;
-use tao::window::{Window, WindowBuilder};
+use tao::window::{Icon, Window, WindowBuilder};
 use webkit2gtk::ffi as wk;
 use webkit2gtk::{
     CacheModel, ContextMenuExt, CookieAcceptPolicy, CookieManagerExt, DownloadExt, HardwareAccelerationPolicy,
@@ -59,6 +59,7 @@ use crate::keys::{self, Combo, Key};
 use crate::loads::{LoadEnd, LoadTracker};
 use crate::memory::{PageMemory, Pressure};
 use crate::prompts::{self, Ask, Question};
+use crate::ship_icon::ShipIcon;
 use crate::timemachine::files::PageFiles;
 use crate::webview::Owner;
 
@@ -620,6 +621,11 @@ pub fn set_page_theme(_view: &WebView, _dark: bool) {}
 pub const TYPED_TEXT_FILE: Option<&str> = None;
 
 pub fn remember_forms(_view: &WebView, _on: bool) {}
+
+/// X11 shows it. Wayland takes the icon from the entry of the desktop.
+pub fn set_window_icon(window: &Window, _ship: ShipIcon, picture: impl Fn(u32) -> Option<Icon>) {
+    window.set_window_icon(picture(48));
+}
 
 pub fn apply_window_theme(_window: &Window, colors: WindowThemeColors) {
     // Dark/light GTK variant: affects what pages are told, the lists of their drop-down fields and

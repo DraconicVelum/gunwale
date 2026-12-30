@@ -148,7 +148,11 @@ pub use windows_extensions::*;
 #[cfg(target_os = "windows")]
 mod windows_shortcuts;
 #[cfg(target_os = "windows")]
-pub use windows_shortcuts::{SITE_SHORTCUTS, create_site_shortcuts};
+pub use windows_shortcuts::{ICON_SHORTCUTS, SITE_SHORTCUTS, create_site_shortcuts, set_shortcut_icons};
+#[cfg(target_os = "linux")]
+mod linux_icons;
+#[cfg(target_os = "linux")]
+pub use linux_icons::{ICON_SHORTCUTS, set_shortcut_icons};
 
 /// Nothing makes these files on the other systems yet, so no site can be installed there.
 #[cfg(not(target_os = "windows"))]
