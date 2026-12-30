@@ -280,14 +280,43 @@
     folderListEl.textContent = "";
     folderListEl.appendChild(out);
     folderListEl.scrollTop = scrolled;
+    labelNewFolder();
   }
 
-  newFolderToggle.addEventListener("click", function () {
+  // A new folder goes into the one that is open: the button and the field say so.
+  function openFolderName() {
+    var open = folders.find(function (f) { return f.id === activeFolder; });
+    return open && !text ? open.name : null;
+  }
+
+  function labelNewFolder() {
+    var name = openFolderName();
+    var label = name === null ? MB.t("bookmarks.newFolder") : MB.t("bookmarks.newFolderIn", { name: name });
+    $("new-folder-label").textContent = label;
+    newFolderToggle.title = label;
+    newFolderName.placeholder = name === null ? MB.t("bookmarks.folderNamePlaceholder") : label;
+    newFolderName.setAttribute("aria-label", label);
+  }
+
+  function openNewFolderForm() {
     newFolderForm.hidden = false;
     newFolderToggle.hidden = true;
     newFolderName.value = "";
     newFolderName.focus();
-  });
+  }
+  newFolderToggle.addEventListener("click", openNewFolderForm);
+
+  // "#new-folder" and "#new-folder=7" come from the menus of the bookmarks bar.
+  function route() {
+    var asked = /^#new-folder(?:=(\d+))?$/.exec(location.hash);
+    if (!asked || !loaded || isPrivate) return;
+    history.replaceState(null, "", location.pathname);
+    var id = Number(asked[1]);
+    query.value = text = "";
+    openFolder(folders.some(function (f) { return f.id === id; }) ? id : "all");
+    openNewFolderForm();
+  }
+  window.addEventListener("hashchange", route);
 
   function closeNewFolderForm() {
     newFolderForm.hidden = true;
@@ -307,7 +336,7 @@
     e.preventDefault();
     var name = newFolderName.value.trim();
     if (!name) return;
-    var parentId = typeof activeFolder === "number" ? activeFolder : null;
+    var parentId = openFolderName() === null ? null : activeFolder;
     MB.send({ cmd: "createBookmarkFolder", name: name, parentId: parentId });
     closeNewFolderForm();
     refreshSoon();
@@ -524,6 +553,7 @@
         unchanged = false;
       }
       if (!unchanged && !isEditing()) render();
+      route();
     } else if (msg.type === "bookmarksChanged") {
       refreshSoon();
     }

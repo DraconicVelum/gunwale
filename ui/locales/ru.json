@@ -1427,6 +1427,7 @@
     "toolbarFolder": "Панель закладок",
     "unfiled": "Без папки",
     "newFolder": "Новая папка",
+    "newFolderIn": "Новая папка в «{name}»",
     "folderNamePlaceholder": "Название папки",
     "renameFolder": "Переименовать папку",
     "deleteFolder": "Удалить папку",
@@ -1620,6 +1621,7 @@
   "contextMenu": {
     "wrapLines": "Переносить длинные строки",
     "darkenSite": "Затемнять этот сайт",
+    "newFolder": "Новая папка здесь…",
     "manageBookmarks": "Управление закладками",
     "newTabRight": "Новая вкладка справа",
     "addToNewGroup": "Добавить в новую группу",

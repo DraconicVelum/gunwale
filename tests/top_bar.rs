@@ -1156,7 +1156,7 @@ fn a_folder_of_the_bookmarks_page_shows_what_is_in_the_folders_inside_it() {
         same(document.getElementById("empty").hidden, false, "this one is");
     "#;
     run_all(&[
-        ("fields", "var FIELDS = {};"),
+        ("fields", "var FIELDS = {}, location = { hash: \"\" };"),
         ("dom.js", include_str!("top_bar/dom.js")),
         ("page", page),
         ("common.js", include_str!("../ui/shared/common.js")),

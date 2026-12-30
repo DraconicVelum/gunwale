@@ -5610,6 +5610,10 @@ impl Browser {
                 }
             }
             "manageBookmarks" => self.open_internal(InternalPage::Bookmarks),
+            "newBookmarkFolder" => {
+                let inside = value.and_then(|id| id.parse::<i64>().ok()).map_or(String::new(), |id| format!("={id}"));
+                self.open_internal_with_hash(InternalPage::Bookmarks, &format!("new-folder{inside}"));
+            }
             "copyUrl" | "copyLink" | "copyImageUrl" => {
                 let target = url.or_else(|| tab_id.and_then(|id| self.tabs.get(id)).map(|t| t.url.clone()));
                 if let Some(text) = target.filter(|s| !s.is_empty()) {

@@ -1427,6 +1427,7 @@
     "toolbarFolder": "Bookmarks bar",
     "unfiled": "No folder",
     "newFolder": "New folder",
+    "newFolderIn": "New folder in “{name}”",
     "folderNamePlaceholder": "Folder name",
     "renameFolder": "Rename folder",
     "deleteFolder": "Delete folder",
@@ -1620,6 +1621,7 @@
   "contextMenu": {
     "wrapLines": "Wrap long lines",
     "darkenSite": "Darken this website",
+    "newFolder": "New folder here…",
     "manageBookmarks": "Manage bookmarks",
     "newTabRight": "New tab to the right",
     "addToNewGroup": "Add to new group",

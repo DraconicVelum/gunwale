@@ -1427,6 +1427,7 @@
     "toolbarFolder": "Barra de favoritos",
     "unfiled": "Sem pasta",
     "newFolder": "Nova pasta",
+    "newFolderIn": "Nova pasta em “{name}”",
     "folderNamePlaceholder": "Nome da pasta",
     "renameFolder": "Renomear pasta",
     "deleteFolder": "Excluir pasta",
@@ -1620,6 +1621,7 @@
   "contextMenu": {
     "wrapLines": "Quebrar linhas longas",
     "darkenSite": "Escurecer este site",
+    "newFolder": "Nova pasta aqui…",
     "manageBookmarks": "Gerenciar favoritos",
     "newTabRight": "Nova aba à direita",
     "addToNewGroup": "Adicionar a novo grupo",

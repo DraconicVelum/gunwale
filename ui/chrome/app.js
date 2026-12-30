@@ -1128,7 +1128,13 @@
   });
   function openBookmarkMenu(e) {
     var b = e.target.closest(".bm");
-    if (!b) return;
+    if (!b) {
+      // The bar itself: only what can be done with it, not what it shows already.
+      if (e.type !== "contextmenu" || e.target.closest(".bm-group-pill")) return;
+      e.preventDefault();
+      MB.send({ cmd: "bookmarksMenu", from: 1e6, x: e.clientX, y: e.clientY });
+      return;
+    }
     e.preventDefault();
     var r = b.getBoundingClientRect();
     if (b.dataset.url) {

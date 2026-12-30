@@ -981,19 +981,20 @@ impl Browser {
         items.push(json!({ "label": text("contextMenu.copyLink"), "action": "copyLink", "url": url }));
         items.push(json!({ "type": "separator" }));
         items.push(json!({ "label": text("overlay.bookmarkEdit"), "action": "editBookmark" }));
-        if !self.bookmark_folders.is_empty() {
-            let now = self.bookmarks.iter().find(|b| b.url == url).and_then(|b| b.folder_id);
-            let row = |label: String, folder: Option<i64>| {
-                let here = folder == now;
-                json!({ "label": label, "icon": if here { "check" } else { "" }, "checked": here,
-                        "action": "moveBookmark", "url": url, "value": folder.map(|id| id.to_string()) })
-            };
-            let mut folders = vec![row(text("bookmarks.noFolder"), None)];
-            folders.extend(tree(&self.bookmark_folders).into_iter().map(|(depth, f)| {
-                row(format!("{}{}", "\u{2003}".repeat(depth.min(4)), f.name), Some(f.id))
-            }));
-            items.push(json!({ "label": text("bookmarks.moveToFolder"), "icon": "folder", "submenu": folders }));
-        }
+        let now = self.bookmarks.iter().find(|b| b.url == url).and_then(|b| b.folder_id);
+        let row = |label: String, folder: Option<i64>| {
+            let here = folder == now;
+            json!({ "label": label, "icon": if here { "check" } else { "" }, "checked": here,
+                    "action": "moveBookmark", "url": url, "value": folder.map(|id| id.to_string()) })
+        };
+        let mut folders = vec![row(text("bookmarks.noFolder"), None)];
+        folders.extend(tree(&self.bookmark_folders).into_iter().map(|(depth, f)| {
+            row(format!("{}{}", "\u{2003}".repeat(depth.min(4)), f.name), Some(f.id))
+        }));
+        // Without a folder yet, this is where somebody looks for one.
+        folders.push(json!({ "type": "separator" }));
+        folders.push(json!({ "label": text("bookmarks.newFolder"), "icon": "plus", "action": "newBookmarkFolder" }));
+        items.push(json!({ "label": text("bookmarks.moveToFolder"), "icon": "folder", "submenu": folders }));
         items.push(json!({ "label": text("overlay.remove"), "action": "removeBookmark", "url": url }));
         self.overlay.bar_bookmark = Some((url, x, y));
         self.show_context_menu(x, y, json!(items));
@@ -1046,10 +1047,14 @@ impl Browser {
             }
             Entry::Page(b) => json!({ "label": b.title, "page": b.url, "favicon": self.bookmark_icon(b) }),
         }));
-        if items.len() == before {
+        if items.len() == before && folder.is_some() {
             items.push(json!({ "label": text("bookmarks.emptyFolder"), "disabled": true }));
         }
-        items.push(json!({ "type": "separator" }));
+        if items.len() > before {
+            items.push(json!({ "type": "separator" }));
+        }
+        items.push(json!({ "label": text("contextMenu.newFolder"), "icon": "plus", "action": "newBookmarkFolder",
+                           "value": folder.map(|id| id.to_string()) }));
         items.push(json!({ "label": text("contextMenu.manageBookmarks"), "icon": "star", "action": "manageBookmarks" }));
         self.show_context_menu(x, y, json!(items));
     }

@@ -12,6 +12,8 @@ const PAGE: &str = r#"
   Object.defineProperty(Element.prototype, "content", { get: function () { return this; } });
   Element.prototype.cloneNode = function () { return new Element(this.tagName); };
   document.getElementsByClassName = function () { return []; };
+  if (typeof location === "undefined") location = { hash: "", pathname: "/" };
+  function Option(text, value) { var o = new Element("option"); o.textContent = text; o.value = value; return o; }
 "#;
 
 const HELPERS: &str = r#"
@@ -83,4 +85,30 @@ fn an_older_list_brings_no_removed_bookmark_back() {
       mbReceive({ type: "bookmarks", items: all, folders: [] });
       expect("saved again later", names(), "abcdef");
     "#);
+}
+
+/// "New folder here…" of the bar's menus leads to the field, inside the folder that it was asked for.
+#[test]
+fn a_menu_of_the_bar_opens_the_field_for_a_new_folder() {
+    run(r##"
+      var folders = [{ id: 7, name: "Work", parentId: null, position: 0 }], sent = [];
+      MB.send = function (m) { sent.push(m); };
+      history = { replaceState: function () { location.hash = ""; } };
+      function ask(hash, name) {
+        location.hash = hash;
+        mbReceive({ type: "bookmarks", items: all, folders: folders });
+        expect("the field " + hash, document.getElementById("new-folder-form").hidden, !name);
+        if (!name) return;
+        document.getElementById("new-folder-name").value = name;
+        fire(document.getElementById("new-folder-form"), "submit", {});
+        return sent.filter(function (m) { return m.cmd === "createBookmarkFolder"; }).pop().parentId;
+      }
+      document.getElementById("new-folder-form").hidden = true;
+      ask("", null);
+      expect("on the bar", ask("#new-folder", "One"), null);
+      expect("in a folder", ask("#new-folder=7", "Two"), 7);
+      expect("used once", location.hash, "");
+      expect("one that is gone", ask("#new-folder=8", "Three"), null);
+      ask("#something", null);
+    "##);
 }
