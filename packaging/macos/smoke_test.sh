@@ -67,10 +67,21 @@ func mouse(_ type: CGEventType, _ at: CGPoint) {
 guard CGPreflightPostEventAccess() else { print("not allowed to move the mouse"); exit(3) }
 NSRunningApplication(processIdentifier: pid)?.activate(options: [])
 sleep(1)
+// Whose window is in front there. A question of macOS lies over ours and takes the press (seen twice).
+func owner(at: CGPoint) -> String {
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    for w in list {
+        guard let b = w[kCGWindowBounds as String] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b) else { continue }
+        if r.contains(at) { return w[kCGWindowOwnerName as String] as? String ?? "?" }
+    }
+    return "nobody"
+}
+var pressed: [String] = []
 // Takes it at a place given from its corner, and says how far it went.
 func drag(from: CGPoint, by: CGPoint) -> CGPoint {
     guard let before = place() else { print("no window"); exit(2) }
     let start = CGPoint(x: before.minX + from.x, y: before.minY + from.y)
+    pressed.append(owner(at: start))
     mouse(.mouseMoved, start)
     mouse(.leftMouseDown, start)
     for i in 1...20 {
@@ -83,16 +94,17 @@ func drag(from: CGPoint, by: CGPoint) -> CGPoint {
 }
 // A new window fills the screen here, and macOS holds one back at the edges of the screen and at the Dock.
 // So its corner makes it smaller, the first drag takes it away from the edges, and the next ones count.
+// 630 is empty, and to the right of where macOS puts a question of its own (382 to 642 on this screen).
 guard let full = place() else { print("no window"); exit(2) }
 _ = drag(from: CGPoint(x: full.width - 3, y: full.height - 3), by: CGPoint(x: -300, y: -200))
 guard let small = place() else { print("no window"); exit(2) }
-let free = drag(from: CGPoint(x: 500, y: 14), by: CGPoint(x: 120, y: 120))
-let tabs = drag(from: CGPoint(x: 500, y: 14), by: CGPoint(x: 80, y: -60))
+let free = drag(from: CGPoint(x: 630, y: 14), by: CGPoint(x: 120, y: 120))
+let tabs = drag(from: CGPoint(x: 630, y: 14), by: CGPoint(x: 80, y: -60))
 // Between "Reload" and the address, where the page asks for it a few moves later.
 let bar = drag(from: CGPoint(x: 104, y: 60), by: CGPoint(x: -60, y: 50))
 print("\(Int(small.width))x\(Int(small.height)) after its corner; by the row of tabs: asked for 120,120 and went "
     + "\(Int(free.x)),\(Int(free.y)); asked for 80,-60 and went \(Int(tabs.x)),\(Int(tabs.y)); "
-    + "beside the address: asked for -60,50 and went \(Int(bar.x)),\(Int(bar.y))")
+    + "beside the address: asked for -60,50 and went \(Int(bar.x)),\(Int(bar.y)); pressed on: \(pressed.joined(separator: ", "))")
 let follows = abs(tabs.x - 80) <= 10 && abs(tabs.y + 60) <= 10 && abs(bar.x + 60) <= 10 && abs(bar.y - 50) <= 10
 exit(follows ? 0 : 1)
 SWIFT
@@ -139,7 +151,9 @@ HTML
 NAMES=(smoke smoke.lan smoke.home.arpa smoke.internal smoke.local)
 STOPPED=smoke.example
 if [ "${GITHUB_ACTIONS:-}" = true ]; then
-  echo "127.0.0.1 ${NAMES[*]} ${STOPPED}" | sudo -n tee -a /etc/hosts >/dev/null || fail "no names in the hosts file"
+  # Both kinds of address: for a missing one macOS may ask the network about `.local`, and the person first.
+  printf '%s\n' "127.0.0.1 ${NAMES[*]} ${STOPPED}" "::1 ${NAMES[*]} ${STOPPED}" | sudo -n tee -a /etc/hosts >/dev/null \
+    || fail "no names in the hosts file"
   python3 - "$WORK/port" >"$OUT/http.log" 2>&1 <<'PY' &
 import http.server, sys
 class Handler(http.server.BaseHTTPRequestHandler):
