@@ -610,9 +610,10 @@ def many(program, gpu, at):
             out["half asleep MB"], out["half asleep processes"], out["half asleep private MB"] = browser.memory()
             out["half asleep letter ms"] = letters()
             out["rest work %"] = browser.work(lambda: time.sleep(10))[1]
-            # Some that sleep, and then between them.
-            out["wake ms"] = after([("ctrl", "9"), ("ctrl", "1"), ("ctrl", "2"), ("ctrl", "3")], "load")
-            out["half asleep switch ms"] = after([("ctrl", "2"), ("ctrl", "1"), ("ctrl", "2"), ("ctrl", "3")], "shown")
+            # Some that sleep, and then between them. On Windows the last two tabs stay drawn for a while, so
+            # going back to one of them is no news for its page: always to the one that was left longest ago.
+            out["wake ms"] = after([("ctrl", str(n)) for n in (9, 1, 2, 3, 4)], "load")
+            out["half asleep switch ms"] = after([("ctrl", str(n)) for n in (1, 2, 3, 4, 1, 2)], "shown")
             if os.environ.get("EVERYDAY_PICTURE"):
                 time.sleep(2)
                 subprocess.run(["import", "-window", "root", os.environ["EVERYDAY_PICTURE"]])
