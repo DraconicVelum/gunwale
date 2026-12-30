@@ -2165,6 +2165,24 @@ fn apply_hw_accel_policy(wv: &webkit2gtk::WebView) {
 /// or between two pages (`@view-transition`) ends the whole browser, because WebKit has nothing to
 /// draw it with: <https://bugs.webkit.org/show_bug.cgi?id=324730>. Without them pages just change.
 fn keep_view_transitions_out(settings: &webkit2gtk::Settings) {
+    let without = ["WEBKIT_DISABLE_COMPOSITING_MODE", "WEBKIT_DISABLE_DMABUF_RENDERER"];
+    if without.iter().any(|name| std::env::var_os(name).is_some()) {
+        set_features(settings, &[c"ViewTransitions", c"CrossDocumentViewTransitions"], false);
+    }
+}
+
+/// WebKit has the style that [`crate::dark_sites`] uses, and lets no page use it unless it is asked to.
+pub const DARKENS_BY_ITSELF: bool = false;
+
+pub fn darken(view: &WebView, on: bool) {
+    if let Some(settings) = webkit2gtk::WebViewExt::settings(&view.webview()) {
+        set_features(&settings, &[c"ColorFilter"], on);
+    }
+}
+
+/// Turn features of WebKit on or off that have no setting of their own. An older engine without them
+/// goes on as it is.
+fn set_features(settings: &webkit2gtk::Settings, names: &[&CStr], on: bool) {
     unsafe extern "C" {
         fn dlsym(handle: *mut c_void, name: *const c_char) -> *mut c_void;
     }
@@ -2174,10 +2192,6 @@ fn keep_view_transitions_out(settings: &webkit2gtk::Settings) {
     type Name = unsafe extern "C" fn(*mut c_void) -> *const c_char;
     type Set = unsafe extern "C" fn(*mut webkit2gtk::ffi::WebKitSettings, *mut c_void, glib::ffi::gboolean);
     type Free = unsafe extern "C" fn(*mut c_void);
-    let without = ["WEBKIT_DISABLE_COMPOSITING_MODE", "WEBKIT_DISABLE_DMABUF_RENDERER"];
-    if !without.iter().any(|name| std::env::var_os(name).is_some()) {
-        return;
-    }
     // SAFETY: WebKitGTK has these functions, with these signatures, since 2.42. They are looked up
     // so that the program still starts with an older one. The list is freed once, at the end, and
     // nothing of it is kept.
@@ -2207,10 +2221,8 @@ fn keep_view_transitions_out(settings: &webkit2gtk::Settings) {
         }
         for feature in (0..length(features)).map(|index| get(features, index)) {
             let name = name(feature);
-            if !name.is_null()
-                && [c"ViewTransitions", c"CrossDocumentViewTransitions"].contains(&CStr::from_ptr(name))
-            {
-                set(settings.as_ptr(), feature, glib::ffi::GFALSE);
+            if !name.is_null() && names.contains(&CStr::from_ptr(name)) {
+                set(settings.as_ptr(), feature, glib::ffi::gboolean::from(on));
             }
         }
         free(features);

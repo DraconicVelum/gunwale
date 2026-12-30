@@ -13,6 +13,7 @@ pub mod branding;
 pub mod config;
 pub mod consumption;
 pub mod customization;
+pub mod dark_sites;
 pub mod default_browser;
 pub mod downloader;
 pub mod dialogs;

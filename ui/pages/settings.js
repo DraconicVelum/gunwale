@@ -637,6 +637,26 @@
     var renderZoom = bindRange("default-zoom", "defaultZoom", MB.percent);
     var renderMinSize = bindRange("web-font-min-size", "appearance.webFonts.minSize", function (v) { return v + " px"; });
 
+    // The websites that keep their own colours. They are added from the menu of a page.
+    function renderLightSites() {
+      var list = $("light-sites");
+      list.textContent = "";
+      config.darkSites.except.forEach(function (host) {
+        var row = el("li");
+        row.appendChild(el("span", "", host));
+        row.appendChild(button("btn ghost", MB.t("settings.appearance.darkenAgain"), function () {
+          config.darkSites.except = config.darkSites.except.filter(function (h) { return h !== host; });
+          renderLightSites();
+          save();
+        }));
+        list.appendChild(row);
+      });
+      list.hidden = !list.childNodes.length;
+      var hint = $("light-sites-hint");
+      hint.hidden = !list.hidden;
+      setText(hint, MB.t("settings.appearance.noLightSites"));
+    }
+
     // The whole customization in a file, and the way back to the first appearance.
     function lookStatus(text, isError) {
       setStatus($("look-status"), text, isError ? "error" : "ok");
@@ -1020,6 +1040,7 @@
         renderLanguage();
         renderZoom();
         renderMinSize();
+        renderLightSites();
         renderFrom();
         renderTheme();
         renderIcon();

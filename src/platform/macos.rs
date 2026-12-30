@@ -538,6 +538,22 @@ pub fn run_at_start(view: &WebView, script: &str) {
     }
 }
 
+/// WebKit has the style that [`crate::dark_sites`] uses, and lets no page use it unless it is asked to.
+pub const DARKENS_BY_ITSELF: bool = false;
+
+pub fn darken(view: &WebView, on: bool) {
+    let set = objc2::sel!(_setColorFilterEnabled:);
+    // SAFETY: a live view, on the main thread. The method takes a `BOOL`, and is asked for first
+    // because Apple doesn't promise it.
+    unsafe {
+        let preferences = view.webview().configuration().preferences();
+        let known: bool = objc2::msg_send![&*preferences, respondsToSelector: set];
+        if known {
+            let _: () = objc2::msg_send![&*preferences, _setColorFilterEnabled: on];
+        }
+    }
+}
+
 /// Each view tells its own page, see [`set_page_theme`].
 pub const PAGE_THEME_PER_VIEW: bool = true;
 

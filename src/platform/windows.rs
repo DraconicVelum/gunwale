@@ -1108,6 +1108,19 @@ pub fn run_at_start(view: &WebView, script: &str) {
     }
 }
 
+/// The engine finds the light parts of a page, in its frames too, and leaves pictures alone.
+pub const DARKENS_BY_ITSELF: bool = true;
+
+/// See [`crate::dark_sites`]. It counts for every page of the view until it is told again.
+pub fn darken(view: &WebView, on: bool) {
+    let choice = if on { json!({ "enabled": true }) } else { json!({}) };
+    devtools(&view.webview(), "Emulation.setAutoDarkModeOverride", &choice, |answer| {
+        if answer.is_none() {
+            tracing::warn!("the engine doesn't darken pages");
+        }
+    });
+}
+
 /// One call tells the whole profile, see [`set_page_theme`].
 pub const PAGE_THEME_PER_VIEW: bool = false;
 

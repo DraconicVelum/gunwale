@@ -339,7 +339,7 @@ fn main() {
         );
         failed
     };
-    let deadline = Instant::now() + Duration::from_secs(90);
+    let deadline = Instant::now() + Duration::from_secs(150);
     let mut over = false;
     event_loop.run(move |event, target, flow| {
         let _alive = &profile;
@@ -396,6 +396,7 @@ fn main() {
                     drop(page);
                     canvas(&engine, &host, &window, &view, options, &mut check);
                     own_files(&engine, &host, &window, options, &mut check);
+                    dark_websites(&host, &window, options, &mut check);
                     ads(|hooks| page_of_a_tab(&engine, &host, &window, &mut context, options, hooks), &mut check);
                     questions(|hooks| page_of_a_tab(&engine, &host, &window, &mut context, options, hooks), &mut check);
                     #[cfg(not(target_os = "macos"))]
@@ -2014,6 +2015,83 @@ fn canvas(
     wait_for(Duration::from_millis(700), || false);
     check("a page that names no colour is white", &name(color_at(window, 600.0)), "white");
     behind.evaluate_script("document.body.style.background = ''").expect("the page runs scripts");
+}
+
+/// A light page turns dark and its photo doesn't, a dark one stays, and turning it off brings the page back
+/// without a load.
+fn dark_websites(
+    host: &WebViewHost,
+    window: &Window,
+    options: EngineOptions,
+    check: &mut dyn FnMut(&str, &str, &str) -> i32,
+) {
+    const PHOTO: &str = "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGP4sEUDK2IYWhIAIWtzAf0LxIUAAAAASUVORK5CYII=";
+    let folder = tempfile::tempdir().expect("a folder for pages");
+    let sites = gunwale::dark_sites::DarkSites { on: true, except: Vec::new() };
+    let page = |name: &str, style: &str| {
+        let path = folder.path().join(name);
+        let text = format!("<!doctype html><style>{style}</style><p>text</p><img src=\"data:image/png;base64,{PHOTO}\" style=\"position:fixed;left:500px;top:300px;width:250px;height:200px\">");
+        std::fs::write(&path, text).expect("a page for the test");
+        url::Url::from_file_path(path).expect("its address").to_string()
+    };
+    let open = |url: &str, dark: bool| {
+        let mut builder = WebViewBuilder::new()
+            .with_bounds(wry::Rect {
+                position: tao::dpi::LogicalPosition::new(0, 0).into(),
+                size: LogicalSize::new(800, 600).into(),
+            })
+            .with_url(url);
+        if dark && !platform::DARKENS_BY_ITSELF {
+            builder = builder.with_initialization_script(sites.script());
+        }
+        let view = host.build(window, platform::configure_builder(builder, options)).expect("the view of a page");
+        if dark {
+            platform::darken(&view, true);
+        }
+        view
+    };
+    // The page beside the photo, and the photo.
+    let shown = || {
+        let name = |[red, green, blue]: [u8; 3]| match (red, green, blue) {
+            (220.., 150..210, ..90) => "photo".to_string(),
+            (200.., 200.., 200..) => "light".to_string(),
+            (..80, ..80, ..80) => "dark".to_string(),
+            other => format!("{other:?}"),
+        };
+        format!("{}, {}", name(color_at(window, 200.0)), name(color_at(window, 600.0)))
+    };
+    let settles = |want: &str| {
+        wait_for(Duration::from_secs(10), || shown() == want);
+        // It stays so.
+        wait_for(Duration::from_millis(700), || false);
+        shown()
+    };
+    let light = page("light.html", "body{background:#fff;color:#222}");
+    let view = open(&light, false);
+    check("a light page is light", &settles("light, photo"), "light, photo");
+    drop(view);
+    let view = open(&light, true);
+    check("a light page turns dark, and its photo keeps its colours", &settles("dark, photo"), "dark, photo");
+    if !platform::DARKENS_BY_ITSELF {
+        view.evaluate_script(&gunwale::dark_sites::DarkSites::default().change(false)).expect("the page runs scripts");
+    }
+    platform::darken(&view, false);
+    check("it comes back without a load", &settles("light, photo"), "light, photo");
+    platform::darken(&view, true);
+    if !platform::DARKENS_BY_ITSELF {
+        view.evaluate_script(&sites.change(false)).expect("the page runs scripts");
+    }
+    check("and turns dark without one", &settles("dark, photo"), "dark, photo");
+    drop(view);
+    for (what, style) in [
+        ("with a dark background", "body{background:#181818;color:#ddd}"),
+        ("that says so", ":root{color-scheme:dark;background:Canvas}"),
+        ("with a white page under a dark one", "body{background:#fff}body::before{content:'';position:fixed;inset:0;z-index:-1}p{position:fixed;inset:0;margin:0;background:#101418;color:#eee}"),
+    ] {
+        let view = open(&page("dark.html", style), true);
+        check(&format!("a page {what} stays dark"), &settles("dark, photo"), "dark, photo");
+        drop(view);
+    }
 }
 
 /// Files that the engine opens by itself: a text was white on white in the dark theme (WebKit), and one that

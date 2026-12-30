@@ -986,6 +986,8 @@ impl Browser {
         config.home_page = InternalPage::NewTab.display_url();
         config.new_tab.page = NewTabPage::Own;
         config.new_tab.has_wallpaper = false;
+        // Nothing goes into the pages of this window that wasn't asked for in it.
+        config.dark_sites.on = false;
         Self::build(
             target,
             proxy,
@@ -1190,6 +1192,7 @@ impl Browser {
             },
             beside.map(|b| &b.views),
         )?;
+        views.change_dark_sites(&config.dark_sites);
         let number = windows.borrow_mut().add();
         win_cell.set(Some(views.window_id()));
         {
@@ -3385,6 +3388,7 @@ impl Browser {
             self.clear_block_counts(tab);
             self.hide_known_ads(tab, &display);
             self.style_page(tab, &display);
+            self.views.darken(tab, &display);
             self.tab_has_saved_passwords.remove(&tab);
             if self.find.tab == Some(tab) {
                 self.close_find();
@@ -5328,6 +5332,13 @@ impl Browser {
                 "action": "wrapLines",
             }));
         }
+        if self.config.dark_sites.on && is_web_page {
+            items.push(serde_json::json!({
+                "label": i18n::t(lang, "contextMenu.darkenSite"),
+                "icon": if self.config.dark_sites.covers(&tab_url) { "check" } else { "" },
+                "action": "darkenSite",
+            }));
+        }
         items.push(serde_json::json!({
             "label": i18n::t(lang, "contextMenu.print"),
             "action": "print",
@@ -5789,6 +5800,13 @@ impl Browser {
                     }
                 }
             }
+            "darkenSite" => {
+                if let Some(url) = self.tabs.active().map(|tab| tab.url.clone()) {
+                    let mut next = self.config.clone();
+                    next.dark_sites.toggle(&url);
+                    self.apply_config(next);
+                }
+            }
             "wrapLines" => {
                 let long = self.tabs.active_id().and_then(|id| self.tabs.get_mut(id)).and_then(|tab| {
                     let long = tab.long_lines.as_mut()?;
@@ -6109,6 +6127,7 @@ impl Browser {
         let fonts_changed = fonts(&next.appearance) != fonts(&self.config.appearance);
         let picture = |prefs: &NewTabPrefs| (prefs.has_wallpaper, prefs.image_blur);
         let picture_changed = picture(&next.new_tab) != picture(&self.config.new_tab);
+        let dark_sites_changed = next.dark_sites != self.config.dark_sites;
         self.config = next;
         if lists_choice_changed {
             self.other_lists();
@@ -6148,6 +6167,9 @@ impl Browser {
         }
         if theme_changed {
             self.retheme();
+        }
+        if dark_sites_changed {
+            self.views.change_dark_sites(&self.config.dark_sites);
         }
         if keys_changed {
             keys::use_changes(&self.config.shortcuts);

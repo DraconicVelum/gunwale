@@ -15,6 +15,7 @@ use std::time::Duration;
 use serde::{Deserialize, Deserializer, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
+use crate::dark_sites::DarkSites;
 use crate::adblock::AdBlockConfig;
 use crate::autofill::AutofillPrefs;
 use crate::branding;
@@ -1299,6 +1300,7 @@ pub struct Config {
     /// Linux: sites may keep IndexedDB databases, as they can on the other systems. On, because a
     /// site that needs them fails without saying why.
     pub site_databases: bool,
+    pub dark_sites: DarkSites,
     pub appearance: Appearance,
     pub new_tab: NewTabPrefs,
     pub performance: Performance,
@@ -1327,6 +1329,7 @@ impl Default for Config {
             start_with_os: false,
             default_zoom: 100,
             site_databases: true,
+            dark_sites: DarkSites::default(),
             appearance: Appearance::default(),
             new_tab: NewTabPrefs::default(),
             performance: Performance::default(),
@@ -1404,6 +1407,7 @@ impl Config {
         self.appearance.sanitize();
         self.new_tab.sanitize();
         self.time_machine.sanitize();
+        self.dark_sites.sanitize();
         self.search.sanitize();
         // Keep legacy privacy.ad_blocker and adblock.enabled synchronized.
         self.privacy.ad_blocker = self.adblock.enabled;

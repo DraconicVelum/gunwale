@@ -37,6 +37,7 @@ use wry::{
     WebViewBuilder,
 };
 
+use crate::dark_sites::DarkSites;
 use crate::adblock::AdBlocker;
 use crate::loads::LoadSeq;
 use crate::app::{ScriptKind, UserEvent};
@@ -250,6 +251,10 @@ struct TabView {
     white: Cell<bool>,
     /// Whether it has [`crate::video_ads::script`].
     has_video_script: bool,
+    /// What was last asked of the engine, see [`Views::darken`].
+    dark: Cell<bool>,
+    /// Whether it has [`DarkSites::script`].
+    has_dark_script: bool,
     gestures: Rc<Gestures>,
 }
 
@@ -353,6 +358,7 @@ pub struct Views {
     proxy: EventLoopProxy<UserEvent>,
     switches: EngineSwitches,
     is_private: bool,
+    dark_sites: DarkSites,
     /// What pages are told about light and dark.
     dark_pages: bool,
     /// See [`EngineOptions::remember_forms`].
@@ -858,6 +864,7 @@ impl Views {
             proxy,
             switches,
             is_private,
+            dark_sites: DarkSites::default(),
             dark_pages: theme_colors.dark_pages,
             remember_forms: true,
             bg_rgba,
@@ -996,6 +1003,43 @@ impl Views {
         }
     }
 
+    /// The person changed which websites are dark: the open ones follow at once.
+    pub fn change_dark_sites(&mut self, sites: &DarkSites) {
+        self.dark_sites = sites.clone();
+        let script = sites.script();
+        let websites: Vec<TabId> = self.tabs.iter().filter(|(_, tab)| tab.kind == ViewKind::Web).map(|(id, _)| *id).collect();
+        for id in websites {
+            if platform::DARKENS_BY_ITSELF {
+                let url = self.tabs.get(&id).and_then(|tab| tab.view.url().ok()).unwrap_or_default();
+                self.darken(id, &url);
+                continue;
+            }
+            if sites.on {
+                self.darken(id, "");
+            }
+            if let Some(tab) = self.tabs.get_mut(&id).filter(|tab| sites.on || tab.has_dark_script) {
+                let now = sites.change(!tab.has_dark_script);
+                if sites.on {
+                    platform::run_at_start(&tab.view, &script);
+                    tab.has_dark_script = true;
+                }
+                self.eval_tab(id, &now);
+            }
+            // After the script, which reads whether the style is there. Its older copies end at that.
+            self.darken(id, "");
+        }
+    }
+
+    /// Tell the engine whether to darken the page at `url`, if that isn't what it does already. WebKit
+    /// is told once for all pages, and the script knows for which.
+    pub fn darken(&self, id: TabId, url: &str) {
+        let Some(tab) = self.tabs.get(&id).filter(|tab| tab.kind == ViewKind::Web) else { return };
+        let on = if platform::DARKENS_BY_ITSELF { self.dark_sites.covers(url) } else { self.dark_sites.on };
+        if tab.dark.replace(on) != on {
+            platform::darken(&tab.view, on);
+        }
+    }
+
     pub fn chrome(&self) -> &WebView {
         &self.chrome
     }
@@ -1087,6 +1131,7 @@ impl Views {
         let token = new_token();
         let stores = platform::EXTENSIONS && kind == ViewKind::Web && !self.is_private;
         let shortcuts = shortcut_script(&token, self.used_until, stores);
+        let dark_script = if platform::DARKENS_BY_ITSELF { String::new() } else { self.dark_sites.script() };
         let options = EngineOptions {
             switches: self.switches,
             is_chrome: false,
@@ -1186,6 +1231,10 @@ impl Views {
                 for script in [privacy_script, video_script, platform::HIDE_PASSKEYS, platform::OWN_QUESTIONS, pictures_script()].into_iter().filter(|script| !script.is_empty()) {
                     builder = builder.with_initialization_script(script);
                 }
+                if !dark_script.is_empty() {
+                    // Each frame is dark by itself.
+                    builder = builder.with_initialization_script_for_main_only(&dark_script, false);
+                }
                 if !self.is_private && inject_login_detector {
                     let login_js = crate::autofill::build_login_detector_script(&crate::ipc::login_token(&token));
                     if !login_js.is_empty() {
@@ -1251,8 +1300,9 @@ impl Views {
             ViewKind::Web | ViewKind::Extension => self.engine.attach_tab(&view, hooks, Rc::clone(&owner)),
             ViewKind::Internal => self.engine.attach_menu(&view, hooks.signal),
         }
+        let id = owner.tab();
         self.tabs.insert(
-            owner.tab(),
+            id,
             TabView {
                 id: view_id,
                 owner,
@@ -1266,9 +1316,12 @@ impl Views {
                 white: Cell::new(false),
                 bounds: Cell::new(bounds),
                 has_video_script: !video_script.is_empty(),
+                dark: Cell::new(false),
+                has_dark_script: !dark_script.is_empty(),
                 gestures,
             },
         );
+        self.darken(id, display_url);
         if let Some(o) = &mut self.overlay {
             o.covered = true;
         }

@@ -151,6 +151,7 @@ mod tests {
         let stay = [
             "version", "language", "homePage", "onboardingCompleted", "startupBehavior", "startupPages", "startWithOs",
             "performance", "privacy", "adblock", "autofill", "downloads", "updates", "timeMachine", "siteDatabases",
+            "darkSites",
         ];
         let all = serde_json::to_value(Config::default()).unwrap();
         let known: BTreeSet<&str> = PARTS.into_iter().chain(stay).collect();
