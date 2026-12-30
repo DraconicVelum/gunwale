@@ -68,7 +68,10 @@ pub fn program_of_entry(exec: &str) -> Option<PathBuf> {
 /// place of this file in it.
 pub fn desktop_entry(program: &Path, icon: Option<&Path>) -> String {
     const PACKAGED: &str = include_str!("../packaging/linux/gunwale.desktop");
-    let exec = crate::startup::escape_desktop_exec_arg(&program.to_string_lossy());
+    let program = program.to_string_lossy();
+    // Quotes only where they are needed: `xdg-mime` takes them for a part of the name, and passes over the entry.
+    let is_plain = program.chars().all(|c| c.is_alphanumeric() || "/._-+".contains(c));
+    let exec = if is_plain { program.into_owned() } else { crate::startup::escape_desktop_exec_arg(&program) };
     let mut entry = String::with_capacity(PACKAGED.len() + 256);
     for line in PACKAGED.lines() {
         match (line.strip_prefix("Exec="), icon) {
@@ -90,6 +93,21 @@ pub fn desktop_entry(program: &Path, icon: Option<&Path>) -> String {
         entry.push('\n');
     }
     entry
+}
+
+/// The same for XFCE, which has a list of browsers of its own. `%s` is the address. `None` for a place with
+/// a sign that XFCE can't read in a command (tried with 4.18: it opens nothing then).
+pub fn xfce_helper(program: &Path, icon: Option<&Path>) -> Option<String> {
+    let program = program.to_string_lossy();
+    if program.contains(|c: char| c.is_control() || "\"`$\\;".contains(c)) {
+        return None;
+    }
+    let name = crate::branding::APP_NAME;
+    let icon = icon.map_or("web-browser".into(), |icon| icon.to_string_lossy());
+    Some(format!(
+        "[Desktop Entry]\nVersion=1.0\nType=X-XFCE-Helper\nName={name}\nIcon={icon}\nStartupNotify=true\n\
+         X-XFCE-Category=WebBrowser\nX-XFCE-Commands=\"{program}\"\nX-XFCE-CommandsWithParameter=\"{program}\" \"%s\"\n"
+    ))
 }
 
 #[cfg(test)]
@@ -120,8 +138,21 @@ mod tests {
         let read = |exec: &str| program_of_entry(&exec.replace(r"\\", r"\"));
         assert_eq!(read(&format!("{program} %U")), Some("/home/a/Meus Programas/Gunwale 100%$.AppImage".into()));
         assert_eq!(read("gunwale %U"), Some("gunwale".into()));
+        let plain = desktop_entry(Path::new("/home/a/Aplicações/gunwale"), None);
+        assert!(plain.lines().any(|line| line == "Exec=/home/a/Aplicações/gunwale %U"), "{plain}");
         for broken in ["", "\"", "\"/a", "\"\" %U"] {
             assert_eq!(read(broken), None, "{broken:?}");
+        }
+    }
+
+    #[test]
+    fn xfce_gets_the_place_of_this_copy_and_the_address() {
+        let helper = xfce_helper(Path::new("/home/a/Meus Programas/Gunwale 100%.AppImage"), None).unwrap();
+        let program = r#""/home/a/Meus Programas/Gunwale 100%.AppImage""#;
+        assert!(helper.contains(&format!("\nX-XFCE-Commands={program}\n")), "{helper}");
+        assert!(helper.contains(&format!("\nX-XFCE-CommandsWithParameter={program} \"%s\"\n")), "{helper}");
+        for unreadable in ["/a/b$c", "/a/b;c", "/a/b\"c", "/a/b\nExec=c"] {
+            assert_eq!(xfce_helper(Path::new(unreadable), None), None, "{unreadable:?}");
         }
     }
 

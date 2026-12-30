@@ -327,6 +327,9 @@ fn unix_script(cleanup: &Cleanup) -> Result<String, UninstallError> {
         "done".into(),
         // Made by the person, by a tool for AppImages or when this copy became the default browser.
         format!("rm -f -- \"$HOME/.local/share/applications/{app_id}.desktop\" 2>/dev/null"),
+        // The same for XFCE, which then goes back to the browser of the system.
+        format!("rm -f -- \"$HOME/.local/share/xfce4/helpers/{app_id}.desktop\" 2>/dev/null"),
+        format!("sed -i '/^WebBrowser={app_id}$/d' \"$HOME/.config/xfce4/helpers.rc\" 2>/dev/null"),
         format!("rm -f -- \"$HOME/.local/share/icons/hicolor/256x256/apps/{app_id}.png\" 2>/dev/null"),
         // The icon of another style in the menu, which ends with this name (`platform::linux_icons`).
         "for f in \"$HOME\"/.local/share/icons/hicolor/*/apps/gunwale.png; do".into(),

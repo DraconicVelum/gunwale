@@ -11,7 +11,7 @@ use gtk::gio::{self, prelude::*};
 use gtk::glib::{self, translate::FromGlibPtrFull};
 
 use super::update::as_launched;
-use crate::default_browser::{Standing, Way, desktop_entry, program_of_entry};
+use crate::default_browser::{Standing, Way, desktop_entry, program_of_entry, xfce_helper};
 use crate::ship_icon::ShipIcon;
 use crate::{branding, startup};
 
@@ -19,8 +19,8 @@ use crate::{branding, startup};
 pub(super) const PACKAGED: &str = "gunwale.desktop";
 const LINKS: [&str; 2] = ["x-scheme-handler/http", "x-scheme-handler/https"];
 const FILES: [&str; 2] = ["text/html", "application/xhtml+xml"];
-/// Plasma keeps the browser in a place of its own too, and this program knows where.
-const SETTINGS_OF_PLASMA: &str = "xdg-settings";
+/// Plasma and XFCE keep the browser in a place of their own too, and this program knows where.
+const SETTINGS_OF_THE_DESKTOP: &str = "xdg-settings";
 
 unsafe extern "C" {
     /// Of GIO; its bindings leave out what only Unix has. Null when the file isn't an entry.
@@ -42,18 +42,37 @@ fn read_entry(file: &Path) -> Option<gio::AppInfo> {
 
 /// Whether an entry starts the program in the file `own`.
 fn starts(entry: &gio::AppInfo, own: &Path) -> bool {
-    let named = entry.commandline().and_then(|command| program_of_entry(&command.to_string_lossy()));
+    entry.commandline().is_some_and(|command| is_command_of(&command.to_string_lossy(), own))
+}
+
+fn is_command_of(command: &str, own: &Path) -> bool {
+    let named = program_of_entry(command);
     let found = named.and_then(|named| if named.is_absolute() { Some(named) } else { glib::find_program_in_path(named) });
     found.and_then(|path| path.canonicalize().ok()).is_some_and(|path| own.canonicalize().ok() == Some(path))
 }
 
-fn on_plasma() -> bool {
-    std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|names| names.split(':').any(|name| name == "KDE"))
+fn on_desktop(wanted: &str) -> bool {
+    std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|names| names.split(':').any(|name| name.eq_ignore_ascii_case(wanted)))
+}
+
+/// XFCE opens the links of most programs (`xdg-open`) with a helper: its own file for each browser, which
+/// one that the person wrote in its settings has too. `id` is the name that it gives to the chosen one.
+fn xfce_opens(id: &str, own: &Path) -> bool {
+    let file = Path::new("xfce4/helpers").join(id);
+    let dirs = std::iter::once(glib::user_data_dir()).chain(glib::system_data_dirs());
+    let helper = dirs.map(|dir| dir.join(&file)).find(|file| file.is_file());
+    let list = glib::KeyFile::new();
+    helper.is_some_and(|helper| {
+        list.load_from_file(helper, glib::KeyFileFlags::NONE).is_ok()
+            && list
+                .value("Desktop Entry", "X-XFCE-CommandsWithParameter")
+                .is_ok_and(|command| is_command_of(&command, own))
+    })
 }
 
 /// What `xdg-settings` answers, without its line end. `None`: it isn't there, or refused.
-fn settings_of_plasma(arguments: &[&str]) -> Option<String> {
-    let mut command = Command::new(SETTINGS_OF_PLASMA);
+fn settings_of_the_desktop(arguments: &[&str]) -> Option<String> {
+    let mut command = Command::new(SETTINGS_OF_THE_DESKTOP);
     let output = as_launched(&mut command).args(arguments).stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
     output.status.success().then(|| String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
@@ -78,9 +97,10 @@ fn standing(own: &Path) -> Standing {
     let opened_by = |kind: &str| gio::AppInfo::default_for_type(kind, false);
     let here = |kind: &&str| opened_by(kind).is_some_and(|entry| starts(&entry, own));
     let mut links = LINKS.iter().all(here);
-    if links && on_plasma() {
-        let chosen = settings_of_plasma(&["get", "default-web-browser"]);
-        links = chosen.is_none_or(|id| [PACKAGED, &own_entry()].contains(&id.as_str()));
+    let xfce = on_desktop("XFCE");
+    if links && (xfce || on_desktop("KDE")) {
+        let chosen = settings_of_the_desktop(&["get", "default-web-browser"]);
+        links = chosen.is_none_or(|id| if xfce { xfce_opens(&id, own) } else { [PACKAGED, &own_entry()].contains(&id.as_str()) });
     }
     Standing {
         links: Some(links),
@@ -99,6 +119,10 @@ pub(super) fn write_whole(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&half, file)
 }
 
+fn own_icon(data: &Path) -> PathBuf {
+    data.join("icons/hicolor/256x256/apps").join(format!("{}.png", branding::APP_ID))
+}
+
 /// The entry of this copy: the one of its package, or its own, written now with the place that it has now.
 fn entry_of_this_copy(own: &Path) -> Result<gio::AppInfo, String> {
     let packaged = glib::system_data_dirs().into_iter().find_map(|dir| {
@@ -108,7 +132,7 @@ fn entry_of_this_copy(own: &Path) -> Result<gio::AppInfo, String> {
         return Ok(entry);
     }
     let data = glib::user_data_dir();
-    let icon = data.join("icons/hicolor/256x256/apps").join(format!("{}.png", branding::APP_ID));
+    let icon = own_icon(&data);
     // One that is there may be another style that the person asked for.
     let has_icon = icon.exists() || write_whole(&icon, ShipIcon::Classic.png(256).unwrap_or_default()).is_ok();
     let file = data.join("applications").join(own_entry());
@@ -119,11 +143,20 @@ fn entry_of_this_copy(own: &Path) -> Result<gio::AppInfo, String> {
 
 fn choose(own: &Path) -> Result<(), String> {
     let entry = entry_of_this_copy(own)?;
+    let xfce = on_desktop("XFCE");
+    if xfce && entry.id().is_some_and(|id| id == own_entry()) {
+        // `xdg-settings` would write one too, but not again for a copy that was moved.
+        let data = glib::user_data_dir();
+        let icon = own_icon(&data);
+        let helper = xfce_helper(own, icon.exists().then_some(&icon)).ok_or("XFCE can't open a program with this name")?;
+        write_whole(&data.join("xfce4/helpers").join(own_entry()), helper.as_bytes())
+            .map_err(|e| format!("could not write the entry for XFCE: {e}"))?;
+    }
     for kind in LINKS.iter().chain(&FILES) {
         entry.set_as_default_for_type(kind).map_err(|e| format!("could not change what opens {kind}: {e}"))?;
     }
-    if on_plasma() && let Some(id) = entry.id() {
-        let _ = settings_of_plasma(&["set", "default-web-browser", &id]);
+    if (xfce || on_desktop("KDE")) && let Some(id) = entry.id() {
+        let _ = settings_of_the_desktop(&["set", "default-web-browser", &id]);
     }
     Ok(())
 }
