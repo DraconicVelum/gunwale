@@ -520,6 +520,8 @@ const GESTURE_LASTS: Duration = Duration::from_secs(5);
 struct Gestures {
     script: Cell<Option<Instant>>,
     input: Cell<Option<Instant>>,
+    /// A link was clicked so that it opens in a tab ([`LINK_CLICK_SCRIPT`]).
+    link: Cell<Option<Instant>>,
 }
 
 impl Gestures {
@@ -527,6 +529,10 @@ impl Gestures {
     fn are_ours(&self) -> bool {
         let since = |at: &Cell<Option<Instant>>| at.get().map_or(Duration::MAX, |at| at.elapsed());
         since(&self.script) < GESTURE_LASTS && since(&self.input) > GESTURE_LASTS + TOLD_EVERY
+    }
+
+    fn want_a_tab(&self) -> bool {
+        self.link.get().is_some_and(|at| at.elapsed() < Duration::from_secs(1)) || platform::link_click_now().is_some()
     }
 }
 
@@ -571,9 +577,11 @@ impl Opener {
             (self.signal)(TabSignal::WindowRefused(url));
             return NewWindowResponse::Deny;
         }
-        // A sized window.open() (sign-in popups) keeps a real popup with window.opener; everything else
-        // is a tab. The popup says which site it shows, and no page can change that.
-        if features.size.is_some() && navigation::may_open_window(&url) {
+        // A sized window.open() keeps a real popup with window.opener, and so does a sign-in without a
+        // size, unless the person wanted a tab; everything else is a tab. The popup says which site it
+        // shows, and no page can change that.
+        let answers = navigation::answers_its_opener(&url) && !self.gestures.want_a_tab();
+        if (features.size.is_some() || answers) && navigation::may_open_window(&url) {
             (self.signal)(TabSignal::PopupOpened);
             return platform::open_popup(&url, &features, |builder| self.rules(builder));
         }
@@ -1052,6 +1060,7 @@ impl Views {
 
         let gestures = Rc::<Gestures>::default();
         let (seen, page_used) = (Rc::clone(&gestures), format!(r#"{{"cmd":"pageUsed","token":"{token}"}}"#));
+        let link_clicked = format!(r#"{{"cmd":"linkClicked","token":"{token}""#);
         let (ipc_proxy, ipc_owner) = (self.proxy.clone(), Rc::clone(&owner));
         let (title_proxy, title_owner) = (self.proxy.clone(), Rc::clone(&owner));
         let (load_proxy, load_owner, fresh) = (self.proxy.clone(), Rc::clone(&owner), Rc::clone(&gestures));
@@ -1087,6 +1096,8 @@ impl Views {
             .with_ipc_handler(move |req| {
                 if *req.body() == page_used {
                     seen.input.set(Some(Instant::now()));
+                } else if req.body().starts_with(&link_clicked) {
+                    seen.link.set(Some(Instant::now()));
                 }
                 let _ = ipc_proxy.send_event(UserEvent::Ipc {
                     window: ipc_owner.window(),
@@ -2350,7 +2361,9 @@ mod tests {
     #[test]
     fn a_script_of_ours_is_no_gesture_of_the_person() {
         let (now, ago) = (Instant::now(), |secs| Instant::now().checked_sub(Duration::from_secs(secs)));
-        let ours = |script, input| Gestures { script: Cell::new(script), input: Cell::new(input) }.are_ours();
+        let ours = |script, input| {
+            Gestures { script: Cell::new(script), input: Cell::new(input), ..Gestures::default() }.are_ours()
+        };
         assert!(ours(Some(now), None));
         assert!(ours(Some(now), ago(60)), "a click long ago");
         assert!(!ours(Some(now), ago(8)), "it may have been told up to 4 s before the last one");

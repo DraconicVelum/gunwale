@@ -2048,6 +2048,14 @@ fn popup(engine: &Engine, window: &Window, _: &WebView, check: &mut dyn FnMut(&s
     page.evaluate_script(OPEN_WINDOW).expect("the page runs scripts");
     wait_for(Duration::from_secs(10), || windows() == before + 2);
     check("a site opens a window of its own", &(windows() - before).to_string(), "2");
+    // Without a size: a tab, but the site waits for the answer of a sign-in (nothing listens there).
+    let open = |rest: &str| format!("open('http://127.0.0.1:9/{rest}'); 1");
+    page.evaluate_script(&open("page")).expect("the page runs scripts");
+    wait_for(Duration::from_secs(2), || windows() == before + 3);
+    check("a page without a size gets no window", &(windows() - before).to_string(), "2");
+    page.evaluate_script(&open("sign-in?client_id=1&redirect_uri=x")).expect("the page runs scripts");
+    wait_for(Duration::from_secs(10), || windows() == before + 3);
+    check("a sign-in without a size gets one", &(windows() - before).to_string(), "3");
     // As the browser does: the views first.
     drop(page);
     // SAFETY: nothing uses the window after this.

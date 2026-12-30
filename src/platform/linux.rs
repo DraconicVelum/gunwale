@@ -2395,7 +2395,8 @@ fn on_create(
 
 /// A scripted popup. It shares the opener's web process (and content filter),
 /// so `window.opener` keeps working. Shown once WebKit knows the requested
-/// window features; a plain `window.open(url)` turns into a tab instead.
+/// window features; a plain `window.open(url)` turns into a tab instead, unless its page waits for an
+/// answer (`navigation::answers_its_opener`).
 ///
 /// It has no address bar, so its title starts with the site, and permissions, messages and
 /// certificates are treated as in a tab.
@@ -2460,7 +2461,7 @@ fn create_popup(
         // The popup has not committed a page yet: the requested address is
         // the one to open.
         let url = popup.uri().map(|u| u.to_string()).filter(|u| !u.is_empty()).unwrap_or_else(|| requested.clone());
-        if !sized && (url.starts_with("http://") || url.starts_with("https://")) {
+        if !sized && !crate::navigation::answers_its_opener(&url) {
             popup.stop_loading();
             tab_signal(TabSignal::OpenTab(url));
             // SAFETY: the popup was never shown; destroying it frees it.

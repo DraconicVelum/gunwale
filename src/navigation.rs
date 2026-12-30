@@ -240,6 +240,18 @@ pub fn may_open_window(url: &str) -> bool {
         })
 }
 
+/// Whether the page that opens this address waits for an answer from it, so that it has to be a window
+/// and not a tab, also when the page named no size: a sign-in at another site (what OAuth 2.0 asks for in
+/// its section 4.1.1), or an empty page that gets its address later.
+pub fn answers_its_opener(url: &str) -> bool {
+    if !may_open_window(url) {
+        return false;
+    }
+    let Ok(url) = Url::parse(url) else { return true };
+    let has = |name: &str| url.query_pairs().any(|(key, value)| key == name && !value.is_empty());
+    url.scheme() == "about" || (has("client_id") && (has("redirect_uri") || has("response_type")))
+}
+
 /// Title of a window that a site opened: the site first, then what the page calls itself. A page that
 /// says "Your bank" in its title can't take the place of the site.
 pub fn window_title(url: &str, title: &str) -> String {
@@ -574,6 +586,30 @@ mod tests {
             "exemplo.com",
         ] {
             assert!(!may_open_window(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn a_sign_in_keeps_the_page_that_waits_for_it() {
+        for url in [
+            "https://accounts.google.com/o/oauth2/v2/auth?client_id=1&redirect_uri=https%3A%2F%2Fa.com&response_type=code",
+            "https://github.com/login/oauth/authorize?scope=user&client_id=1&redirect_uri=https://a.com/back",
+            "https://login.example/authorize?response_type=code&client_id=a",
+            "about:blank",
+            "",
+        ] {
+            assert!(answers_its_opener(url), "{url}");
+        }
+        for url in [
+            "https://exemplo.com/",
+            "https://exemplo.com/?client_id=1",
+            "https://exemplo.com/?client_id=&redirect_uri=x",
+            "https://exemplo.com/?redirect_uri=x&response_type=code",
+            "https://exemplo.com/#client_id=1&redirect_uri=x",
+            &format!("{PROTOCOL_SCHEME}://settings?client_id=1&redirect_uri=x"),
+            "file:///a?client_id=1&redirect_uri=x",
+        ] {
+            assert!(!answers_its_opener(url), "{url}");
         }
     }
 
