@@ -15,6 +15,9 @@ tabs    ten pages of this computer, one after the other: from the call of the pr
         on a long page and 6 s of a film (pictures, the longest wait between two, work), memory with the ten open
 sites   ten real sites: until the window has nearly its last look, at most 12 s (`open`), and memory 30 s after
 
+many    100 pages of this computer: how many did not open, the first ten and the last ten, a letter and Ctrl+Tab with
+        all of them awake, and ours again with half of them asleep, and how long one takes to wake
+
 Memory is that of all processes: PSS on Linux, the private working set on Windows (what the Task Manager shows).
 `private MB` beside it is what they hold for themselves alone: `Private_Dirty` on Linux, the private bytes on
 Windows. There a program can hand RAM back that it still holds, as Gunwale does at rest, so quote both.
@@ -551,6 +554,73 @@ def tabs(program, gpu, at):
     return out
 
 
+def many(program, gpu, at):
+    """100 tabs, and then half of them asleep."""
+    browser = Browser(program, gpu)
+    out, opened = {}, []
+
+    def letters():
+        browser.find()
+        left, top, width, _ = browser.window[1]
+        bar, took = (left + 100, top + 40, width - 400, 44), []
+        screen = Screen(bar[2:])
+        press("ctrl", "l")
+        time.sleep(1)
+        for letter in "qzxqzxqzxq":
+            old, asked = screen.read(bar), time.perf_counter()
+            press(letter)
+            while screen.read(bar) == old and time.perf_counter() < asked + 2:
+                pass
+            took.append(time.perf_counter() - asked)
+            time.sleep(0.35)
+        press("esc")
+        press("esc")
+        time.sleep(1)
+        return ms(statistics.median(took))
+
+    def after(keys, what):
+        took = []
+        for key in keys:
+            asked = time.perf_counter()
+            press(*key)
+            one = wait_for(what, None, asked, 10)
+            took.append(one["when"] - asked if one else 10)
+            time.sleep(0.8)
+        return ms(statistics.median(took))
+    try:
+        browser.find()
+        time.sleep(4)
+        for n in range(100):
+            asked = time.perf_counter()
+            browser.call(f"{at}tab{n % 5 + 1}.html?m{n}")
+            one = wait_for("load", f"m{n}", asked)
+            opened.append(one["when"] - asked if one else 30)
+        out |= {"refused": len([took for took in opened if took == 30]), "open first ten ms": ms(statistics.median(opened[:10])),
+                "open last ten ms": ms(statistics.median(opened[-10:]))}
+        take(browser.window[0])
+        time.sleep(15)
+        out["awake MB"], out["awake processes"], out["awake private MB"] = browser.memory()
+        out["awake switch ms"], out["awake letter ms"] = after([("ctrl", "tab")] * 6, "shown"), letters()
+        if browser.ours:
+            press("ctrl", "9")
+            for _ in range(50):
+                press("ctrl", "alt", "z")
+                time.sleep(0.4)
+            time.sleep(20)
+            out["half asleep MB"], out["half asleep processes"], out["half asleep private MB"] = browser.memory()
+            out["half asleep letter ms"] = letters()
+            out["rest work %"] = browser.work(lambda: time.sleep(10))[1]
+            # Some that sleep, and then between them.
+            out["wake ms"] = after([("ctrl", "9"), ("ctrl", "1"), ("ctrl", "2"), ("ctrl", "3")], "load")
+            out["half asleep switch ms"] = after([("ctrl", "2"), ("ctrl", "1"), ("ctrl", "2"), ("ctrl", "3")], "shown")
+            if os.environ.get("EVERYDAY_PICTURE"):
+                time.sleep(2)
+                subprocess.run(["import", "-window", "root", os.environ["EVERYDAY_PICTURE"]])
+    finally:
+        browser.end()
+    return out
+
+
 def sites(program, gpu, _, sleep=False):
     browser = Browser(program, gpu)
     out, opened = {}, []
@@ -589,7 +659,7 @@ def main():
     server = Quiet(("127.0.0.1", 0), Site)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     address = f"http://127.0.0.1:{server.server_port}/"
-    kinds = {"start": start, "tabs": tabs, "sites": sites, "sleep": lambda *all_: sites(*all_, sleep=True)}
+    kinds = {"start": start, "tabs": tabs, "sites": sites, "many": many, "sleep": lambda *all_: sites(*all_, sleep=True)}
     results = {}
     with open(args[0], "a", encoding="utf-8") as file:
         for round_ in range(int(args[1])):

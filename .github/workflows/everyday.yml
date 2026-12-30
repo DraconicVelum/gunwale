@@ -72,7 +72,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        part: [start, tabs, sites]
+        part: [start, tabs, sites, "many,sleep"]
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -96,7 +96,7 @@ jobs:
           # Without it Brave starts its pages with the rights of root, and nobody else may read their memory.
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           export GDK_BACKEND=x11
-          dbus-run-session -- xvfb-run -a -s "-screen 0 1400x900x24" bash -c 'openbox & sleep 1; python3 benchmarks/everyday.py results.jsonl 3 \
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1400x900x24" bash -c 'openbox & sleep 1; python3 benchmarks/everyday.py results.jsonl ${{ matrix.part == 'many,sleep' && 1 || 3 }} \
             gunwale=out/gunwale appimage=out/gunwale.AppImage chrome=/opt/google/chrome/chrome brave=/opt/brave.com/brave/brave --parts ${{ matrix.part }}'
 
       - name: Windows
@@ -106,4 +106,4 @@ jobs:
           chrome="C:/Program Files/Google/Chrome/Application"
           edge="C:/Program Files (x86)/Microsoft/Edge/Application"
           ls "$chrome" "$edge" "C:/Program Files (x86)/Microsoft/EdgeWebView/Application" | grep -E '^[0-9.]+$'
-          python benchmarks/everyday.py results.jsonl 3 gunwale=out/gunwale.exe "chrome=$chrome/chrome.exe" "edge=$edge/msedge.exe" --parts ${{ matrix.part }}
+          python benchmarks/everyday.py results.jsonl ${{ matrix.part == 'many,sleep' && 1 || 3 }} gunwale=out/gunwale.exe "chrome=$chrome/chrome.exe" "edge=$edge/msedge.exe" --parts ${{ matrix.part }}
