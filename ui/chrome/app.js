@@ -49,6 +49,8 @@
     bookmarksBar: $("bookmarks-bar"),
     statusPills: $("status-pills"),
     privateBadge: $("private-badge"),
+    profileBadge: $("profile-badge"),
+    profileName: $("profile-name"),
     splitControls: $("split-controls"),
     splitSwap: $("split-swap"),
     splitClose: $("split-close"),
@@ -902,6 +904,13 @@
 
     // Private badge, split view controls & energy saver indicator.
     els.privateBadge.hidden = !state.isPrivate;
+    // Which profile it is, in words. With only one there is nothing to say.
+    els.profileBadge.hidden = !state.profile;
+    if (state.profile) {
+      setText(els.profileName, state.profile);
+      setTip(els.profileBadge, MB.t("chrome.profileTitle", { name: state.profile }));
+      els.profileBadge.disabled = !!state.isPrivate;
+    }
     els.splitControls.hidden = !state.split;
     els.energyIndicator.hidden = !(state.energySaverActive && showEnergyBtn);
 
@@ -2368,6 +2377,7 @@
   }
   els.toolRow.addEventListener("contextmenu", onToolbarContextMenu);
   els.statusPills.addEventListener("contextmenu", onToolbarContextMenu);
+  els.profileBadge.addEventListener("click", function () { MB.send({ cmd: "profile", act: "show" }); });
 
   // No browser context menu on the bar itself (text fields keep theirs).
   document.addEventListener("contextmenu", function (e) {

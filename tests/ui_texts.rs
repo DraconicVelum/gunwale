@@ -80,7 +80,7 @@ fn every_text_that_is_asked_for_exists() {
                         // The rest of a name can come when it runs: `"pages." + name`.
                         settings.contains(word) || texts.range(word.to_owned()..).next().is_some_and(|name| name.starts_with(word))
                     };
-                    let is_file = [".rs", ".html", ".json", ".csv", ".exe", ".com", ".invalid", ".webview"].iter().any(|end| word.ends_with(end));
+                    let is_file = [".rs", ".html", ".json", ".csv", ".exe", ".com", ".invalid", ".webview", ".lock", ".ini"].iter().any(|end| word.ends_with(end));
                     if !known && !is_file {
                         missing.push(format!("{}: {word}", path.strip_prefix(root).unwrap().display()));
                     }

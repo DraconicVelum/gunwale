@@ -65,6 +65,7 @@ pub(super) enum PanelKind {
     CloseQuestion,
     TimeMachine,
     Workspaces,
+    Profiles,
     WebApps,
     Extensions,
     /// A page asks for something.
@@ -415,7 +416,7 @@ impl Browser {
     /// edge. Returns whether one is open that does.
     pub(super) fn overlay_goes_along(&mut self) -> bool {
         let hangs = self.overlay.panel.is_some_and(|kind| {
-            kind.has_button() || matches!(kind, PanelKind::PasswordAutofill | PanelKind::Workspaces | PanelKind::WebApps)
+            kind.has_button() || matches!(kind, PanelKind::PasswordAutofill | PanelKind::Workspaces | PanelKind::Profiles | PanelKind::WebApps)
         });
         let (Some(anchor), true) = (self.overlay.anchor, hangs && !self.layout().fullscreen) else { return false };
         let (w, h) = self.views.window_size();
@@ -770,6 +771,7 @@ impl Browser {
             | PanelKind::CloseQuestion
             | PanelKind::TimeMachine
             | PanelKind::Workspaces
+            | PanelKind::Profiles
             | PanelKind::WebApps
             | PanelKind::Extensions
             | PanelKind::Prompt => return None,

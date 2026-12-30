@@ -31,6 +31,8 @@
       data-choice="path=value"   radio row
       data-os="windows linux"    only exists on these systems
       data-store="yes|no"        only exists in a copy from the Microsoft Store, or in any other
+      data-profiles              only exists where there can be more than one profile
+      data-profile="main|other"  only exists in the main profile, or in any other
       data-private="no"          off in a private window, with the reason (data-private-note="key")
       data-restart="name"        shown while that change waits for a restart
       data-search="key …"        texts that settings.js adds later, for the search
@@ -576,6 +578,7 @@
               <div class="setting" data-command="open-passwords" data-label="passwords.title"></div>
               <div class="setting" data-command="open-time-machine" data-label="timeMachine.title"></div>
               <div class="setting" data-command="open-workspaces" data-label="workspaces.title"></div>
+              <div class="setting" data-profiles data-command="open-profiles" data-label="profiles.title"></div>
               <div class="setting" data-command="open-settings" data-label="chrome.settings"></div>
               <div class="setting" data-command="search-settings" data-label="settings.shortcuts.searchSettings"></div>
             </div>
@@ -607,7 +610,16 @@
           </div>
         </div>
 
-        <div class="group" data-title="settings.startup.systemGroup">
+        <div class="group" data-profiles data-title="settings.startup.profilesGroup">
+          <div class="card" data-private="no">
+            <div class="setting" data-label="settings.startup.profilesManage" data-hint="settings.startup.profilesHint">
+              <button class="btn" id="open-profiles" type="button" data-i18n="settings.startup.profilesOpen"></button>
+            </div>
+          </div>
+          <p class="footnote" data-i18n="settings.startup.profilesMain"></p>
+        </div>
+
+        <div class="group" data-profile="main" data-title="settings.startup.systemGroup">
           <div class="card">
             <label class="setting" data-private="no" data-label="settings.startup.startWithOs">
               <div class="hint warn" id="start-with-os-hint" hidden></div>
@@ -1159,7 +1171,7 @@
         </div>
         </div>
 
-        <div class="group" data-store="no" data-title="settings.about.uninstallGroup">
+        <div class="group" data-store="no" data-profile="main" data-title="settings.about.uninstallGroup">
           <div class="card" data-private="no">
             <div class="setting" data-label="settings.about.uninstallTitle" data-hint="settings.migration.uninstallHint">
               <button class="btn" id="btn-open-uninstall-data" type="button" data-i18n="settings.about.uninstallButton"></button>
@@ -1173,10 +1185,13 @@
         <header><h2 data-i18n="settings.nav.about"></h2></header>
 
         <div class="group" data-title="settings.about.updatesGroup">
+          <div class="card" data-store="no" data-profile="other">
+            <div class="setting" data-label="about.updatesFromMain" data-hint="settings.about.updatesFromMainHint"></div>
+          </div>
           <div class="card" data-store="yes">
             <div class="setting" data-label="about.updatesFromStore" data-hint="settings.about.updatesFromStoreHint"></div>
           </div>
-          <div class="card" data-store="no">
+          <div class="card" data-store="no" data-profile="main">
             <div class="setting">
               <div class="text"><div class="label update-title" role="status"><span id="update-status"></span><span class="seg-badge" id="update-channel-name" hidden></span></div></div>
               <button class="btn" id="check-updates" type="button" data-i18n="settings.about.checkUpdatesButton"></button>
@@ -1226,8 +1241,8 @@
             <div class="setting" data-label="settings.about.reset" data-hint="settings.about.resetHint">
               <button class="btn" id="reset" type="button" data-i18n="settings.about.resetButton"></button>
             </div>
-            <div class="setting" data-store="yes" data-label="settings.about.uninstallTitle" data-hint="settings.about.uninstallFromStoreHint"></div>
-            <div class="setting" data-store="no" data-label="settings.about.uninstallTitle" data-hint="settings.about.uninstallHint">
+            <div class="setting" data-store="yes" data-profile="main" data-label="settings.about.uninstallTitle" data-hint="settings.about.uninstallFromStoreHint"></div>
+            <div class="setting" data-store="no" data-profile="main" data-label="settings.about.uninstallTitle" data-hint="settings.about.uninstallHint">
               <button class="btn" id="btn-open-uninstall" type="button" data-i18n="settings.about.uninstallButton"></button>
             </div>
           </div>

@@ -22,6 +22,7 @@ mod extensions;
 mod lists;
 mod overlay;
 mod pages;
+mod profiles;
 mod prompts;
 mod render;
 mod timemachine;
@@ -50,7 +51,6 @@ use tao::window::WindowId;
 
 use crate::adblock::{self, AdBlockTier, AdBlocker, ResourceType};
 use crate::autofill;
-use crate::branding;
 use crate::consumption::{self, Consumption};
 use crate::config::{
     Config, LayoutMode, NewTabPage, NewTabPlacement, NewTabPrefs, Paths, Session, SessionGroup, SessionSplit, SessionTab, Search, StartupBehavior, Theme,
@@ -747,6 +747,8 @@ pub struct Browser {
     pending_clipboard_clear: Option<(Instant, String)>,
     /// The workspace that this window was opened from or saved as.
     workspace: Option<String>,
+    /// The name of the profile, when there is more than one.
+    profile: Option<String>,
     /// The site that this window is for.
     app: Option<WebApp>,
     full_screen: FullScreen,
@@ -1053,13 +1055,7 @@ impl Browser {
         };
         let system_dark = config.appearance.follows_system() && platform::system_prefers_dark();
         let theme_colors = theme_colors_for(&config, is_private, system_dark);
-        let title = if is_private {
-            format!("{} — {}", branding::APP_NAME, i18n::t(&config.language, "chrome.privateBadge"))
-        } else if let Some(app) = &app {
-            app.name.clone()
-        } else {
-            branding::APP_NAME.to_string()
-        };
+        let title = profiles::window_title(&config.language, app.as_ref().map(|a| a.name.as_str()), is_private, None);
         // Placeholder WindowId updated immediately once Views::new creates the window;
         // download hooks read the final window id via an Rc<Cell<Option<WindowId>>>.
         let win_cell: Rc<std::cell::Cell<Option<WindowId>>> = Rc::new(std::cell::Cell::new(None));
@@ -1274,6 +1270,7 @@ impl Browser {
             split_bar_drag: false,
             pending_clipboard_clear: None,
             workspace: None,
+            profile: None,
             app,
             full_screen: FullScreen::default(),
             maximized,
@@ -1312,6 +1309,7 @@ impl Browser {
             exit_requested: false,
             shut_down: false,
         };
+        browser.refresh_profile();
         browser.sync_titlebar_metrics();
         browser.sync_power_watch();
         browser.sync_theme_watch();
@@ -1674,6 +1672,7 @@ impl Browser {
     pub fn on_window_focused(&mut self) {
         // A view that is not drawn takes no focus.
         self.views.rest_while_minimized();
+        self.refresh_profile();
         // This arrives late. Another window that is active by now would lose the keyboard here and
         // ask for it back in the same way, and the two would never stop.
         if !platform::is_active(&self.views.window) {
@@ -2906,6 +2905,7 @@ impl Browser {
             Shortcut::OpenPasswords => self.open_internal(InternalPage::Passwords),
             Shortcut::OpenTimeMachine => self.open_internal(InternalPage::TimeMachine),
             Shortcut::OpenWorkspaces => self.show_workspaces(false),
+            Shortcut::OpenProfiles => self.show_profiles(None),
             Shortcut::SaveSnapshot => self.save_active_tab(true),
             Shortcut::SearchSettings => self.search_settings(),
             Shortcut::Home => self.go_home(),
@@ -4513,6 +4513,7 @@ impl Browser {
                 }
             }
             IpcMessage::Workspace { act, name } => self.on_workspace(act, &name),
+            IpcMessage::Profile { act, id, name } => self.on_profile(act, id.as_deref(), &name),
             IpcMessage::WebApp { act, site, name } => self.on_web_app(act, &site, &name),
             IpcMessage::Extension { act, id, mark } => self.on_extension_act(act, &id, &mark),
             IpcMessage::SetSitePaused { paused } => self.set_site_paused(paused),
@@ -5045,6 +5046,7 @@ impl Browser {
         if !self.is_private() {
             items.push(serde_json::json!({ "type": "separator" }));
             items.push(self.workspaces_row());
+            items.extend(self.profiles_row());
             items.extend(self.web_apps_row().map(|mut row| {
                 row["tabId"] = id.into();
                 row
@@ -5292,6 +5294,9 @@ impl Browser {
         ]);
         if let Some(rows) = items.as_array_mut().filter(|_| !self.is_private()) {
             rows.insert(3, self.workspaces_row());
+            if let Some(row) = self.profiles_row() {
+                rows.insert(4, row);
+            }
         }
         self.show_context_menu(x, y, items);
     }
@@ -5412,6 +5417,7 @@ impl Browser {
             "saveSnapshot" => self.save_active_tab(true),
             "showSnapshots" => self.show_in_machine(None, false),
             "workspaces" => self.show_workspaces(false),
+            "profiles" => self.show_profiles(None),
             "webApps" => {
                 self.select_tab(tab_id);
                 self.show_web_apps(false);
@@ -6053,10 +6059,8 @@ impl Browser {
             translate_titles(&mut self.tabs, &self.config.language);
             self.downloads_dirty = true;
             self.push_update_status();
-            if self.is_private() {
-                let title = format!("{} — {}", branding::APP_NAME, i18n::t(&self.config.language, "chrome.privateBadge"));
-                self.views.window.set_title(&title);
-            }
+            self.profile = self.read_profile_name();
+            self.name_window();
         }
         if filters_changed {
             self.views.engine().refresh_filters();

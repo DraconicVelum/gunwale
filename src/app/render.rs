@@ -135,6 +135,9 @@ struct ChromeState<'a> {
     custom_window_controls: bool,
     macos_traffic_lights_pad: u32,
     is_private: bool,
+    /// Its name, when there is more than one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    profile: Option<&'a str>,
     /// The window is for one site.
     #[serde(skip_serializing_if = "Option::is_none")]
     app: Option<serde_json::Value>,
@@ -244,6 +247,7 @@ impl Browser {
             Some(super::overlay::PanelKind::Shield) => Some("shield"),
             Some(super::overlay::PanelKind::TimeMachine) => Some("timeMachine"),
             Some(super::overlay::PanelKind::Workspaces) => Some("workspaces"),
+            Some(super::overlay::PanelKind::Profiles) => Some("profiles"),
             Some(super::overlay::PanelKind::WebApps) => Some("webApps"),
             Some(super::overlay::PanelKind::Extensions) => Some("extensions"),
             Some(super::overlay::PanelKind::TabSearch) => Some("tabSearch"),
@@ -333,6 +337,7 @@ impl Browser {
             custom_window_controls: crate::platform::CUSTOM_WINDOW_CONTROLS,
             macos_traffic_lights_pad: crate::platform::MACOS_TRAFFIC_LIGHTS_PAD,
             is_private,
+            profile: self.profile.as_deref(),
             app: self.app_state(),
             chrome_height: self.look().chrome_height_for(on_new_tab),
             sidebar_width: self.look().sidebar_width_px(),

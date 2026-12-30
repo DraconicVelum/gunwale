@@ -807,6 +807,14 @@ pub fn set_background(_view: &WebView, _background: bool, _can_suspend: bool) {
     // WebKitGTK throttles hidden views on its own.
 }
 
+/// Everything of a profile is in its folder.
+pub fn has_profiles() -> bool {
+    true
+}
+
+/// Not needed: see [`has_profiles`].
+pub fn forget_engine_store(_profile: &str) {}
+
 /// The page of a hidden tab gives back what it only needed to be shown: see `linux_extension.c`.
 pub fn trim_page(view: &WebView) {
     view.webview().send_message_to_page(&UserMessage::new("give-back", None), gio::Cancellable::NONE, |_| {});

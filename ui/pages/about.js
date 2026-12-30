@@ -24,9 +24,9 @@
 
   // The button names the next action, the text beside it the last result.
   function renderUpdate() {
-    updateBtn.hidden = !!meta.fromStore;
-    if (meta.fromStore) {
-      $("about-update-status").textContent = MB.t("about.updatesFromStore");
+    updateBtn.hidden = !!meta.fromStore || !!meta.otherProfile;
+    if (updateBtn.hidden) {
+      $("about-update-status").textContent = MB.t(meta.fromStore ? "about.updatesFromStore" : "about.updatesFromMain");
       return;
     }
     var found = update.available;

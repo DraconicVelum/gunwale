@@ -22,6 +22,7 @@ use crate::import_preview;
 use crate::ipc::{self, Capability, ClearRange, ExtensionAct, IpcMessage, Source};
 use crate::migration::{self, BrowserPreview, DuplicatePolicy, HistoryRange, ImportOptions};
 use crate::platform::{self, ClearKinds};
+use crate::profiles;
 use crate::prompts::Known;
 use crate::protocol::{self, InternalPage};
 use crate::startup;
@@ -586,6 +587,7 @@ impl Browser {
             if result.is_ok() {
                 // They would open nothing.
                 super::webapps::forget_all(&paths);
+                profiles::forget_outside(&paths, delete_data);
             }
             let _ = proxy.send_event(UserEvent::UninstallStarted { window, reply, result });
         });
@@ -1995,6 +1997,7 @@ impl Browser {
     /// Settings that go back to how they came don't open the browser with the system.
     pub(super) fn stay_out_of_startup(&mut self) {
         if self.config.start_with_os
+            && profiles::here().is_none()
             && let Err(e) = startup::forget_autostart()
         {
             tracing::warn!("the browser still starts with the system: {e}");
@@ -2002,7 +2005,9 @@ impl Browser {
     }
 
     pub(super) fn set_autostart(&mut self, tab: TabId, cap: Capability, enabled: bool) {
-        match startup::set_autostart(enabled) {
+        // The entry of the system starts the main profile, which has the switch for it.
+        let done = if profiles::here().is_none() { startup::set_autostart(enabled) } else { Err("another profile".into()) };
+        match done {
             Ok(()) => {
                 self.config.start_with_os = enabled;
                 self.save_config();

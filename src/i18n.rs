@@ -120,6 +120,9 @@ pub fn meta_json(lang: &str) -> Value {
         "languages": langs,
         "platform": std::env::consts::OS,
         "fromStore": branding::FROM_STORE,
+        // Not the main one: what belongs to the program and not to a profile is set there.
+        "profiles": crate::platform::has_profiles(),
+        "otherProfile": crate::profiles::here().is_some(),
         "keys": crate::keys::labels(lang),
         // Engine URLs of internal pages, for links between them.
         "pages": {
@@ -179,7 +182,7 @@ impl PageBucket {
     fn namespaces(self) -> Option<&'static [&'static str]> {
         match self {
             Self::Chrome => Some(&["chrome", "newtab", "tabs", "contextMenu"]),
-            Self::Overlay => Some(&["chrome", "overlay", "tabs", "contextMenu", "loginPopup", "permissions", "dialogs", "downloads", "machine", "workspaces", "webApps", "extensions"]),
+            Self::Overlay => Some(&["chrome", "overlay", "tabs", "contextMenu", "loginPopup", "permissions", "dialogs", "downloads", "machine", "workspaces", "profiles", "webApps", "extensions"]),
             Self::About => Some(&["about"]),
             Self::Welcome => Some(&["welcome", "settings"]),
             Self::History => Some(&["history", "pages"]),

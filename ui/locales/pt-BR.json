@@ -41,6 +41,7 @@
     "newPrivateWindow": "Nova janela privada",
     "privateBadge": "Privado",
     "privateBadgeTitle": "Janela privada. Histórico, cookies e dados de sites não são salvos",
+    "profileTitle": "Perfil: {name}",
     "updateAvailable": "{version} disponível",
     "updateTitle": "{app} {version} disponível. Clique para ver detalhes.",
     "minimize": "Minimizar",
@@ -757,6 +758,7 @@
       "resetButton": "Redefinir…",
       "updatesGroup": "Atualizações",
       "updatesFromStoreHint": "As novas versões do {app} chegam pela loja. Para procurar uma agora, abra o aplicativo Microsoft Store.",
+      "updatesFromMainHint": "Abra o perfil principal para procurar uma nova versão. Ela vale para todos os perfis.",
       "autoUpdate": "Verificar atualizações automaticamente",
       "autoUpdateHint": "Consulta o GitHub a cada abertura quando o {app} se atualiza sozinho, ou uma vez por dia quando não.",
       "checkUpdatesButton": "Verificar agora",
@@ -819,7 +821,7 @@
       "defaultFilesElsewhere": "Arquivos HTML deste computador abrem em outro aplicativo.",
       "defaultInSettings": "As Configurações do Windows abrem para você escolher o {app}.",
       "defaultAsks": "O macOS vai pedir a sua confirmação.",
-      "defaultHint": "Links de outros aplicativos vão abrir aqui.",
+      "defaultHint": "Depois de definir, os links de outros aplicativos abrem aqui.",
       "defaultMoved": "O arquivo do {app} mudou de lugar, e os links não chegam mais até ele.",
       "defaultMoveFirst": "Primeiro mova o {app} para a pasta Aplicativos e abra-o de lá.",
       "defaultUnchanged": "Nada mudou: o sistema manteve o navegador que você usava.",
@@ -828,7 +830,12 @@
       "repairDefault": "Corrigir",
       "notListed": "O Windows só lista navegadores instalados. Instale o {app} pelo instalador para poder escolhê-lo.",
       "openGroup": "Quando o {app} abrir",
-      "removePage": "Remover página"
+      "removePage": "Remover página",
+      "profilesGroup": "Perfis",
+      "profilesManage": "Gerenciar perfis",
+      "profilesHint": "Separe trabalho e casa, ou divida este computador: cada perfil tem os próprios logins, histórico, favoritos, senhas e configurações.",
+      "profilesOpen": "Abrir",
+      "profilesMain": "Links de outros programas abrem no perfil principal. As configurações dele também têm as atualizações, o navegador padrão, o início com o sistema e a desinstalação."
     },
     "autofill": {
       "subtitle": "Criptografado e guardado neste dispositivo.",
@@ -1190,6 +1197,7 @@
     "settings": "Configurações",
     "checkUpdates": "Verificar atualizações",
     "updatesFromStore": "Atualizações gerenciadas pela Microsoft Store",
+    "updatesFromMain": "O perfil principal atualiza o {app}",
     "checkingUpdates": "Verificando…",
     "upToDate": "Você já tem a versão mais recente.",
     "updateAvailable": "{name} está disponível.",
@@ -1552,7 +1560,8 @@
     "starting": "Abrindo o desinstalador…",
     "error": "Não foi possível abrir o desinstalador. {error}",
     "refused": "O sistema não recebeu a permissão, então nada foi removido.",
-    "notAllowed": "Esta cópia pertence ao sistema ou a outra pessoa, então o {app} não pode removê-la. Remova-a do mesmo jeito que foi instalada."
+    "notAllowed": "Esta cópia pertence ao sistema ou a outra pessoa, então o {app} não pode removê-la. Remova-a do mesmo jeito que foi instalada.",
+    "otherProfile": "Outro perfil está aberto. Feche as janelas dele e tente de novo."
   },
   "contextMenu": {
     "manageBookmarks": "Gerenciar favoritos",
@@ -1611,6 +1620,7 @@
     "saveSnapshot": "Salvar snapshot na Máquina do Tempo",
     "showSnapshots": "Ver na Máquina do Tempo",
     "workspaces": "Espaços de trabalho…",
+    "profiles": "Perfis…",
     "webApps": "Instalar site como app…"
   },
   "loginPopup": {
@@ -1714,6 +1724,8 @@
   "cli": {
     "usage": "Uso: {command} [opções] [endereço ou arquivo]…",
     "private": "Abrir uma janela privada",
+    "profileName": "NOME",
+    "profile": "Abrir este perfil",
     "version": "Mostrar a versão",
     "help": "Mostrar esta ajuda"
   },
@@ -2131,5 +2143,26 @@
   "launch": {
     "otherCopy": "Outra cópia do {app} já está aberta.\n\nA janela dela veio para a frente:\n{other}\n\nPara usar a cópia que você acabou de abrir, feche aquela primeiro e abra esta de novo:\n{own}",
     "notAnswering": "O {app} já está aberto, mas não responde.\n\nEspere um momento e abra de novo. Se não adiantar, encerre o {app} na lista de programas em execução do sistema."
+  },
+  "profiles": {
+    "title": "Perfis",
+    "main": "Principal",
+    "name": "Nome do novo perfil",
+    "create": "Criar",
+    "about": "Cada perfil tem os próprios logins, histórico, favoritos, senhas, extensões e configurações. Nada passa de um para outro.",
+    "here": "Esta janela",
+    "open": "Aberto",
+    "rename": "Renomear perfil",
+    "newName": "Novo nome",
+    "save": "Salvar",
+    "cancel": "Cancelar",
+    "remove": "Apagar perfil",
+    "removeTitle": "Apagar o perfil “{name}”?",
+    "removeText": "Isso apaga o histórico, os favoritos, as senhas salvas, os logins, as extensões, as configurações, os espaços de trabalho e os snapshots da Máquina do Tempo desse perfil. Os arquivos que você baixou ficam. Não é possível desfazer.",
+    "nameTaken": "Escolha um nome que nenhum outro perfil tenha.",
+    "full": "Você já tem o máximo de perfis. Apague um para criar outro.",
+    "isOpen": "“{name}” está aberto. Feche as janelas dele antes de apagar.",
+    "failed": "Não deu certo. Confira se há espaço livre no disco e tente de novo.",
+    "gone": "Não existe o perfil “{name}”. Ele pode ter sido apagado ou renomeado.\n\nO perfil principal abre no lugar dele."
   }
 }

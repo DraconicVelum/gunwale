@@ -63,6 +63,7 @@
     eye: "M1.8 8S4 3.8 8 3.8 14.2 8 14.2 8 12 12.2 8 12.2 1.8 8 1.8 8Z" + circle(8, 8, 1.8),
     eyeOff: "M6.3 4.1A6.3 6.3 0 0 1 8 3.8C12 3.8 14.2 8 14.2 8a11 11 0 0 1-1.7 2.2M9.9 11.9a6 6 0 0 1-1.9.3C4 12.2 1.8 8 1.8 8a11 11 0 0 1 2.6-3M2.5 2.5l11 11",
     plus: "M8 3.5v9M3.5 8h9",
+    person: circle(8, 5.5, 2.7) + "M2.8 13.2c.6-2.7 2.6-4.2 5.2-4.2s4.6 1.5 5.2 4.2",
     window: "M2.5 4.8c0-.7.6-1.3 1.3-1.3h8.4c.7 0 1.3.6 1.3 1.3v6.4c0 .7-.6 1.3-1.3 1.3H3.8c-.7 0-1.3-.6-1.3-1.3ZM2.5 6.3h11",
     tabs: "M1.8 12.5h12.4M3 12.5V5.8c0-.9.6-1.5 1.5-1.5h3c.9 0 1.5.6 1.5 1.5v6.7M9 6.8h2.5c.9 0 1.5.6 1.5 1.5v4.2",
     split: box(2, 3, 12, 10, 1.5) + "M8 3v10",
@@ -1130,6 +1131,7 @@
     savePageAs: "save",
     saveSnapshot: "rewind",
     workspaces: "tabs",
+    profiles: "person",
     webApps: "window",
     copy: "copy",
     cut: "cut",
@@ -1589,6 +1591,7 @@
     prompt: { render: renderPrompt, fade: true },
     timeMachine: { render: renderTimeMachine, fade: true },
     workspaces: { render: renderWorkspaces, fade: true },
+    profiles: { render: renderProfiles, fade: true },
     webApps: { render: renderWebApps, fade: true },
     extensions: { render: renderExtensions, patch: patchExtensions, fade: true },
   };
@@ -1755,6 +1758,108 @@
       sure.focus();
     }));
     return remove;
+  }
+
+  // ------------------------------------------------------------------
+  // Profiles
+  // ------------------------------------------------------------------
+
+  function nameField(label, value, limit) {
+    var input = textField(value);
+    input.maxLength = limit;
+    input.placeholder = MB.t(label);
+    input.setAttribute("aria-label", MB.t(label));
+    return input;
+  }
+
+  function renderProfiles(content) {
+    var items = Array.isArray(content.items) ? content.items : [];
+    function act(what, id, name) { MB.send({ cmd: "profile", act: what, id: id, name: name || "" }); }
+
+    var body = el("div", "body");
+    var input = null;
+    if (content.full) {
+      body.appendChild(el("p", "note", MB.t("profiles.full")));
+    } else {
+      input = nameField("profiles.name", content.name, content.limit);
+      input.dataset.keep = "name";
+      var create = button("btn primary", MB.t("profiles.create"), MB.single(send));
+      function send() {
+        if (!create.disabled) act("new", null, input.value);
+      }
+      function check() { create.disabled = !input.value.trim(); }
+      input.addEventListener("input", check);
+      onEnter(input, function (e) { if (!e.repeat) send(); });
+      check();
+      var form = el("div", "workspace-form");
+      form.append(input, create);
+      body.appendChild(form);
+    }
+    var error = el("p", "field-error", content.problem || "");
+    error.setAttribute("role", "alert");
+    body.append(error, el("p", "note", MB.t("profiles.about")));
+
+    var list = el("div", "workspaces");
+    items.forEach(function (p) { list.appendChild(profileRow(p, content.limit, act)); });
+    panel.append(head(icon("person"), MB.t("profiles.title")), body, list);
+    refs = {
+      input: input,
+      selectAll: true,
+      snapshot: function () { return input ? { name: input.value } : {}; },
+    };
+  }
+
+  function profileRow(p, limit, act) {
+    var row = el("div", "workspace");
+    var open = button("row", null, MB.single(function () { if (p.here) close(); else act("open", p.id); }));
+    open.append(icon("person"), el("span", "row-title", p.name));
+    if (p.here || p.open) {
+      open.appendChild(el("span", p.here ? "row-detail is-active" : "row-detail", MB.t(p.here ? "profiles.here" : "profiles.open")));
+    }
+    open.title = p.name;
+    row.append(open, iconButton("edit", "profiles.rename", function () { rename(); }));
+    // The main one stays, and the one of this window can't erase itself.
+    if (p.id && !p.here) row.appendChild(iconButton("trash", "profiles.remove", function () { ask(); }));
+
+    function back(form) {
+      form.replaceWith(row);
+      open.focus();
+    }
+    function onEscape(form) {
+      form.addEventListener("keydown", function (e) {
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation();
+        back(form);
+      });
+    }
+    function rename() {
+      var form = el("div", "workspace-form in-list");
+      var name = nameField("profiles.newName", p.name, limit);
+      function send() { if (name.value.trim()) act("rename", p.id, name.value); }
+      onEnter(name, function (e) { if (!e.repeat) send(); });
+      form.append(name, button("btn", MB.t("profiles.save"), MB.single(send)));
+      onEscape(form);
+      row.replaceWith(form);
+      name.focus();
+      name.select();
+    }
+    // It names what is erased, and the button that does it isn't under the pointer.
+    function ask() {
+      var form = el("div", "profile-question");
+      form.setAttribute("role", "alertdialog");
+      var title = el("strong", null, MB.t("profiles.removeTitle", { name: p.name }));
+      var actions = el("div", "actions");
+      var no = button("btn ghost", MB.t("profiles.cancel"), function () { back(form); });
+      actions.append(no, button("btn danger", MB.t("profiles.remove"), MB.single(function () { act("remove", p.id); })));
+      form.append(title, el("p", "note", MB.t("profiles.removeText")), actions);
+      form.setAttribute("aria-label", title.textContent);
+      onEscape(form);
+      row.replaceWith(form);
+      no.focus();
+      form.scrollIntoView({ block: "nearest" });
+    }
+    return row;
   }
 
   // ------------------------------------------------------------------
@@ -1992,7 +2097,7 @@
   });
 
   // Popovers close when they lose focus (a click anywhere else).
-  var CLOSE_ON_BLUR = ["bookmark", "shield", "downloads", "tabSearch", "contextMenu", "passwordAutofill", "timeMachine", "workspaces", "webApps", "extensions"];
+  var CLOSE_ON_BLUR = ["bookmark", "shield", "downloads", "tabSearch", "contextMenu", "passwordAutofill", "timeMachine", "workspaces", "profiles", "webApps", "extensions"];
 
   window.addEventListener("blur", function () {
     if (!current || CLOSE_ON_BLUR.indexOf(current.panel) < 0) return;

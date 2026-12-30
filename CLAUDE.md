@@ -26,7 +26,7 @@ A lightweight, open-source (MIT) desktop web browser written in Rust named **Gun
 ```
 src/
   main.rs          entry point: logging, config, orphan cleanup, multi-window tao event loop -> Browser
-  keys.rs          keyboard shortcuts: 48 commands, their usual keys on each system, the person's changes, what is refused
+  keys.rs          keyboard shortcuts: 49 commands, their usual keys on each system, the person's changes, what is refused
   launch.rs        command line (addresses, `--private`, `--help`, `--version`) and single instance per profile: lock file + hand-over to the running copy
   lib.rs           module list (everything is testable as a library)
   autofill.rs      autofill preferences, strict origin matching (no HTTPS->HTTP downgrade), smart login/signup form detector
@@ -45,6 +45,7 @@ src/
     tab_drag.rs    the same with the mouse: what is under the pointer, and where the tab would land
     webapps.rs     installed sites: their panel, and what is different in their windows
     workspaces.rs  the panel of the workspaces
+    profiles.rs    the panel of the profiles, and the name of this one in the window
     extensions.rs  the extensions in the windows: adding one, its button and panel, newer versions, what Settings says
     prompts.rs     when the panel shows a question of a page, and what the answer does
     updates.rs     the update a person sees: check, card state, automatic updates (when a restart may happen), "Update and restart", restart once every window is closed
@@ -59,6 +60,7 @@ src/
   downloader.rs    multi-part parallel HTTP Range download engine (no probe: the first `GET` with `Range: bytes=0-` is worker 0, work-stealing, manual CDN redirects, same-origin cookie isolation, fixed 64 KB buffers, pause/resume/cancel, transparent fallback)
   energy.rs        Energy Saver policy (what each system says about battery and charger, the four modes, sleep cap, UI motion suppression)
   pictures.rs      picture of a page: the tab card and "save a picture"
+  profiles.rs      other profiles: the list, making and erasing one, and the process that each has
   prompts.rs       what pages ask the person (rights, links for other programs, messages, leaving, sign-ins): who asks, which question is next, what was answered before
   preload.rs       opt-in privacy-respecting preconnect / single-slot prefetch (off by default, blocked in Private/Energy/AdBlock)
   startup.rs       startup URL sanitization & cross-platform OS autostart (Win32 Run + StartupApproved check, `--autostart`, Linux .desktop, macOS LaunchAgent)
@@ -73,7 +75,7 @@ src/
   public_suffix.rs registrable-domain lookup over a compact table built from filters/public_suffixes.txt
   protocol.rs      internal scheme: embedded minified assets, CSP, immutable vector SVG & Quick Link assets, favicon/wallpaper routes, error/stats/welcome/https-warning
   ipc.rs           typed messages (camelCase) + capability-based authorisation (incl. ErrorPageAction, Stats, TabGroupContextMenu, NewTabContextMenu, ToolbarContextMenu, ContextMenuAction, ToggleOpenWhenDone, RetryDownload, OpenDownloadsFolder, PauseAllDownloads, LoginEvent, PasswordPrompt, UninstallApp)
-  i18n.rs          partitioned, compressed locale loading (`en`, `pt-BR`, `fr`, `ru`; only the language in use stays in memory), live locale metadata, 100% key-parity tests of every file (1,973 keys), {app} placeholder
+  i18n.rs          partitioned, compressed locale loading (`en`, `pt-BR`, `fr`, `ru`; only the language in use stays in memory), live locale metadata, 100% key-parity tests of every file (2,004 keys), {app} placeholder
   adblock.rs       ContentFilter trait + `adblock` engine (public list tiers compact/balanced/full, `balanced` is written `standard` in the settings: Peter Lowe, EasyList, EasyPrivacy, uBlock Filters, EasyList Cookie, Fanboy Annoyances; same-site guard, MBAB/MBAC snapshots, cosmetic CSS, ad-redirect clean target extractor)
   extensions/      extensions of Chrome and Edge (Windows): `mod.rs` (the list, and the next step of the engine), `package.rs` (`.crx`, `.zip`, signature), `manifest.rs` (what it may do, what is new in a version), `install.rs` (stores, files, folders), `compat.js` (what the engine doesn't answer), `store.js` (the buttons of both stores)
   fullscreen.rs    full screen: who asked for it (the person or a page), and when it ends
@@ -431,6 +433,17 @@ Windows 11). Linux: `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev`.
 - **Wayland** tells no program where its windows or the pointer are: a tab that is dropped outside gets a window, but the drag can't reach another one, and nothing goes along with the pointer. "Move to new window" of the menu of a tab works everywhere.
 - **Size of a window (Windows).** `set_inner_size` of `tao` counts a title bar that we don't have, 30 px: use `platform::set_size`.
 - **Trying it:** `benchmarks/move_tabs.py` does all of it with the real mouse and keyboard, in the CI of Windows too (read its lines "tabs:"). A click on a tab that is in front scrolls its page to the top: a test that clicks before it drags takes that for a lost place. In Wine a move of the mouse is told only with the next event, so press a key after each one there.
+
+### Profiles (`profiles.rs`)
+
+- **Another profile is another folder and another process** (`--profile=<id or name>`), nothing else. Every file has its place in `Paths`, so `Paths::of_profile` is all that keeps them apart: **a file of the browser that isn't in `Paths` would be shared.** The lock, the hand-over to the running copy and the recovery after a sudden end are those of `launch.rs`, one for each folder. One process for several profiles was left out: language, shortcuts, switches of the engine and its extensions are one for each process.
+- **What it costs.** Linux, release, New Tab, PSS and private memory: one window 153 and 52 MB, a second window of the same profile +20 and +16, a window of another profile +48 and +35. A closed one is only files.
+- **The main profile has what belongs to the program:** links of other programs, updates, the start with the system, the default browser, removing it. Rows with `data-profile="main"` don't exist in the others.
+- **The list** (`profiles.json`) changes under `profiles.lock`: every open profile can do it. Each window reads it again when it gets the keyboard (`refresh_profile`), no watcher. The name is shown only when there is more than one.
+- **Deleting:** never an open one. Out of the list first, then the key of its passwords, then the files, behind the mark `erased`: a later start goes on with what was still in use, and never touches a folder without the mark. Downloaded files stay.
+- **`start_apart`:** on Unix the other profile is nobody's child, or it would stay as a zombie and count in the memory of this one.
+- **macOS** keeps the data of websites outside of our folder: each profile has a store of the engine by its id (macOS 14 and later; before, there are no profiles). Nobody has tried it on a Mac.
+- **Trying it:** `benchmarks/profiles.py`, in the CI of Windows and Linux ("profiles:").
 
 ### Installed sites (`webapps.rs`)
 

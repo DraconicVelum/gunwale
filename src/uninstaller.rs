@@ -26,6 +26,8 @@ pub enum UninstallError {
     Refused,
     /// The program belongs to the system or to somebody else.
     NotAllowed,
+    /// Another profile is open, or this is one: its process would hold the program.
+    OtherProfile,
     Failed(String),
 }
 
@@ -35,6 +37,7 @@ impl UninstallError {
         match self {
             Self::Refused => Some("uninstall.refused"),
             Self::NotAllowed => Some("uninstall.notAllowed"),
+            Self::OtherProfile => Some("uninstall.otherProfile"),
             Self::Failed(_) => None,
         }
     }
@@ -45,6 +48,7 @@ impl std::fmt::Display for UninstallError {
         match self {
             Self::Refused => f.write_str("no administrator rights"),
             Self::NotAllowed => f.write_str("this program may not remove its own file"),
+            Self::OtherProfile => f.write_str("another profile is open"),
             Self::Failed(text) => f.write_str(text),
         }
     }
@@ -61,6 +65,9 @@ fn failed(e: std::io::Error) -> UninstallError {
 pub fn launch_uninstall(delete_data: bool, paths: &Paths) -> Result<(), UninstallError> {
     if branding::FROM_STORE {
         return Err(UninstallError::Failed("Windows removes this copy, in its own settings".into()));
+    }
+    if crate::profiles::here().is_some() || crate::profiles::other_open(paths) {
+        return Err(UninstallError::OtherProfile);
     }
     let (install, program) = update_install::detect().map_err(failed)?;
     match install {

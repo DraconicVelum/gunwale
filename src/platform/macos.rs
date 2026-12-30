@@ -49,7 +49,7 @@ use tao::dpi::{LogicalSize, PhysicalPosition};
 use tao::event_loop::EventLoopWindowTarget;
 use tao::platform::macos::{WindowBuilderExtMacOS, WindowExtMacOS};
 use tao::window::{Window, WindowBuilder};
-use wry::{WebView, WebViewBuilder, WebViewBuilderExtMacos, WebViewExtMacOS, WryWebView};
+use wry::{WebView, WebViewBuilder, WebViewBuilderExtDarwin, WebViewBuilderExtMacos, WebViewExtDarwin, WebViewExtMacOS, WryWebView};
 
 use super::{
     ClearKinds, Cut, DownloadHooks, EngineOptions, Enough, FilesDone, MemoryDone, NativeFilterFn, PLATE, PageText, PictureDone, PrivacyRequestPolicy, TabHooks, TabSignal,
@@ -563,7 +563,31 @@ pub fn apply_window_theme(window: &Window, colors: WindowThemeColors) {
 }
 
 pub fn configure_builder(builder: WebViewBuilder<'_>, options: EngineOptions) -> WebViewBuilder<'_> {
-    builder.with_incognito(options.is_private)
+    let builder = builder.with_incognito(options.is_private);
+    match crate::profiles::here().filter(|_| !options.is_private).and_then(store_of) {
+        Some(store) => builder.with_data_store_identifier(store),
+        None => builder,
+    }
+}
+
+/// WebKit keeps what sites store under the name of the program and not in a folder of ours, so another
+/// profile needs a store with a name. macOS has those since version 14.
+pub fn has_profiles() -> bool {
+    objc2::available!(macos = 14.0)
+}
+
+fn store_of(profile: &str) -> Option<[u8; 16]> {
+    profile.as_bytes().try_into().ok()
+}
+
+/// What sites stored in a profile that was deleted. No view of it is open.
+pub fn forget_engine_store(profile: &str) {
+    let Some(store) = store_of(profile).filter(|_| has_profiles()) else { return };
+    WebView::remove_data_store(&store, |done| {
+        if let Err(e) = done {
+            tracing::warn!("the engine keeps the data of a deleted profile: {e}");
+        }
+    });
 }
 
 pub fn relate_to_chrome<'a>(builder: WebViewBuilder<'a>, _chrome: &WebView) -> WebViewBuilder<'a> {

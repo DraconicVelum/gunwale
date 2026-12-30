@@ -346,6 +346,24 @@ button.pill:hover {
   color: var(--private-tint);
 }
 
+.profile-pill {
+  max-width: 150px;
+  color: var(--text-primary);
+}
+
+.profile-pill:disabled {
+  pointer-events: none;
+}
+
+#profile-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.profile-pill .icon {
+  flex: none;
+}
+
 .update-pill {
   padding: 0 2px 0 8px;
   color: var(--text-primary);
@@ -1353,7 +1371,7 @@ button.pill:hover {
 :root[data-layout="compact"] #tabs { order: 3; min-width: 144px; }
 :root[data-layout="compact"] #new-tab { order: 4; }
 :root[data-layout="compact"] #tab-spacer { order: 5; }
-:root[data-layout="compact"] #private-badge { order: 6; }
+:root[data-layout="compact"] :is(#private-badge, #profile-badge) { order: 6; }
 :root[data-layout="compact"] #split-controls { order: 7; }
 :root[data-layout="compact"] #energy-indicator { order: 8; }
 :root[data-layout="compact"] #update-pill { order: 9; }

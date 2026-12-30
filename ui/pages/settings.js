@@ -1629,11 +1629,16 @@
       choosingPages = false;
       MB.send({ cmd: "useOpenPagesForStartup" });
     });
-    autostart.addEventListener("change", function () {
-      MB.send({ cmd: "setAutostart", enabled: autostart.checked });
-    });
-    var defaultBrowser = MB.defaultBrowser($("default-browser-state"), $("default-browser"));
-    handlers.defaultBrowser = defaultBrowser.receive;
+    if (MB.meta.profiles) onClick("open-profiles", function () { MB.send({ cmd: "profile", act: "show" }); });
+    // Both are of the program, and set in the main profile.
+    var defaultBrowser = null;
+    if (autostart) {
+      autostart.addEventListener("change", function () {
+        MB.send({ cmd: "setAutostart", enabled: autostart.checked });
+      });
+      defaultBrowser = MB.defaultBrowser($("default-browser-state"), $("default-browser"));
+      handlers.defaultBrowser = defaultBrowser.receive;
+    }
 
     function render() {
       var mode = choosingPages ? "pages" : config.startupBehavior;
@@ -1650,6 +1655,7 @@
       });
       if (!config.startupPages.length) list.appendChild(el("p", "hint", MB.t("settings.startup.emptyPages")));
 
+      if (!autostart) return;
       autostart.checked = state.autostartEnabled && !state.autostartBlocked;
       setStatus($("start-with-os-hint"), state.autostartBlocked ? MB.t("settings.startup.startWithOsBlocked") : "");
       defaultBrowser.render();
@@ -3294,7 +3300,7 @@
       });
     });
 
-    if (!MB.meta.fromStore) onClick("btn-open-uninstall-data", openUninstallDialog);
+    if (!MB.meta.fromStore && !MB.meta.otherProfile) onClick("btn-open-uninstall-data", openUninstallDialog);
 
     return {
       render: function () {
@@ -3338,8 +3344,8 @@
         },
       });
     });
-    // The Store updates and removes its own copy.
-    if (MB.meta.fromStore) return { render: renderLanguage };
+    // The Store updates and removes its own copy, and the main profile that of all.
+    if (MB.meta.fromStore || MB.meta.otherProfile) return { render: renderLanguage };
 
     var channel = $("update-channel");
     onClick("btn-open-uninstall", openUninstallDialog);
@@ -3706,11 +3712,13 @@
 
   // What this copy or its system doesn't have is neither shown nor found.
   var store = MB.meta.fromStore ? "yes" : "no";
+  var profile = MB.meta.otherProfile ? "other" : "main";
   function dropForeign(root) {
-    root.querySelectorAll("[data-os], [data-store]").forEach(function (row) {
+    root.querySelectorAll("[data-os], [data-store], [data-profile], [data-profiles]").forEach(function (row) {
       var data = row.dataset;
       var elsewhere = data.os && data.os.split(" ").indexOf(MB.meta.platform) < 0;
-      if (!elsewhere && (!data.store || data.store === store)) return;
+      var other = (data.profile && data.profile !== profile) || ("profiles" in data && !MB.meta.profiles);
+      if (!elsewhere && !other && (!data.store || data.store === store)) return;
       row.remove();
       delete SECTIONS[row.id];
     });

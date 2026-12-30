@@ -28,6 +28,29 @@ pub fn detach(command: &mut Command) -> &mut Command {
     quiet(command)
 }
 
+/// Starts a program that is no child of this one: it stays when we end, and nothing of it stays with us
+/// when it does (Unix keeps the entry of a child until its parent asks for it).
+pub fn start_apart(command: &mut Command) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: `fork` and `_exit` are all that runs between the two programs, and both may be used there.
+        unsafe {
+            command.pre_exec(|| match libc::fork() {
+                -1 => Err(io::Error::last_os_error()),
+                0 => Ok(()),
+                _ => libc::_exit(0),
+            });
+        }
+    }
+    let mut started = detach(command).spawn()?;
+    #[cfg(unix)]
+    let _ = started.wait();
+    #[cfg(not(unix))]
+    let _ = &mut started;
+    Ok(())
+}
+
 pub fn make_executable(path: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {

@@ -1627,6 +1627,14 @@ pub fn open_devtools(view: &WebView) {
     let _ = unsafe { view.webview().OpenDevToolsWindow() };
 }
 
+/// Everything of a profile is in its folder.
+pub fn has_profiles() -> bool {
+    true
+}
+
+/// Not needed: see [`has_profiles`].
+pub fn forget_engine_store(_profile: &str) {}
+
 /// Not needed: see [`TRIMS_PAGES`].
 pub fn trim_page(_view: &WebView) {}
 

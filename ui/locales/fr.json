@@ -41,6 +41,7 @@
     "newPrivateWindow": "Nouvelle fenêtre privée",
     "privateBadge": "Privé",
     "privateBadgeTitle": "Fenêtre privée. L’historique, les cookies et les données de sites ne sont pas enregistrés",
+    "profileTitle": "Profil : {name}",
     "updateAvailable": "{version} disponible",
     "updateTitle": "{app} {version} est disponible. Cliquez pour voir les détails.",
     "minimize": "Réduire",
@@ -757,6 +758,7 @@
       "resetButton": "Réinitialiser…",
       "updatesGroup": "Mises à jour",
       "updatesFromStoreHint": "Les nouvelles versions de {app} arrivent par le Store. Pour en chercher une maintenant, ouvrez l’application Microsoft Store.",
+      "updatesFromMainHint": "Ouvrez le profil principal pour chercher une nouvelle version. Elle vaut pour tous les profils.",
       "autoUpdate": "Rechercher les mises à jour automatiquement",
       "autoUpdateHint": "Interroge GitHub à chaque ouverture de {app} s’il se met à jour automatiquement, sinon une fois par jour.",
       "checkUpdatesButton": "Vérifier maintenant",
@@ -819,7 +821,7 @@
       "defaultFilesElsewhere": "Les fichiers HTML de cet ordinateur s’ouvrent dans une autre application.",
       "defaultInSettings": "Les Paramètres Windows s’ouvrent pour que vous choisissiez {app}.",
       "defaultAsks": "macOS vous demandera de confirmer.",
-      "defaultHint": "Les liens des autres applications s’ouvriront ici.",
+      "defaultHint": "Une fois défini, les liens des autres applications s’ouvrent ici.",
       "defaultMoved": "Le fichier de {app} a été déplacé : les liens ne l’atteignent plus.",
       "defaultMoveFirst": "Déplacez d’abord {app} dans le dossier Applications et ouvrez-le depuis ce dossier.",
       "defaultUnchanged": "Rien n’a changé : le système a gardé le navigateur précédent.",
@@ -828,7 +830,12 @@
       "repairDefault": "Corriger",
       "notListed": "Windows ne propose que les navigateurs installés. Installez {app} avec son programme d’installation pour le choisir.",
       "openGroup": "À l’ouverture de {app}",
-      "removePage": "Retirer la page"
+      "removePage": "Retirer la page",
+      "profilesGroup": "Profils",
+      "profilesManage": "Gérer les profils",
+      "profilesHint": "Séparez travail et maison, ou partagez cet ordinateur : chaque profil a ses propres connexions, historique, favoris, mots de passe et paramètres.",
+      "profilesOpen": "Ouvrir",
+      "profilesMain": "Les liens des autres programmes s’ouvrent dans le profil principal. Ses paramètres contiennent aussi les mises à jour, le navigateur par défaut, le lancement avec le système et la désinstallation."
     },
     "autofill": {
       "subtitle": "Chiffré et conservé sur cet appareil.",
@@ -1190,6 +1197,7 @@
     "settings": "Paramètres",
     "checkUpdates": "Rechercher les mises à jour",
     "updatesFromStore": "Mises à jour gérées par le Microsoft Store",
+    "updatesFromMain": "Le profil principal met {app} à jour",
     "checkingUpdates": "Vérification…",
     "upToDate": "Vous avez la dernière version.",
     "updateAvailable": "{name} est disponible.",
@@ -1552,7 +1560,8 @@
     "starting": "Lancement de la désinstallation…",
     "error": "Impossible de lancer la désinstallation. {error}",
     "refused": "Votre système n’a pas reçu l’autorisation, rien n’a été supprimé.",
-    "notAllowed": "Cette copie appartient au système ou à une autre personne, {app} ne peut donc pas la supprimer. Supprimez-la de la même façon qu’elle a été installée."
+    "notAllowed": "Cette copie appartient au système ou à une autre personne, {app} ne peut donc pas la supprimer. Supprimez-la de la même façon qu’elle a été installée.",
+    "otherProfile": "Un autre profil est ouvert. Fermez ses fenêtres et réessayez."
   },
   "contextMenu": {
     "manageBookmarks": "Gérer les favoris",
@@ -1611,6 +1620,7 @@
     "saveSnapshot": "Enregistrer dans la machine à remonter le temps",
     "showSnapshots": "Voir dans la machine à remonter le temps",
     "workspaces": "Espaces de travail…",
+    "profiles": "Profils…",
     "webApps": "Installer le site comme application…"
   },
   "loginPopup": {
@@ -1714,6 +1724,8 @@
   "cli": {
     "usage": "Utilisation : {command} [options] [adresse ou fichier]…",
     "private": "Ouvrir une fenêtre privée",
+    "profileName": "NOM",
+    "profile": "Ouvrir ce profil",
     "version": "Afficher la version",
     "help": "Afficher cette aide"
   },
@@ -2131,5 +2143,26 @@
   "launch": {
     "otherCopy": "Une autre copie de {app} est déjà ouverte.\n\nSa fenêtre est passée au premier plan :\n{other}\n\nPour utiliser la copie que vous venez d’ouvrir, fermez d’abord l’autre, puis rouvrez celle-ci :\n{own}",
     "notAnswering": "{app} est déjà ouvert, mais ne répond pas.\n\nPatientez un instant et rouvrez-le. Si cela ne suffit pas, arrêtez {app} dans la liste des programmes en cours du système."
+  },
+  "profiles": {
+    "title": "Profils",
+    "main": "Principal",
+    "name": "Nom du nouveau profil",
+    "create": "Créer",
+    "about": "Chaque profil a ses propres connexions, historique, favoris, mots de passe, extensions et paramètres. Rien ne passe de l’un à l’autre.",
+    "here": "Cette fenêtre",
+    "open": "Ouvert",
+    "rename": "Renommer le profil",
+    "newName": "Nouveau nom",
+    "save": "Enregistrer",
+    "cancel": "Annuler",
+    "remove": "Supprimer le profil",
+    "removeTitle": "Supprimer le profil « {name} » ?",
+    "removeText": "Cela efface son historique, ses favoris, ses mots de passe, ses connexions, ses extensions, ses paramètres, ses espaces de travail et ses pages de la Machine à remonter le temps. Les fichiers téléchargés restent. Cette action est irréversible.",
+    "nameTaken": "Choisissez un nom qu’aucun autre profil ne porte.",
+    "full": "Vous avez déjà le nombre maximal de profils. Supprimez-en un pour en créer un autre.",
+    "isOpen": "« {name} » est ouvert. Fermez d’abord ses fenêtres, puis supprimez-le.",
+    "failed": "Cela n’a pas fonctionné. Vérifiez qu’il reste de la place sur le disque et réessayez.",
+    "gone": "Il n’y a pas de profil « {name} ». Il a peut-être été supprimé ou renommé.\n\nLe profil principal s’ouvre à la place."
   }
 }

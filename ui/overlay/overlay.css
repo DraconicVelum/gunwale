@@ -1167,8 +1167,21 @@ body::after {
 }
 
 .workspace .btn,
-.workspace .btn:hover {
+.workspace .btn:hover,
+.profile-question .btn.danger {
   color: var(--danger);
+}
+
+.workspace-form.in-list {
+  padding: 4px;
+}
+
+.profile-question {
+  padding: 12px;
+}
+
+.profile-question .note {
+  margin: 6px 0 12px;
 }
 
 /* ---------- Extensions ---------- */

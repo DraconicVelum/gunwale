@@ -41,6 +41,7 @@
     "newPrivateWindow": "New private window",
     "privateBadge": "Private",
     "privateBadgeTitle": "Private window. History, cookies and site data are not saved",
+    "profileTitle": "Profile: {name}",
     "updateAvailable": "{version} available",
     "updateTitle": "{app} {version} is available. Click to view details.",
     "minimize": "Minimize",
@@ -757,6 +758,7 @@
       "resetButton": "Reset…",
       "updatesGroup": "Updates",
       "updatesFromStoreHint": "New versions of {app} arrive through the Store. To look for one now, open the Microsoft Store app.",
+      "updatesFromMainHint": "Open the main profile to look for a new version. It counts for every profile.",
       "autoUpdate": "Check for updates automatically",
       "autoUpdateHint": "Asks GitHub each time {app} opens if it updates automatically, or once a day if not.",
       "checkUpdatesButton": "Check now",
@@ -819,7 +821,7 @@
       "defaultFilesElsewhere": "HTML files on this computer open in another app.",
       "defaultInSettings": "Windows Settings opens so that you can choose {app}.",
       "defaultAsks": "macOS will ask you to confirm.",
-      "defaultHint": "Links from other apps will open here.",
+      "defaultHint": "Once it is, links from other apps open here.",
       "defaultMoved": "The {app} file was moved, so links no longer reach it.",
       "defaultMoveFirst": "Move {app} to the Applications folder and open it from there first.",
       "defaultUnchanged": "Nothing changed: the system kept the browser you had.",
@@ -828,7 +830,12 @@
       "repairDefault": "Fix",
       "notListed": "Windows only lists installed browsers. Install {app} with its installer to choose it.",
       "openGroup": "When {app} opens",
-      "removePage": "Remove page"
+      "removePage": "Remove page",
+      "profilesGroup": "Profiles",
+      "profilesManage": "Manage profiles",
+      "profilesHint": "Keep work and home apart, or share this computer: each profile has its own sign-ins, history, bookmarks, passwords and settings.",
+      "profilesOpen": "Open",
+      "profilesMain": "Links from other programs open in the main profile. Its settings also have the updates, the default browser, starting with the system and uninstalling."
     },
     "autofill": {
       "subtitle": "Encrypted and kept on this device.",
@@ -1190,6 +1197,7 @@
     "settings": "Settings",
     "checkUpdates": "Check for updates",
     "updatesFromStore": "Updates are managed by the Microsoft Store",
+    "updatesFromMain": "The main profile updates {app}",
     "checkingUpdates": "Checking…",
     "upToDate": "You have the latest version.",
     "updateAvailable": "{name} is available.",
@@ -1552,7 +1560,8 @@
     "starting": "Starting the uninstaller…",
     "error": "Couldn't start the uninstaller. {error}",
     "refused": "Your system didn't get permission, so nothing was removed.",
-    "notAllowed": "This copy belongs to the system or to another person, so {app} can't remove it. Remove it the same way it was installed."
+    "notAllowed": "This copy belongs to the system or to another person, so {app} can't remove it. Remove it the same way it was installed.",
+    "otherProfile": "Another profile is open. Close its windows and try again."
   },
   "contextMenu": {
     "manageBookmarks": "Manage bookmarks",
@@ -1611,6 +1620,7 @@
     "saveSnapshot": "Save snapshot to the Time Machine",
     "showSnapshots": "View in the Time Machine",
     "workspaces": "Workspaces…",
+    "profiles": "Profiles…",
     "webApps": "Install site as app…"
   },
   "loginPopup": {
@@ -1714,6 +1724,8 @@
   "cli": {
     "usage": "Usage: {command} [options] [address or file]…",
     "private": "Open a private window",
+    "profileName": "NAME",
+    "profile": "Open this profile",
     "version": "Show the version",
     "help": "Show this help"
   },
@@ -2131,5 +2143,26 @@
   "launch": {
     "otherCopy": "Another copy of {app} is already open.\n\nIts window came to the front:\n{other}\n\nTo use the copy that you just opened, close that one first and open this one again:\n{own}",
     "notAnswering": "{app} is already open, but doesn't answer.\n\nWait a moment and open it again. If that doesn't help, end {app} in your system's list of running programs."
+  },
+  "profiles": {
+    "title": "Profiles",
+    "main": "Main",
+    "name": "Name of the new profile",
+    "create": "Create",
+    "about": "Each profile has its own sign-ins, history, bookmarks, passwords, extensions and settings. Nothing passes from one to another.",
+    "here": "This window",
+    "open": "Open",
+    "rename": "Rename profile",
+    "newName": "New name",
+    "save": "Save",
+    "cancel": "Cancel",
+    "remove": "Delete profile",
+    "removeTitle": "Delete the profile “{name}”?",
+    "removeText": "This erases its history, bookmarks, saved passwords, sign-ins, extensions, settings, workspaces and Time Machine pages. Files you downloaded stay. You can't undo this.",
+    "nameTaken": "Choose a name that no other profile has.",
+    "full": "You already have the most profiles there can be. Delete one to create another.",
+    "isOpen": "“{name}” is open. Close its windows first, then delete it.",
+    "failed": "That did not work. Check that the disk has free space and try again.",
+    "gone": "There is no profile “{name}”. It may have been deleted or renamed.\n\nThe main profile opens instead."
   }
 }

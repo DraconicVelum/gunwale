@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use crate::{branding, config, i18n, navigation, platform, webapps};
+use crate::{branding, config, i18n, navigation, platform, profiles, webapps};
 
 const LOCK_FILE: &str = "instance.lock";
 /// How long a second copy waits for the first one, which may still be starting or closing.
@@ -41,6 +41,10 @@ pub struct LaunchRequest {
     pub private: bool,
     /// A site that has a window of its own ([`crate::webapps`]).
     pub app: Option<String>,
+    /// Which profile, by its id or its name ([`crate::profiles`]). It only counts where the program starts:
+    /// a copy that runs already belongs to one.
+    #[serde(skip)]
+    pub profile: Option<String>,
     /// Lets the desktop bring the window to the front (Linux launchers).
     pub activation: Option<String>,
 }
@@ -82,6 +86,9 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>, dir: &Path) -> (Comm
                 app if app.strip_prefix(webapps::ARGUMENT).is_some_and(webapps::is_id) => {
                     request.app = app.strip_prefix(webapps::ARGUMENT).map(Into::into);
                 }
+                named if named.strip_prefix(profiles::ARGUMENT).is_some_and(|name| !name.trim().is_empty()) => {
+                    request.profile = named.strip_prefix(profiles::ARGUMENT).map(Into::into);
+                }
                 _ => unknown.push(text.into_owned()),
             }
         } else if let Some(url) = address_of(&text, &dir.join(&arg)) {
@@ -117,10 +124,12 @@ pub fn version_text() -> String {
 pub fn help_text(lang: &str) -> String {
     let t = |key: &str| i18n::t(lang, key);
     format!(
-        "{}\n\n{}\n\n  --private        {}\n  -V, --version    {}\n  -h, --help       {}",
+        "{}\n\n{}\n\n  --private         {}\n  --profile={:<7} {}\n  -V, --version     {}\n  -h, --help        {}",
         version_text(),
         t("cli.usage").replace("{command}", env!("CARGO_PKG_NAME")),
         t("cli.private"),
+        t("cli.profileName"),
+        t("cli.profile"),
         t("cli.version"),
         t("cli.help"),
     )
@@ -174,6 +183,12 @@ pub fn start(profile: &Path, request: &LaunchRequest) -> Launch {
         // The first copy is starting (not listening yet) or closing (about to unlock).
         std::thread::sleep(RETRY_EVERY);
     }
+}
+
+/// Whether a copy of the browser has this profile now.
+pub fn is_open(profile: &Path) -> bool {
+    let file = File::options().write(true).open(profile.join(LOCK_FILE));
+    file.is_ok_and(|file| matches!(file.try_lock(), Err(TryLockError::WouldBlock)))
 }
 
 fn lock_profile(profile: &Path) -> io::Result<Option<File>> {
@@ -357,6 +372,24 @@ mod tests {
     }
 
     #[test]
+    fn a_profile_is_named_and_never_sent_to_another_copy() {
+        let dir = Path::new("/");
+        let asked = |args: &[&str]| match parse(args, dir) {
+            (Command::Open(request), unknown) => (request, unknown.len()),
+            other => panic!("{other:?}"),
+        };
+        let (request, unknown) = asked(&["--profile=My work", "--private", "https://a.test/"]);
+        assert_eq!((request.profile.as_deref(), request.private, request.urls.len(), unknown), (Some("My work"), true, 1, 0));
+        let sent = serde_json::to_string(&request).unwrap();
+        assert!(!sent.contains("My work"), "{sent}");
+        for nothing in ["--profile=", "--profile", "--profile=  "] {
+            assert_eq!(asked(&[nothing]), (LaunchRequest::default(), 1), "{nothing}");
+        }
+        // As a program of the system hands over a link: never a switch.
+        assert_eq!(asked(&["--", "--profile=x"]), (LaunchRequest::default(), 1));
+    }
+
+    #[test]
     fn command_line_is_understood() {
         let dir = tempfile::tempdir().unwrap();
         let dir = dir.path();
@@ -403,7 +436,7 @@ mod tests {
             seen.send(request).unwrap();
             handled.send(()).unwrap();
         });
-        let request = LaunchRequest { urls: vec!["https://a.test/".into()], private: true, activation: Some("t".into()), app: None };
+        let request = LaunchRequest { urls: vec!["https://a.test/".into()], private: true, activation: Some("t".into()), ..Default::default() };
         assert!(matches!(start(dir.path(), &request), Launch::HandedOver(None)));
         assert_eq!(requests.recv().unwrap(), request);
         assert!(matches!(start(dir.path(), &request), Launch::HandedOver(None)), "keeps listening");

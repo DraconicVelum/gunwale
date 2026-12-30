@@ -41,6 +41,7 @@ pub mod platform;
 pub mod preload;
 pub mod privacy;
 pub mod private_mode;
+pub mod profiles;
 pub mod prompts;
 pub mod protocol;
 mod public_suffix;

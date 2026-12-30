@@ -162,17 +162,22 @@ pub(super) struct Updates {
     asked: Option<PagesAsked>,
 }
 
+/// The Store brings them, or the main profile does it for all.
+fn no_updates() -> bool {
+    branding::FROM_STORE || crate::profiles::here().is_some()
+}
+
 impl Browser {
     /// Called before the first page is made: an automatic update has to know whether it was used.
     pub(super) fn watch_first_use(&mut self) {
-        if !branding::FROM_STORE && !platform::SEES_INPUT && !self.is_private() && self.config.updates.is_automatic() {
+        if !no_updates() && !platform::SEES_INPUT && !self.is_private() && self.config.updates.is_automatic() {
             self.views.ask_for_use(JUST_OPENED);
             self.updates.touched = Some(HashSet::new());
         }
     }
 
     pub(super) fn start_updates(&mut self) {
-        if branding::FROM_STORE || self.is_private() || !self.leads() {
+        if no_updates() || self.is_private() || !self.leads() {
             return;
         }
         let now = Instant::now();
@@ -196,7 +201,7 @@ impl Browser {
 
     /// Plan the next automatic check: at most one a day, also when the window stays open for days.
     pub(super) fn schedule_update_check(&mut self, at_least_secs: u64) {
-        self.updates.next_check = (!branding::FROM_STORE && !self.is_private() && self.leads())
+        self.updates.next_check = (!no_updates() && !self.is_private() && self.leads())
             .then(|| updater::next_auto_check(&self.config.updates, unix_now()))
             .flatten()
             .map(|secs| Instant::now() + Duration::from_secs(secs.max(at_least_secs)));
@@ -232,7 +237,7 @@ impl Browser {
     }
 
     pub(super) fn visible_update(&self) -> Option<&updater::UpdateInfo> {
-        if branding::FROM_STORE {
+        if no_updates() {
             return None;
         }
         let info = self.config.updates.cached_latest.as_ref()?;
@@ -245,7 +250,7 @@ impl Browser {
     }
 
     pub(super) fn start_update_check(&mut self, manual: bool) {
-        if branding::FROM_STORE {
+        if no_updates() {
             return;
         }
         if self.updates.stage.is_busy() || self.updates.stage.is_waiting() {
@@ -367,7 +372,7 @@ impl Browser {
 
     /// "Update and restart", or "Try again".
     pub(super) fn install_update(&mut self) {
-        if self.is_private() {
+        if self.is_private() || no_updates() {
             return;
         }
         match &self.updates.stage {

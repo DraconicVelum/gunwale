@@ -23,7 +23,7 @@ use gunwale::update_install::{self, Helper};
 use gunwale::platform::{self, MenuChoice};
 use gunwale::ipc::DragStep;
 use gunwale::tabs::{TabGroupId, TabId};
-use gunwale::{autofill, branding, i18n, keys};
+use gunwale::{autofill, branding, i18n, keys, profiles};
 use tao::event::{ElementState, Event, MouseButton, WindowEvent};
 use gunwale::webapps::{WebApp, WebApps};
 use gunwale::webview::ViewError;
@@ -223,7 +223,7 @@ fn open_request(
     windows: &mut HashMap<WindowId, Browser>,
     primary: &mut Option<WindowId>,
     focused: &mut WindowId,
-    LaunchRequest { urls, private, app, activation }: LaunchRequest,
+    LaunchRequest { urls, private, app, activation, .. }: LaunchRequest,
 ) {
     if let Some(id) = app.filter(|_| !private)
         && open_app(target, profile, windows, focused, &id, activation.as_deref())
@@ -437,6 +437,23 @@ fn main() {
         eprintln!("{}: could not determine the user configuration directory", branding::APP_NAME);
         std::process::exit(1);
     };
+    let main_paths = paths.clone();
+    let paths = match request.profile.take() {
+        None => paths,
+        Some(name) => match profiles::Profiles::load(&paths).find(&name).filter(|_| platform::has_profiles()) {
+            Some(profile) => {
+                profiles::enter(&profile.id);
+                paths.of_profile(&profile.id)
+            }
+            None => {
+                // It can come from a shortcut that was left behind, with a site that only that one had.
+                let text = i18n::t(&launch::language(), "profiles.gone");
+                platform::say(&text.replace("{name}", &gunwale::workspaces::clean_name(&name)));
+                request.app = None;
+                paths
+            }
+        },
+    };
     owner_only::protect_profile(&paths);
     request.activation = platform::activation_token();
     let mut instance = match launch::start(&paths.data_dir, &request) {
@@ -456,6 +473,7 @@ fn main() {
     let config = config::load_config(&paths.config_file());
     keys::use_changes(&config.shortcuts);
     if !branding::FROM_STORE
+        && profiles::here().is_none()
         && !request.private
         && request.app.is_none()
         && let Some(update) = update_install::take_staged(&paths.data_dir, &config.updates, &request.urls)
@@ -530,6 +548,7 @@ fn main() {
         if cleaned > 0 {
             tracing::info!("cleaned up {cleaned} orphaned private session folder(s)");
         }
+        profiles::erase_leftovers(&main_paths);
     });
 
     // `ending`: the whole browser closes, and every window comes back with the next start.
@@ -573,6 +592,13 @@ fn main() {
             Event::Opened { urls } => {
                 let urls = urls.into_iter().map(Into::into).collect();
                 let request = LaunchRequest { urls, ..Default::default() }.checked();
+                // The system knows one program and not its profiles: links belong to the main one.
+                if profiles::here().is_some() {
+                    if let Err(e) = profiles::open(None, &request.urls) {
+                        tracing::error!("the main profile did not get a link: {e}");
+                    }
+                    return;
+                }
                 open_request(target, &mut profile, &mut windows, &mut primary_window_id, &mut focused_window, request);
             }
             Event::WindowEvent { window_id, event, .. } => match event {

@@ -165,6 +165,7 @@ pub enum Shortcut {
     OpenPasswords,
     OpenTimeMachine,
     OpenWorkspaces,
+    OpenProfiles,
     SaveSnapshot,
     SearchSettings,
     CloseWindow,
@@ -661,6 +662,14 @@ pub enum IpcMessage {
         act: WorkspaceAct,
         name: String,
     },
+    /// The panel of the profiles. An `id` of null is the main one, `name` is for a new one or another name.
+    Profile {
+        act: ProfileAct,
+        #[serde(default)]
+        id: Option<String>,
+        #[serde(default)]
+        name: String,
+    },
     /// The panel of the installed sites. To install, `site` is the address that the panel showed; else
     /// it is the id of one.
     WebApp {
@@ -1077,6 +1086,29 @@ pub enum WorkspaceAct {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub enum ProfileAct {
+    /// Show the panel, from the name in the top bar or from Settings.
+    Show,
+    /// A window of that profile. This one stays.
+    Open,
+    New,
+    Rename,
+    /// Everything of it is erased.
+    Remove,
+}
+
+impl ProfileAct {
+    fn is_allowed(self, cap: Capability) -> bool {
+        match cap {
+            Capability::Overlay => true,
+            Capability::Chrome | Capability::Settings => self == Self::Show,
+            _ => false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum WebAppAct {
     Install,
     Open,
@@ -1176,6 +1208,7 @@ impl IpcMessage {
             | Self::SaveBookmark { .. }
             | Self::RemoveBookmark { .. }
             | Self::Workspace { .. }
+            | Self::Profile { .. }
             | Self::WebApp { .. }
             // A private tab keeps to its window, and no other tab comes in.
             | Self::TabDrag { .. }
@@ -1451,6 +1484,9 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
         return ask.is_allowed(cap);
     }
     if let M::Extension { act, .. } = msg {
+        return act.is_allowed(cap);
+    }
+    if let M::Profile { act, .. } = msg {
         return act.is_allowed(cap);
     }
     if matches!(msg, M::AskHandler { .. } | M::StoreAsks { .. }) {
@@ -1851,6 +1887,8 @@ mod tests {
             r#"{"cmd":"removeBookmark","url":"https://a.com/"}"#,
             r#"{"cmd":"saveBookmark","url":"https://a.test/","title":"x","address":"https://b.test/"}"#,
             r#"{"cmd":"workspace","act":"open","name":"x"}"#,
+            r#"{"cmd":"profile","act":"show"}"#,
+            r#"{"cmd":"profile","act":"remove","id":"00000000000000ab"}"#,
             r#"{"cmd":"webApp","act":"open","site":"x"}"#,
             r#"{"cmd":"extension","act":"use","id":"x"}"#,
             r#"{"cmd":"getDownloads"}"#,
@@ -1902,6 +1940,8 @@ mod tests {
         }
         for body in [
             r#"{"cmd":"workspace","act":"save","name":"x"}"#,
+            r#"{"cmd":"profile","act":"new","name":"x"}"#,
+            r#"{"cmd":"profile","act":"remove","id":"00000000000000ab"}"#,
             r#"{"cmd":"webApp","act":"install","site":"https://a.test/","name":"x"}"#,
         ] {
             assert!(!authorize(Capability::Overlay, body, None).unwrap().allowed_in_private());

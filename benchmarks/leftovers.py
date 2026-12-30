@@ -119,7 +119,7 @@ else:
         return subprocess.run(["xdotool", *map(str, args)], capture_output=True, text=True).stdout.split()
 
     def windows(process):
-        return [int(window) for window in xdotool("search", "--onlyvisible", "--pid", process, "--name", ".")]
+        return [int(window) for window in xdotool("search", "--all", "--onlyvisible", "--pid", process, "--name", ".")]
 
     def close(window):
         """What a window manager sends for the ×. Not every xdotool has it."""
