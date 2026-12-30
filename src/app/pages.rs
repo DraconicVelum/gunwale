@@ -10,6 +10,7 @@ use serde_json::json;
 
 use super::windows::News;
 use super::{
+    FILE_NOT_SHOWN, SHOWS_WITHIN,
     Browser, ClearJob, DownloadNotice, KeyringRequest, MigrationPayload, PendingDownload, QueryTarget,
     UserEvent, is_new_tab, is_web, maybe_shrink_map,
 };
@@ -18,6 +19,7 @@ use crate::customization;
 use crate::downloader::{self, DownloadRequest, DownloaderEvent};
 use crate::downloads::{self, DownloadItem};
 use crate::energy;
+use crate::files;
 use crate::i18n;
 use crate::import_preview;
 use crate::ipc::{self, Capability, ClearRange, ExtensionAct, IpcMessage, Source};
@@ -280,6 +282,11 @@ impl Browser {
     pub(super) fn send_page_state(&self, tab: TabId, cap: Capability) {
         let state = self.page_state(tab, cap);
         self.send_to_page(tab, cap, &state);
+        if cap == Capability::ErrorPage
+            && let Some(url) = self.tab_errors.get(&tab).filter(|e| e.code == FILE_NOT_SHOWN).map(|e| e.url.clone())
+        {
+            self.describe_file(tab, url);
+        }
     }
 
     /// Reply to an internal page, re-checking that the tab still shows that
@@ -999,6 +1006,7 @@ impl Browser {
         self.store_end(id);
         let peak = self.download_peak_speed.remove(&id).unwrap_or_default();
         maybe_shrink_map(&mut self.download_peak_speed);
+        let mut show_panel = show_panel;
         let open = self.downloads.borrow_mut().take_open_when_done(id);
         let done = self.downloads.borrow().get(id).filter(|d| d.state == DownloadState::Completed).cloned();
         if let Some(item) = done {
@@ -1009,6 +1017,7 @@ impl Browser {
                 peak,
                 item.accelerated,
             );
+            show_panel &= !self.show_after_all(&item.url, &item.path);
             if open && item.path.is_file() {
                 // Nobody looks when a program would start by itself.
                 if downloads::runs(&item.file_name) {
@@ -2503,6 +2512,33 @@ impl Browser {
             let payload = run_network_diagnostics(&url, &host);
             let _ = proxy.send_event(UserEvent::DiagnosticsReady { window, tab, url, payload });
         });
+    }
+
+    /// Tell the page about a file that the engine doesn't show what it is. A disk can be slow.
+    fn describe_file(&self, tab: TabId, url: String) {
+        let (proxy, window) = (self.proxy.clone(), self.views.window_id());
+        let _ = std::thread::Builder::new().name("gw-file".into()).spawn(move || {
+            let Some(path) = files::local_path(&url) else { return };
+            let kind = files::look_at(&path);
+            let text = kind.filter(|kind| *kind == files::Kind::Text).and_then(|_| files::read_text(&path));
+            let (text, more) = text.unzip();
+            let kind = kind.map_or("missing", files::Kind::name);
+            let payload = json!({ "type": "fileState", "kind": kind, "text": text, "more": more });
+            let _ = proxy.send_event(UserEvent::DiagnosticsReady { window, tab, url, payload });
+        });
+    }
+
+    /// A link led to this file, and only the type that the server gave it made it a download.
+    fn show_after_all(&mut self, url: &str, path: &Path) -> bool {
+        let Some(at) = self.not_shown.iter().position(|(given, ..)| given == url) else { return false };
+        let (_, declared, since) = self.not_shown.swap_remove(at);
+        let kind = files::look_at(path).filter(|kind| files::is_for_a_tab(*kind, &declared));
+        let Some(address) = kind.and_then(|_| url::Url::from_file_path(path).ok()) else { return false };
+        if since.elapsed() > SHOWS_WITHIN {
+            return false;
+        }
+        self.open_tab(address.as_str(), Placement::AfterActive);
+        true
     }
 
     pub(super) fn open_network_settings(&self) -> bool {

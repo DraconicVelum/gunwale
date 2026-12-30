@@ -1889,7 +1889,7 @@ impl Engine {
                 CookieAcceptPolicy::Always
             });
         }
-        route_downloads(&wv);
+        route_downloads(&wv, Rc::clone(&hooks.signal));
 
         // Content filter: attach/detach per page (paused sites), loading lazily
         // only when the blocker is actually enabled.
@@ -1972,15 +1972,15 @@ impl Engine {
             if err.matches(NetworkError::Cancelled) && wv.is_loading() {
                 signal(TabSignal::LoadReplaced);
             }
+            // The page did not fail: the load was stopped, its response became a download, or the media
+            // player takes over (an address that is a video or a sound, also of a file here).
+            if err.matches(NetworkError::Cancelled)
+                || err.matches(PolicyError::FrameLoadInterruptedByPolicyChange)
+                || err.matches(PluginError::WillHandleLoad)
+            {
+                return false;
+            }
             if failing_uri.starts_with("http://") || failing_uri.starts_with("https://") {
-                // The page did not fail: the load was stopped, its response became a download,
-                // or the media player takes over (an address that is a video or a sound).
-                if err.matches(NetworkError::Cancelled)
-                    || err.matches(PolicyError::FrameLoadInterruptedByPolicyChange)
-                    || err.matches(PluginError::WillHandleLoad)
-                {
-                    return false;
-                }
                 let Some((_, load)) = failed(LoadEnd::Failed) else { return true };
                 let code = load_error_code(err);
                 signal(TabSignal::NavigationFailed {
@@ -1992,7 +1992,7 @@ impl Engine {
             }
             // A site can't send people to a file, a script or another program. WebKit writes its
             // own text about that into the page, or nothing at all.
-            if !crate::protocol::is_internal(failing_uri) && !err.matches(NetworkError::Cancelled) {
+            if !crate::protocol::is_internal(failing_uri) {
                 let Some((url, load)) = failed(LoadEnd::Failed) else { return true };
                 signal(TabSignal::NavigationFailed {
                     url,
@@ -2567,8 +2567,8 @@ fn decide_navigation_of(
 
 /// WebKitGTK ignores responses it can't display (the page stays blank) and
 /// shows attachments inline when it can: send both to the download manager.
-fn route_downloads(wv: &webkit2gtk::WebView) {
-    wv.connect_decide_policy(|_, decision, kind| {
+fn route_downloads(wv: &webkit2gtk::WebView, signal: Rc<dyn Fn(TabSignal)>) {
+    wv.connect_decide_policy(move |wv, decision, kind| {
         if kind != PolicyDecisionType::Response {
             return false;
         }
@@ -2578,6 +2578,17 @@ fn route_downloads(wv: &webkit2gtk::WebView) {
         let attachment =
             disposition.as_deref().is_some_and(|v| v.trim_start().to_ascii_lowercase().starts_with("attachment"));
         if attachment || !response.is_mime_type_supported() {
+            let url = info.uri().unwrap_or_default().to_string();
+            // Not for a frame.
+            if !attachment && wv.uri().is_some_and(|page| page == url) {
+                let declared = info.mime_type().unwrap_or_default().to_string();
+                let is_here = url.starts_with("file:");
+                signal(TabSignal::NotShown { url, declared });
+                if is_here {
+                    decision.ignore();
+                    return true;
+                }
+            }
             if let (Some(uri), Some(header)) = (info.uri(), disposition.as_deref()) {
                 let name = crate::downloads::file_name_for_response(header, &uri);
                 if !name.is_empty() {

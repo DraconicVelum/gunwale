@@ -395,6 +395,7 @@ fn main() {
                     later_script(&page, &mut check);
                     drop(page);
                     canvas(&engine, &host, &window, &view, options, &mut check);
+                    own_files(&engine, &host, &window, options, &mut check);
                     ads(|hooks| page_of_a_tab(&engine, &host, &window, &mut context, options, hooks), &mut check);
                     questions(|hooks| page_of_a_tab(&engine, &host, &window, &mut context, options, hooks), &mut check);
                     #[cfg(not(target_os = "macos"))]
@@ -2013,6 +2014,91 @@ fn canvas(
     wait_for(Duration::from_millis(700), || false);
     check("a page that names no colour is white", &name(color_at(window, 600.0)), "white");
     behind.evaluate_script("document.body.style.background = ''").expect("the page runs scripts");
+}
+
+/// Files that the engine opens by itself: a text was white on white in the dark theme (WebKit), and one that
+/// the engine can't show was copied to the downloads without a word.
+fn own_files(
+    engine: &Engine,
+    host: &WebViewHost,
+    window: &Window,
+    options: EngineOptions,
+    check: &mut dyn FnMut(&str, &str, &str) -> i32,
+) {
+    let folder = tempfile::tempdir().expect("a folder for files");
+    let kept = tempfile::tempdir().expect("a folder for downloads");
+    FOLDER.set(kept.path().to_path_buf());
+    let address = |name: &str, bytes: &[u8]| {
+        let path = folder.path().join(name);
+        std::fs::write(&path, bytes).expect("a file for the test");
+        url::Url::from_file_path(path).expect("its address").to_string()
+    };
+    let not_shown: Rc<RefCell<Vec<String>>> = Rc::default();
+    let open = |url: &str| {
+        let builder = WebViewBuilder::new()
+            .with_bounds(wry::Rect {
+                position: tao::dpi::LogicalPosition::new(0, 0).into(),
+                size: LogicalSize::new(800, 600).into(),
+            })
+            .with_initialization_script_for_main_only(gunwale::webview::FILE_SCRIPT, true)
+            .with_url(url);
+        let options = EngineOptions { dark_pages: true, ..options };
+        let page = host.build(window, platform::configure_builder(builder, options)).expect("the view of a file");
+        let told = Rc::clone(&not_shown);
+        let hooks = TabHooks {
+            signal: Rc::new(move |signal| {
+                if let TabSignal::NotShown { url, .. } = signal {
+                    told.borrow_mut().push(url);
+                }
+            }),
+            ..failure_hooks(Told::default(), |_| {})
+        };
+        engine.attach_tab(&page, hooks, home(window));
+        page
+    };
+    let answer = |page: &WebView, script: &str| {
+        let (tell, told) = std::sync::mpsc::channel();
+        page.evaluate_script_with_callback(script, move |answer| drop(tell.send(answer))).expect("the page runs scripts");
+        let mut answer = None;
+        wait_for(Duration::from_secs(5), || {
+            answer = told.try_recv().ok();
+            answer.is_some()
+        });
+        answer.unwrap_or_default()
+    };
+    let page = open(&address("notes.txt", "ação — 1\n".as_bytes()));
+    let look = "(function(){var s=getComputedStyle(document.documentElement),p=document.querySelector('pre');\
+        return (p?p.textContent.trim():'')+' '+(s.color===s.backgroundColor||/, 0\\)$/.test(s.backgroundColor)?'unreadable':'readable')+\
+        ' '+(p?getComputedStyle(p).whiteSpace:'')})()";
+    let mut seen = String::new();
+    wait_for(Duration::from_secs(8), || {
+        seen = answer(&page, look);
+        seen.contains("ação")
+    });
+    check("a text of this computer can be read in the dark theme", &seen, "\"ação — 1 readable pre-wrap\"");
+    let kind = gunwale::page_scripts::page_file(&answer(&page, gunwale::page_scripts::FILE_PROBE));
+    check("and is known as a text", &format!("{kind:?}"), "Text");
+    drop(page);
+    let page = open(&address("broken.png", b"\x89PNG\r\n\x1a\nno picture"));
+    let mut kind = String::new();
+    wait_for(Duration::from_secs(8), || {
+        kind = format!("{:?}", gunwale::page_scripts::page_file(&answer(&page, gunwale::page_scripts::FILE_PROBE)));
+        kind == "Damaged"
+    });
+    check("a broken picture is known", &kind, "Damaged");
+    drop(page);
+    // On macOS the answer comes from the handler of the downloads, which the browser adds itself.
+    if !cfg!(target_os = "macos") {
+        let archive = address("things.zip", b"PK\x03\x04 nothing in it");
+        let page = open(&archive);
+        wait_for(Duration::from_secs(8), || !not_shown.borrow().is_empty());
+        wait_for(Duration::from_millis(500), || false);
+        let copies = std::fs::read_dir(kept.path()).map_or(0, |files| files.count());
+        let told = not_shown.borrow().first() == Some(&archive);
+        check("a file that the engine can't show is told, and not copied", &format!("{told} {copies}"), "true 0");
+        drop(page);
+    }
+    FOLDER.take();
 }
 
 #[cfg(target_os = "macos")]

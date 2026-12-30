@@ -1532,6 +1532,19 @@
     "stepOf": "Étape {n} sur {total}"
   },
   "errorPage": {
+    "fileTitle": "Ce fichier s’ouvre dans un autre programme",
+    "fileOther": "{app} ne peut pas afficher {host}. Vous pouvez l’ouvrir dans le programme que votre système utilise pour ce type.",
+    "fileOffice": "{host} est un document de bureautique. Vous pouvez l’ouvrir dans le programme que votre système utilise pour les documents.",
+    "fileArchive": "{host} est un fichier compressé. Vous pouvez l’ouvrir dans le programme que votre système utilise pour ces fichiers.",
+    "fileMedia": "{host} est une vidéo ou un son dans un format qui ne peut pas être lu ici. Vous pouvez l’ouvrir dans le lecteur de votre système.",
+    "fileProgram": "{host} est un programme ou un script. {app} ne lance pas de programmes. Vous le trouverez dans son dossier.",
+    "fileMissing": "{host} n’est plus là, ou cet ordinateur ne laisse pas {app} le lire.",
+    "fileMissingTitle": "Ce fichier ne peut pas être ouvert",
+    "fileOpen": "Ouvrir",
+    "fileFolder": "Afficher dans le dossier",
+    "fileMore": "Ce fichier est long. Seul le début est affiché ici.",
+    "damagedTitle": "Cette image ne peut pas être affichée",
+    "damagedBody": "{host} est endommagé, incomplet ou n’est pas une image.",
     "refusedTitle": "Impossible d’ouvrir cette page",
     "refusedBody": "{host} a répondu par quelque chose qui n’est pas autorisé, comme un renvoi vers un fichier de cet ordinateur.",
     "httpTitle": "Cette page ne fonctionne pas",
@@ -1600,6 +1613,7 @@
     "otherProfile": "Un autre profil est ouvert. Fermez ses fenêtres et réessayez."
   },
   "contextMenu": {
+    "wrapLines": "Renvoyer les longues lignes à la ligne",
     "manageBookmarks": "Gérer les favoris",
     "newTabRight": "Nouvel onglet à droite",
     "addToNewGroup": "Ajouter à un nouveau groupe",

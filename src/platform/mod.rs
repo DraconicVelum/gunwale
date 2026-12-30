@@ -673,6 +673,12 @@ pub enum TabSignal {
     },
     /// The address opened in the tab was a file, now handled by the engine's own downloads.
     BecameDownload,
+    /// The engine doesn't show what this address holds. A file of this computer stays where it is; the
+    /// others become a download. `declared`: the type that it was given.
+    NotShown {
+        url: String,
+        declared: String,
+    },
     /// The engine has a file for the person, and holds it until it is known who writes it (Windows).
     DownloadRequested(PendingDownload),
 }

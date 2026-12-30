@@ -445,6 +445,42 @@ const LINK_CLICK_SCRIPT: &str = r#"
   window.addEventListener("click", clicked, true);
   window.addEventListener("auxclick", clicked, true);"#;
 
+/// Part of [`shortcut_script`]. Engines put a text into a page of its own: here it gets lines that end at
+/// the window, until the person wants them whole (`data-lines`), and the colours of the theme. WebKit draws our
+/// white canvas ([`platform::website_canvas`]) under a page that is dark by its own word and names no
+/// background, and so white letters on white: that gets the colour that the page asks for. In a layer,
+/// which every rule of the site goes over.
+pub const FILE_SCRIPT: &str = r#"
+  (function () {
+    var d = document, type = d.contentType || "";
+    function sheet(css) {
+      try { var s = new CSSStyleSheet(); s.replaceSync(css); d.adoptedStyleSheets = [s].concat([].slice.call(d.adoptedStyleSheets)); } catch (_) {}
+    }
+    if (type && !/^(image|audio|video|multipart)\/|(html|xml|pdf)$/.test(type)) {
+      sheet(':root{color-scheme:light dark;background:Canvas;color:CanvasText}body{margin:0}' +
+        'pre{margin:0;padding:12px 16px;font:13px/1.5 ui-monospace,Consolas,Menlo,monospace;tab-size:4;white-space:pre-wrap;overflow-wrap:anywhere}' +
+        ':root[data-lines="long"] pre{white-space:pre;overflow-wrap:normal}');
+      // WebKit reads a text that doesn't say how it is written as Windows-1252. Chromium looks first.
+      if (!window.chrome && /^(windows-1252|iso-8859-1)$/i.test(d.characterSet)) d.addEventListener("DOMContentLoaded", function () {
+        var pre = d.querySelector("pre"), text = pre ? pre.textContent : "", high = "€\x81‚ƒ„…†‡ˆ‰Š‹Œ\x8dŽ\x8f\x90‘’“”•–—˜™š›œ\x9džŸ";
+        if (text.length > 4e6 || !/[^\x00-\x7f]/.test(text)) return;
+        var bytes = new Uint8Array(text.length);
+        for (var i = 0; i < text.length; i++) {
+          var at = text.charCodeAt(i) > 0xff ? high.indexOf(text[i]) : -1;
+          bytes[i] = at < 0 ? text.charCodeAt(i) : 128 + at;
+        }
+        try { pre.textContent = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch (_) {}
+      });
+    } else if (!window.chrome && /html/.test(type)) {
+      d.addEventListener("DOMContentLoaded", function () {
+        var root = d.documentElement, look = function (e) { return e && getComputedStyle(e); };
+        var clear = function (s) { return !s || s.backgroundImage === "none" && /^(transparent|rgba\(.*, 0\))$/.test(s.backgroundColor); };
+        var meta = d.querySelector('meta[name="color-scheme" i]');
+        if (/dark/.test(look(root).colorScheme + (meta && meta.content)) && clear(look(root)) && clear(look(d.body))) sheet("@layer mb{:root{background-color:Canvas}}");
+      });
+    }
+  })();"#;
+
 /// Part of [`shortcut_script`] where the engine would ask by itself whether a site may open the links of a
 /// kind ([`platform::OWN_QUESTIONS`]). It asks after a click only, and so do we. What it was allowed to keep
 /// before goes, or nobody could take it back.
@@ -616,6 +652,7 @@ fn shortcut_script(token: &str, used_until: u64, stores: bool) -> String {
     if stores {
         handlers.push_str(&crate::extensions::store_script(&crate::ipc::store_name(token)));
     }
+    handlers.push_str(FILE_SCRIPT);
     page_script(
         token,
         if platform::TELLS_LINK_CLICKS { "" } else { LINK_CLICK_SCRIPT },
@@ -751,7 +788,7 @@ impl Views {
             // still be putting the profile away.
             let give_up = Instant::now() + PROFILE_BUSY_LIMIT;
             loop {
-                let ipc_proxy = proxy.clone();
+                let (ipc_proxy, drop_proxy) = (proxy.clone(), proxy.clone());
                 let mut context = context.borrow_mut();
                 let register = !context.is_custom_protocol_registered(PROTOCOL_SCHEME);
                 let builder = WebViewBuilder::new_with_web_context(&mut context);
@@ -778,8 +815,15 @@ impl Views {
                             body: req.into_body(),
                         });
                     })
-                    // The top bar never navigates anywhere else.
-                    .with_navigation_handler(|url| protocol::page_of(&url) == Some(InternalPage::Chrome))
+                    // The top bar never navigates anywhere else. The engine tries it with a file that is
+                    // dropped there.
+                    .with_navigation_handler(move |url| {
+                        if crate::files::local_path(&url).is_some() {
+                            let _ = drop_proxy.send_event(UserEvent::FileDropped { window: window_id, url });
+                            return false;
+                        }
+                        protocol::page_of(&url) == Some(InternalPage::Chrome)
+                    })
                     .with_new_window_req_handler(|_, _| NewWindowResponse::Deny);
                 let mut builder = platform::configure_builder(builder, options);
                 if let Some(other) = beside {
@@ -2064,6 +2108,11 @@ fn with_portable_downloads<'a>(
     builder
         .with_download_started_handler(move |url, path| {
             let suggested = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            if crate::files::local_path(&url).is_some() {
+                // It is here already: no copy of it.
+                signal(TabSignal::NotShown { url, declared: String::new() });
+                return false;
+            }
             let house = owner.house();
             match (house.downloads.start)(&url, &suggested) {
                 Some((id, dest)) => {

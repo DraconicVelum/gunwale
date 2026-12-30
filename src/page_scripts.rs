@@ -228,6 +228,28 @@ return false;}})()"
     )
 }
 
+/// Asks a page whether it is a file that the engine put into a page of its own: a text, or a picture that
+/// is broken, which engines show as a white page with a small sign.
+pub const FILE_PROBE: &str = r#"(function(){var t=document.contentType||"",i=document.images[0];
+if(/^image\/(?!svg)/.test(t))return i&&!i.naturalWidth?"damaged":"";
+return t&&!/^(image|audio|video|multipart)\/|(html|xml|pdf)$/.test(t)?"text":"";})()"#;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PageFile {
+    No,
+    Text,
+    Damaged,
+}
+
+/// Read the answer of [`FILE_PROBE`].
+pub fn page_file(json: &str) -> PageFile {
+    match json.trim().trim_matches('"') {
+        "text" => PageFile::Text,
+        "damaged" => PageFile::Damaged,
+        _ => PageFile::No,
+    }
+}
+
 /// Read the answer of [`plays_probe`].
 pub fn plays(json: &str) -> bool {
     json.trim() == "true"
@@ -517,6 +539,15 @@ pub fn image_address_at(x: f64, y: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_says_whether_it_is_a_file() {
+        assert_eq!(page_file("\"text\""), PageFile::Text);
+        assert_eq!(page_file("\"damaged\""), PageFile::Damaged);
+        for other in ["\"\"", "null", "", "\"texts\"", "{}"] {
+            assert_eq!(page_file(other), PageFile::No);
+        }
+    }
 
     #[test]
     fn an_unclear_answer_about_a_page_counts_as_unsaved() {

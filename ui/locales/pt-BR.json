@@ -1532,6 +1532,19 @@
     "stepOf": "Etapa {n} de {total}"
   },
   "errorPage": {
+    "fileTitle": "Este arquivo abre em outro programa",
+    "fileOther": "O {app} não consegue mostrar {host}. Você pode abrir no programa que o sistema usa para este tipo.",
+    "fileOffice": "{host} é um documento de escritório. Você pode abrir no programa que o sistema usa para documentos.",
+    "fileArchive": "{host} é um arquivo compactado. Você pode abrir no programa que o sistema usa para esses arquivos.",
+    "fileMedia": "{host} é um vídeo ou som em um formato que não toca aqui. Você pode abrir no player do sistema.",
+    "fileProgram": "{host} é um programa ou um script. O {app} não inicia programas. Você o encontra na pasta dele.",
+    "fileMissing": "{host} não está mais lá, ou este computador não deixa o {app} ler o arquivo.",
+    "fileMissingTitle": "Não foi possível abrir este arquivo",
+    "fileOpen": "Abrir",
+    "fileFolder": "Mostrar na pasta",
+    "fileMore": "Este arquivo é longo. Só o começo aparece aqui.",
+    "damagedTitle": "Não foi possível mostrar esta imagem",
+    "damagedBody": "{host} está danificado, incompleto ou não é uma imagem.",
     "refusedTitle": "Esta página não pode ser aberta",
     "refusedBody": "{host} respondeu com algo que não é permitido, como levar você a um arquivo deste computador.",
     "httpTitle": "Esta página não está funcionando",
@@ -1600,6 +1613,7 @@
     "otherProfile": "Outro perfil está aberto. Feche as janelas dele e tente de novo."
   },
   "contextMenu": {
+    "wrapLines": "Quebrar linhas longas",
     "manageBookmarks": "Gerenciar favoritos",
     "newTabRight": "Nova aba à direita",
     "addToNewGroup": "Adicionar a novo grupo",

@@ -2380,6 +2380,14 @@
   els.profileBadge.addEventListener("click", function () { MB.send({ cmd: "profile", act: "show" }); });
 
   // No browser context menu on the bar itself (text fields keep theirs).
+  // A file that is dropped on a field: WebKit writes its address there, and nothing else happens.
+  document.addEventListener("input", function (e) {
+    var dropped = e.inputType === "insertFromDrop" && e.target.matches("[data-address]") && e.target.value;
+    if (!/^file:\/\/\/\S+$/.test(dropped || "")) return;
+    e.target.value = "";
+    MB.send({ cmd: "navigate", input: dropped });
+  });
+
   document.addEventListener("contextmenu", function (e) {
     if (e.target.tagName !== "INPUT" && e.target.tagName !== "TEXTAREA") e.preventDefault();
   });

@@ -204,6 +204,8 @@ pub struct Tab {
     pub muted: bool,
     /// The person wrote something in the page that is open.
     pub typed: bool,
+    /// The engine shows a text file. `Some(true)`: with its long lines, not wrapped.
+    pub long_lines: Option<bool>,
     /// The page had a reason not to sleep: it isn't asked again until then.
     pub stays_awake_until: Option<Instant>,
     /// Scroll position saved when the tab went to sleep, restored on wake.
@@ -512,6 +514,7 @@ impl TabManager {
             search_draft: None,
             load_pending: false,
             typed: false,
+            long_lines: None,
             stays_awake_until: None,
         };
         let raw_index = match placement {

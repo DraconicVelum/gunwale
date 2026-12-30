@@ -826,6 +826,7 @@ fn event_window_id(event: &UserEvent) -> Option<WindowId> {
         | UserEvent::ExtensionPanel { window, .. }
         | UserEvent::Extensions { window, .. }
         | UserEvent::TabLeaves { window, .. }
+        | UserEvent::FileDropped { window, .. }
         | UserEvent::TabDrag { window, .. }
         | UserEvent::TabDropHere { window, .. }
         | UserEvent::WindowSignal { window, .. } => Some(*window),

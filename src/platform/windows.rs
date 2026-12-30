@@ -3130,6 +3130,9 @@ fn attach(
                         return Ok(());
                     };
                     if !(uri.starts_with("http://") || uri.starts_with("https://")) {
+                        if redirects == 0 && crate::files::local_path(&uri).is_some() {
+                            signal(TabSignal::NotShown { url: uri, declared: String::new() });
+                        }
                         return Ok(());
                     }
                     {
@@ -3190,12 +3193,21 @@ fn attach(
                     let mut raw_uri = PWSTR::null();
                     let uri = if op.Uri(&mut raw_uri).is_ok() { take_pwstr(raw_uri) } else { String::new() };
                     let from_site = uri.starts_with("http://") || uri.starts_with("https://");
+                    if crate::files::local_path(&uri).is_some() {
+                        // It is here already: no copy of it.
+                        args.SetCancel(true)?;
+                        // Without this its own copy stays in the folder of the downloads.
+                        let _ = op.Cancel();
+                        signal(TabSignal::NotShown { url: uri, declared: String::new() });
+                        return Ok(());
+                    }
 
-                    let mut lost = false;
+                    let (mut lost, mut attached) = (false, false);
                     let mut suggested_name = {
                         let mut raw_disp = PWSTR::null();
                         if op.ContentDisposition(&mut raw_disp).is_ok() {
                             let disp = take_pwstr(raw_disp);
+                            attached = is_download_response(Some(&disp), None);
                             // The engine read the bytes itself: its own name, below, has every letter.
                             lost = crate::downloads::lost_letters(&disp);
                             if lost {
@@ -3240,6 +3252,10 @@ fn attach(
                         .then_some(total_raw as u64);
                     let mut raw_type = PWSTR::null();
                     let content_type = op.MimeType(&mut raw_type).map(|()| take_pwstr(raw_type)).unwrap_or_default();
+                    // The tab was on its way there: no frame, and no link that only saves.
+                    if !attached && *doc_url_dl.borrow() == uri {
+                        signal(TabSignal::NotShown { url: uri.clone(), declared: content_type.clone() });
+                    }
 
                     // It stays with the window that it starts in.
                     let house = owner.house();

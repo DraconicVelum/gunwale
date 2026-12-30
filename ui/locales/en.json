@@ -1532,6 +1532,19 @@
     "stepOf": "Step {n} of {total}"
   },
   "errorPage": {
+    "fileTitle": "This file opens in another program",
+    "fileOther": "{app} can’t show {host}. You can open it in the program your system uses for this type.",
+    "fileOffice": "{host} is an office document. You can open it in the program your system uses for documents.",
+    "fileArchive": "{host} is a compressed file. You can open it in the program your system uses for these files.",
+    "fileMedia": "{host} is a video or sound in a format that can’t be played here. You can open it in your system’s player.",
+    "fileProgram": "{host} is a program or a script. {app} doesn’t start programs. You can find it in its folder.",
+    "fileMissing": "{host} isn’t there any more, or this computer doesn’t let {app} read it.",
+    "fileMissingTitle": "This file can’t be opened",
+    "fileOpen": "Open",
+    "fileFolder": "Show in folder",
+    "fileMore": "This file is long. Only its beginning is shown here.",
+    "damagedTitle": "This picture can’t be shown",
+    "damagedBody": "{host} is damaged, incomplete or isn’t a picture.",
     "refusedTitle": "This page can’t be opened",
     "refusedBody": "{host} answered with something that isn’t allowed, such as sending you to a file on this computer.",
     "httpTitle": "This page isn’t working",
@@ -1600,6 +1613,7 @@
     "otherProfile": "Another profile is open. Close its windows and try again."
   },
   "contextMenu": {
+    "wrapLines": "Wrap long lines",
     "manageBookmarks": "Manage bookmarks",
     "newTabRight": "New tab to the right",
     "addToNewGroup": "Add to new group",

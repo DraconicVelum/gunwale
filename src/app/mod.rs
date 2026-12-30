@@ -74,7 +74,7 @@ use crate::loads::{LoadId, LoadSeq};
 use crate::memory;
 use crate::migration::{BrowserPreview, DetectedBrowser, DuplicatePolicy, Found, ImportOptions};
 use crate::navigation::{self, HistoryMove, OmniboxTarget, SearchEngine};
-use crate::page_scripts::{self, Hiding, SleepProbe};
+use crate::page_scripts::{self, Hiding, PageFile, SleepProbe};
 use crate::pictures;
 use crate::platform::{
     self, MenuChoice, DownloadHooks, EngineSwitches, LinkClick, PendingDownload, PrivacyRequestPolicy, TabHooks, TabSignal, TitlebarMetrics,
@@ -134,6 +134,9 @@ const HIDE_BOXES_IN: Duration = Duration::from_millis(300);
 const SETTLES_IN: Duration = Duration::from_millis(1500);
 /// From a click that asks for a tab until the engine, or the page itself, opens it.
 const CLICK_OPENS_WITHIN: Duration = Duration::from_secs(1);
+/// A file that was meant for a tab opens there when it is whole this soon after the click. Later the
+/// person does something else.
+const SHOWS_WITHIN: Duration = Duration::from_secs(30);
 
 /// Pages of another program that load at the same time.
 const LINKS_AT_ONCE: usize = 8;
@@ -160,6 +163,8 @@ pub enum ScriptKind {
     SleepProbe,
     /// Whether a page out of sight plays something.
     Plays,
+    /// Whether the page is a file that the engine shows by itself.
+    PageFile,
     /// How far down the page is, for a click on its tab.
     ScrollTop,
     Find,
@@ -357,6 +362,11 @@ pub enum UserEvent {
         opener: TabId,
         url: String,
         click: Option<LinkClick>,
+    },
+    /// A file was dropped on the top bar, or on the New Tab page that it draws.
+    FileDropped {
+        window: WindowId,
+        url: String,
     },
     /// A tab goes to a window of its own.
     TabLeaves {
@@ -656,6 +666,9 @@ pub struct Browser {
     https_warnings: HashMap<TabId, String>,
     /// Per-tab native error page state (`gunwale://error`); cleaned on close or navigation.
     tab_errors: HashMap<TabId, TabErrorInfo>,
+    /// What the engine made a download of because of its type, not because someone asked for that:
+    /// the address, the type and when.
+    not_shown: Vec<(String, String, Instant)>,
     /// Addresses with a user name or a password in them, which only the engine gets.
     login_addresses: HashMap<TabId, String>,
     /// Tabs whose next "finished" event belongs to a page that another navigation cut short.
@@ -890,6 +903,9 @@ fn sidebar_side_for(mode: LayoutMode) -> SidebarSide {
 /// Longest address in the session file (bytes).
 const SESSION_URL_LIMIT: usize = 32 * 1024;
 
+/// A file of this computer that the engine doesn't show. Our page about it isn't about an error.
+const FILE_NOT_SHOWN: &str = "ERR_FILE_NOT_SHOWN";
+
 fn categorize_error_code(code: &str) -> &'static str {
     match code {
         "ERR_NAME_NOT_RESOLVED" => "dns",
@@ -903,6 +919,8 @@ fn categorize_error_code(code: &str) -> &'static str {
         "ERR_OUT_OF_MEMORY" => "memory",
         "ERR_NO_SOUND_PLUGINS" => "no_sound",
         "ERR_HTTP_BLOCKED_BY_SYSTEM" => "http_blocked",
+        FILE_NOT_SHOWN => "file",
+        "ERR_IMAGE_DAMAGED" => "damaged",
         c if c.starts_with("ERR_CERT_") => "cert",
         c if c.starts_with("HTTP ERROR ") => "http",
         _ => "conn",
@@ -1221,6 +1239,7 @@ impl Browser {
             https_upgraded: HashMap::new(),
             https_warnings: HashMap::new(),
             tab_errors: HashMap::new(),
+            not_shown: Vec::new(),
             login_addresses: HashMap::new(),
             replaced_loads: HashSet::new(),
             engine_errors: HashSet::new(),
@@ -3170,10 +3189,23 @@ impl Browser {
             }
             UserEvent::AdblockLoaded { .. } => self.on_adblock_loaded(),
             UserEvent::ListsChecked { tier, checked, .. } => self.on_lists_checked(tier, checked),
+            UserEvent::FileDropped { url, .. } => {
+                // Over a page of its own, the engine opens the file there. An empty tab takes it as well.
+                let empty = self.tabs.active_id().filter(|&id| self.tabs.get(id).is_some_and(|tab| is_new_tab(&tab.url)));
+                match empty {
+                    Some(id) => self.navigate(Some(id), &url),
+                    None => _ = self.open_tab(&url, self.new_tab_place()),
+                }
+            }
             UserEvent::DiagnosticsReady { tab, url, payload, .. } => {
                 // The tab may show the error of another address by now.
                 if self.tab_errors.get(&tab).is_some_and(|e| e.url == url) {
                     self.send_to_page(tab, Capability::ErrorPage, &payload);
+                    if payload["text"].is_string()
+                        && let Some(tab) = self.tabs.get_mut(tab)
+                    {
+                        tab.long_lines = Some(false);
+                    }
                 }
             }
             UserEvent::DeferredNavigationAbort { tab, url, code, load, .. } => {
@@ -3342,6 +3374,7 @@ impl Browser {
             self.page_questions_end(tab, &display);
             if let Some(t) = self.tabs.get_mut(tab) {
                 t.typed = false;
+                t.long_lines = None;
                 t.stays_awake_until = None;
                 t.set_playing_audio(false, Instant::now());
             }
@@ -3361,6 +3394,9 @@ impl Browser {
             let url = t.url.clone();
             let title = t.title.clone();
             let scroll = t.scroll;
+            if self.views.kind(tab) == Some(ViewKind::Web) {
+                self.views.eval_tab_with_result(tab, page_scripts::FILE_PROBE, ScriptKind::PageFile);
+            }
             // While an error shows, the tab keeps the address that failed: nothing was visited.
             // Nor when the first load of the tab was stopped or had nothing to show.
             if has_page && is_web(&url) && !self.tab_errors.contains_key(&tab) && !self.engine_errors.contains(&tab) {
@@ -3535,6 +3571,15 @@ impl Browser {
                 self.engine_errors.insert(id);
             }
             TabSignal::BecameDownload => self.leave_download(id),
+            TabSignal::NotShown { url, declared } => {
+                if crate::files::local_path(&url).is_some() {
+                    self.show_navigation_error(id, url, FILE_NOT_SHOWN.to_string());
+                } else {
+                    let now = Instant::now();
+                    self.not_shown.retain(|(_, _, at)| now.duration_since(*at) < SHOWS_WITHIN);
+                    self.not_shown.push((url, declared, now));
+                }
+            }
             TabSignal::NavigationFailed { url, code, load } => {
                 self.on_navigation_failed(id, url, code, load);
             }
@@ -3649,9 +3694,15 @@ impl Browser {
     fn show_navigation_error(&mut self, id: TabId, url: String, code: String) {
         // Each engine has its own error, or none, for these.
         let url = navigation::without_credentials(&url).into_owned();
-        let code = if navigation::is_blocked_port(&url) { "ERR_UNSAFE_PORT".to_string() } else { code };
+        let mut code = if navigation::is_blocked_port(&url) { "ERR_UNSAFE_PORT".to_string() } else { code };
+        // The address of a file that the person asked for. A site that sends there is refused as before.
+        let failed = matches!(categorize_error_code(&code), "conn" | "redirect");
+        if failed && crate::files::local_path(&url).is_some() && self.tabs.get(id).is_some_and(|tab| tab.url == url) {
+            code = FILE_NOT_SHOWN.to_string();
+        }
         let host = match url.split_once(':') {
             Some((scheme, _)) if code == "ERR_UNKNOWN_URL_SCHEME" => scheme.to_ascii_lowercase(),
+            _ if code == FILE_NOT_SHOWN || code == "ERR_IMAGE_DAMAGED" => downloads::file_name_from_url(&url),
             _ => navigation::host_of(&url).unwrap_or_default(),
         };
         let is_ad_redirect = adblock::is_ad_click_url(&url);
@@ -3722,6 +3773,17 @@ impl Browser {
             ScriptKind::SleepProbe => {
                 let probe = page_scripts::parse_sleep_probe(result);
                 self.finish_sleep(tab, probe);
+            }
+            ScriptKind::PageFile => {
+                let Some(t) = self.tabs.get_mut(tab) else { return };
+                match page_scripts::page_file(result) {
+                    PageFile::Text => t.long_lines = Some(false),
+                    PageFile::Damaged if !t.loading => {
+                        let url = t.url.clone();
+                        self.show_navigation_error(tab, url, "ERR_IMAGE_DAMAGED".to_string());
+                    }
+                    _ => {}
+                }
             }
             ScriptKind::Plays => {
                 // It may be back, or do something else by now: then this is asked again when that is over.
@@ -4807,6 +4869,16 @@ impl Browser {
                             .unwrap_or_default();
                         self.run_error_diagnostics(id, url, host);
                     }
+                    "openFile" | "revealFile" => {
+                        if let Some(path) = info.filter(|i| i.code == FILE_NOT_SHOWN).and_then(|i| crate::files::local_path(&i.url)) {
+                            let runs = crate::files::look_at(&path).is_none_or(|kind| kind == crate::files::Kind::Program);
+                            if runs || action == "revealFile" {
+                                platform::reveal_path(&path);
+                            } else {
+                                platform::open_path(&path);
+                            }
+                        }
+                    }
                     "openNetworkSettings" => {
                         let ok = self.open_network_settings();
                         self.send_to_page(
@@ -5247,6 +5319,13 @@ impl Browser {
             items.push(serde_json::json!({
                 "label": i18n::t(lang, "contextMenu.showSnapshots"),
                 "action": "showSnapshots",
+            }));
+        }
+        if let Some(long) = self.tabs.get(tab_id).and_then(|tab| tab.long_lines) {
+            items.push(serde_json::json!({
+                "label": i18n::t(lang, "contextMenu.wrapLines"),
+                "icon": if long { "" } else { "check" },
+                "action": "wrapLines",
             }));
         }
         items.push(serde_json::json!({
@@ -5708,6 +5787,17 @@ impl Browser {
                         *flag = !*flag;
                         self.apply_config(next);
                     }
+                }
+            }
+            "wrapLines" => {
+                let long = self.tabs.active_id().and_then(|id| self.tabs.get_mut(id)).and_then(|tab| {
+                    let long = tab.long_lines.as_mut()?;
+                    *long = !*long;
+                    Some((tab.id, *long))
+                });
+                if let Some((id, long)) = long {
+                    let lines = if long { "long" } else { "" };
+                    self.views.eval_tab(id, &format!("document.documentElement.dataset.lines = \"{lines}\";"));
                 }
             }
             "customizeToolbar" => self.open_internal_with_hash(InternalPage::Settings, "toolbar"),
