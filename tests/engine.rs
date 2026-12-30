@@ -670,7 +670,16 @@ fn pasted_picture(page: &WebView, check: &mut dyn FnMut(&str, &str, &str) -> i32
 #[cfg(not(target_os = "macos"))]
 fn text_size(window: &Window, view: &WebView, size: Option<u32>, check: &mut dyn FnMut(&str, &str, &str) -> i32) {
     let monitor = window.scale_factor();
+    #[cfg(windows)]
     let ratio = || ask(view, "devicePixelRatio").parse::<f64>().unwrap_or_default();
+    // WebKitGTK 2.50 draws the page larger and still says 1 there: its width tells the truth.
+    #[cfg(target_os = "linux")]
+    let ratio = || {
+        use gtk::prelude::WidgetExt;
+        use wry::WebViewExtUnix;
+        let width = ask(view, "innerWidth").parse::<f64>().unwrap_or(f64::INFINITY);
+        monitor * f64::from(view.webview().allocated_width()) / width
+    };
     let mut compare = |name: &str, percent: u32| {
         let want = monitor * f64::from(percent) / 100.0;
         wait_for(Duration::from_secs(3), || (ratio() - want).abs() < 0.01);

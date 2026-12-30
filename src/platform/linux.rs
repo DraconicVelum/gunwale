@@ -891,6 +891,11 @@ fn text_size() -> f64 {
     if dpi <= 0.0 || (size - 1.0).abs() <= 0.02 { 1.0 } else { size.clamp(0.25, 8.0) }
 }
 
+/// GTK counts in pixels of the monitor's scale, and knows nothing of the size of the text.
+fn in_our_pixels((x, y): (f64, f64), text_size: f64) -> (f64, f64) {
+    (x / text_size, y / text_size)
+}
+
 pub fn set_size(window: &Window, size: tao::dpi::PhysicalSize<u32>) {
     window.set_inner_size(size);
 }
@@ -1815,7 +1820,7 @@ impl Engine {
         leave_room(&view.webview());
         view.webview().connect_context_menu(move |_, menu, event, hit| {
             // Opened with the keyboard there is no pointer to follow.
-            let (x, y) = event.coords().unwrap_or((8.0, 8.0));
+            let (x, y) = in_our_pixels(event.coords().unwrap_or((8.0, 8.0)), text_size());
             signal(TabSignal::ContextMenu(WebContextMenuInfo {
                 x,
                 y,
@@ -2815,6 +2820,12 @@ fn pressure_in(meminfo: &str) -> Pressure {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_menu_opens_at_the_pointer_with_larger_text_too() {
+        assert_eq!(in_our_pixels((300.0, 150.0), 1.5), (200.0, 100.0));
+        assert_eq!(in_our_pixels((300.0, 150.0), 1.0), (300.0, 150.0));
+    }
 
     /// In a process of its own: the memory of the other tests would be counted too.
     #[cfg(target_env = "gnu")]
