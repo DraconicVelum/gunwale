@@ -1748,7 +1748,7 @@
     "memoryPages": "Sites, and the screens of {app}",
     "memoryExtensions": "Extensions",
     "memoryGraphics": "Graphics",
-    "memoryServices": "Network, sound and storage",
+    "memoryServices": "The engine: control, network, sound and storage",
     "memoryKindCount": "{kind} ({count})",
     "memoryEngineWindows": "Sites are drawn by WebView2, the web engine of Windows. It is part of {app}, although the Task Manager may list it under its own name, and it ends when you close {app}.",
     "memoryEngineOther": "Sites are drawn by WebKit, the web engine of the system. It is part of {app}, although the system lists it under its own name, and it ends when you close {app}.",

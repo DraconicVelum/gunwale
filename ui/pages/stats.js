@@ -379,12 +379,13 @@
 
   // ---------- Memory now: read when the page shows or on the button, never by itself ----------
 
-  var measuring = false, reading = MB.steady();
+  var measuring = false, reading = MB.steady(), SETTLED = 3000;
 
-  function measure() {
+  function measure(after) {
     if (measuring) return;
     measuring = true;
-    MB.send({ cmd: "getMemory" });
+    // While a page opens the engine has a process more than usual, and what it needs only then.
+    setTimeout(function () { MB.send({ cmd: "getMemory" }); }, after);
     reading.wait(function () { set("memory-total", MB.t("stats.memoryWait")); });
   }
 
@@ -411,7 +412,7 @@
     }));
   }
 
-  $("memory-again").addEventListener("click", measure);
+  $("memory-again").addEventListener("click", function () { measure(0); });
 
   $("stats-range-group").addEventListener("change", function (e) {
     range = e.target.value;
@@ -454,9 +455,9 @@
   document.addEventListener("visibilitychange", function () {
     if (document.hidden) return;
     request();
-    measure();
+    measure(SETTLED);
   });
 
   MB.send({ cmd: "ready" });
-  measure();
+  measure(SETTLED);
 })();

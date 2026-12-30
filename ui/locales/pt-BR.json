@@ -1748,7 +1748,7 @@
     "memoryPages": "Sites e telas do {app}",
     "memoryExtensions": "Extensões",
     "memoryGraphics": "Gráficos",
-    "memoryServices": "Rede, som e armazenamento",
+    "memoryServices": "O motor: controle, rede, som e armazenamento",
     "memoryKindCount": "{kind} ({count})",
     "memoryEngineWindows": "Quem desenha os sites é o WebView2, o motor web do Windows. Ele faz parte do {app}, mesmo que o Gerenciador de Tarefas o mostre com outro nome, e termina quando você fecha o {app}.",
     "memoryEngineOther": "Quem desenha os sites é o WebKit, o motor web do sistema. Ele faz parte do {app}, mesmo que o sistema o mostre com outro nome, e termina quando você fecha o {app}.",

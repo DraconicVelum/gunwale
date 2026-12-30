@@ -1748,7 +1748,7 @@
     "memoryPages": "Sites et écrans de {app}",
     "memoryExtensions": "Extensions",
     "memoryGraphics": "Affichage",
-    "memoryServices": "Réseau, son et stockage",
+    "memoryServices": "Le moteur : contrôle, réseau, son et stockage",
     "memoryKindCount": "{kind} ({count})",
     "memoryEngineWindows": "Les sites sont affichés par WebView2, le moteur web de Windows. Il fait partie de {app}, même si le Gestionnaire des tâches le montre sous son propre nom, et il s’arrête quand vous fermez {app}.",
     "memoryEngineOther": "Les sites sont affichés par WebKit, le moteur web du système. Il fait partie de {app}, même si le système le montre sous son propre nom, et il s’arrête quand vous fermez {app}.",
