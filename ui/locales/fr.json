@@ -1722,7 +1722,7 @@
     "memoryMethodLinux": "Tout ce qui appartient à {app} est additionné, y compris cette page. La mémoire partagée par plusieurs processus est répartie entre eux, et rien n’est compté deux fois."
   },
   "cli": {
-    "usage": "Utilisation : {command} [options] [adresse ou fichier]…",
+    "usage": "Utilisation : {command} [options] [adresse ou fichier]… ({count} au plus)",
     "private": "Ouvrir une fenêtre privée",
     "profileName": "NOM",
     "profile": "Ouvrir ce profil",

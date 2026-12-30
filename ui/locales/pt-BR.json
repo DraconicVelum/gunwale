@@ -1722,7 +1722,7 @@
     "memoryMethodLinux": "A conta soma tudo o que pertence ao {app}, esta página também. A memória que vários processos dividem é repartida entre eles, e nada conta duas vezes."
   },
   "cli": {
-    "usage": "Uso: {command} [opções] [endereço ou arquivo]…",
+    "usage": "Uso: {command} [opções] [endereço ou arquivo]… (até {count})",
     "private": "Abrir uma janela privada",
     "profileName": "NOME",
     "profile": "Abrir este perfil",

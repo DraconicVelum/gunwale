@@ -126,7 +126,7 @@ pub fn help_text(lang: &str) -> String {
     format!(
         "{}\n\n{}\n\n  --private         {}\n  --profile={:<7} {}\n  -V, --version     {}\n  -h, --help        {}",
         version_text(),
-        t("cli.usage").replace("{command}", env!("CARGO_PKG_NAME")),
+        t("cli.usage").replace("{command}", env!("CARGO_PKG_NAME")).replace("{count}", &MAX_ADDRESSES.to_string()),
         t("cli.private"),
         t("cli.profileName"),
         t("cli.profile"),

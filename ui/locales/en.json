@@ -1722,7 +1722,7 @@
     "memoryMethodLinux": "Everything that belongs to {app} is added up, this page too. Memory that several processes share is divided among them, so nothing counts twice."
   },
   "cli": {
-    "usage": "Usage: {command} [options] [address or file]…",
+    "usage": "Usage: {command} [options] [address or file]… (up to {count})",
     "private": "Open a private window",
     "profileName": "NAME",
     "profile": "Open this profile",
