@@ -21,6 +21,7 @@ What the window shows while a page opens (light flashes between dark pages, and 
 does anything) is a measurement of its own, on Windows: `first_paint.py`. It reads the window from the screen.
 Tabs that are dragged from one window to another are tried by `move_tabs.py`, on Windows with the real mouse.
 `leftovers.py` (Windows, Linux) closes tabs, windows and the program, and looks for processes that stay.
+`layouts.py` (Windows, Linux with X11) says where a page begins in every layout and density, with larger text in the system.
 
 ## Scenarios
 

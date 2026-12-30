@@ -158,6 +158,14 @@ jobs:
             Remove-ItemProperty -Path $key -Name TextScaleFactor
           }
 
+      # Reads from the screen where a page begins in every layout and density, at 100 and 150 % (issue #17).
+      - name: Every layout with larger text in Windows
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        timeout-minutes: 7
+        shell: bash
+        run: python benchmarks/layouts.py target/debug/gunwale.exe 100,150
+
       - name: Engine checks on Linux (also links, addresses and the windows of sites)
         if: runner.os == 'Linux'
         continue-on-error: true
