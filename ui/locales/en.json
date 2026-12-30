@@ -1381,6 +1381,7 @@
     "failedReason": "Failed: {reason}",
     "reasonConnection": "The connection was lost.",
     "reasonNoAnswer": "The server didn't answer.",
+    "reasonSilent": "The server stopped sending the file.",
     "reasonNotGiven": "The site didn't give the file.",
     "reasonUnsafe": "The download was led to an address that isn't secure.",
     "reasonPage": "The site sent a page instead of the file. Download it from the site again.",

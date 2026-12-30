@@ -225,7 +225,6 @@ pub use no_engine_answers::*;
 #[cfg(not(target_os = "windows"))]
 mod no_offers {
     use std::path::Path;
-    use std::time::Instant;
 
     pub fn offered_bytes(_token: u64) -> u64 {
         0
@@ -238,9 +237,6 @@ mod no_offers {
         false
     }
     pub fn keep_download(_id: u64) {}
-    pub fn check_downloads(_now: Instant) -> Option<Instant> {
-        None
-    }
     pub fn has_downloads(_view: &wry::WebView) -> bool {
         false
     }
@@ -248,6 +244,12 @@ mod no_offers {
 }
 #[cfg(not(target_os = "windows"))]
 pub use no_offers::*;
+
+/// WebKitGTK tells by itself how far a download is.
+#[cfg(target_os = "linux")]
+pub fn check_downloads(_now: std::time::Instant) -> Option<std::time::Instant> {
+    None
+}
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -266,7 +268,7 @@ mod macos_questions;
 #[cfg(target_os = "macos")]
 pub use macos::*;
 #[cfg(target_os = "macos")]
-pub use macos_loads::{AddressWatch, ending_download, name_download, watch_address};
+pub use macos_loads::{AddressWatch, check_downloads, ending_download, name_download, watch_address};
 #[cfg(target_os = "macos")]
 pub use macos_menu::{on_menu, set_menu_bar};
 #[cfg(target_os = "macos")]
@@ -362,7 +364,7 @@ pub struct AddressWatch;
 
 /// The portable handlers don't give the engine's download: only macOS uses them.
 #[cfg(not(target_os = "macos"))]
-pub fn name_download(_url: &str, _id: u64, _path: std::path::PathBuf) {}
+pub fn name_download(_url: &str, _id: u64, _path: std::path::PathBuf, _progress: DownloadProgressFn) {}
 
 #[cfg(not(target_os = "macos"))]
 pub fn ending_download() -> Option<u64> {
@@ -701,6 +703,8 @@ pub type WaitFn = Rc<dyn Fn(Box<dyn FnOnce()>)>;
 pub type DownloadStartFn = Rc<dyn Fn(&str, &str) -> Option<(u64, PathBuf)>>;
 /// `(url, explicit destination path)` -> session id.
 pub type DownloadStartAtFn = Rc<dyn Fn(&str, PathBuf) -> (u64, PathBuf)>;
+/// `(session id, bytes, size)`: how far a download is. `false`: nobody wants it any more.
+pub type DownloadProgressFn = Rc<dyn Fn(u64, u64, Option<u64>) -> bool>;
 /// URL -> session id of the running download.
 pub type DownloadLookupFn = Rc<dyn Fn(&str) -> Option<u64>>;
 
@@ -736,7 +740,7 @@ pub struct DownloadHooks {
     /// `(url, path chosen in the save dialog)` -> session id and destination.
     pub start_at: DownloadStartAtFn,
     /// `(id, received bytes, total bytes)` -> `false` when the user cancelled and the engine must stop.
-    pub progress: Rc<dyn Fn(u64, u64, Option<u64>) -> bool>,
+    pub progress: DownloadProgressFn,
     /// `(id, success, final path)`.
     pub finish: Rc<dyn Fn(u64, bool, Option<PathBuf>)>,
     /// Why a download failed, before `finish` says so: a text for `downloader::reason_text`.

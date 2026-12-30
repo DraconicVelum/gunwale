@@ -1381,6 +1381,7 @@
     "failedReason": "Échec : {reason}",
     "reasonConnection": "La connexion a été perdue.",
     "reasonNoAnswer": "Le serveur n’a pas répondu.",
+    "reasonSilent": "Le serveur a cessé d’envoyer le fichier.",
     "reasonNotGiven": "Le site n’a pas donné le fichier.",
     "reasonUnsafe": "Le téléchargement menait à une adresse non sécurisée.",
     "reasonPage": "Le site a envoyé une page au lieu du fichier. Téléchargez-le de nouveau depuis le site.",

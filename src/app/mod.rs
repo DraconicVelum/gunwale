@@ -676,6 +676,7 @@ pub struct Browser {
     active_downloads: HashMap<u64, DownloadControl>,
     /// The ones of `active_downloads` whose file the web engine still holds.
     offered: HashMap<u64, pages::Offered>,
+    taken_over: Vec<pages::TakenOver>,
     /// Bounded in-memory retry metadata for session downloads (never persisted in Private Mode).
     download_requests: HashMap<u64, PendingDownload>,
     /// Tabs that recently triggered an HTTP(S) download handoff (suppresses spurious abort errors).
@@ -1231,6 +1232,7 @@ impl Browser {
             ask_before_download,
             active_downloads: HashMap::new(),
             offered: HashMap::new(),
+            taken_over: Vec::new(),
             download_requests: HashMap::new(),
             recent_download_tabs: HashMap::new(),
             pending_aborts: HashMap::new(),

@@ -1381,6 +1381,7 @@
     "failedReason": "Falhou: {reason}",
     "reasonConnection": "A conexão caiu.",
     "reasonNoAnswer": "O servidor não respondeu.",
+    "reasonSilent": "O servidor parou de enviar o arquivo.",
     "reasonNotGiven": "O site não entregou o arquivo.",
     "reasonUnsafe": "O download foi levado a um endereço que não é seguro.",
     "reasonPage": "O site enviou uma página no lugar do arquivo. Baixe de novo pelo site.",

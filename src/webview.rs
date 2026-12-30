@@ -2056,8 +2056,8 @@ fn with_portable_downloads<'a>(
             let house = owner.house();
             match (house.downloads.start)(&url, &suggested) {
                 Some((id, dest)) => {
+                    platform::name_download(&url, id, dest.clone(), Rc::clone(&house.downloads.progress));
                     started.borrow_mut().insert(id, house);
-                    platform::name_download(&url, id, dest.clone());
                     *path = dest;
                     signal(TabSignal::BecameDownload);
                     true

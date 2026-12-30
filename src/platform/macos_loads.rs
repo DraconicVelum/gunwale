@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use std::ptr::null_mut;
 use std::rc::Rc;
 use std::sync::{Once, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use block2::{Block, RcBlock};
 use objc2::ffi::class_addMethod;
@@ -25,7 +25,7 @@ use objc2_foundation::{
 use objc2_web_kit::{WKDownload, WKNavigationAction, WKNavigationActionPolicy, WKNavigationType, WKWebView};
 use wry::{WebView, WebViewExtMacOS};
 
-use super::{LinkClick, TabHooks, TabSignal};
+use super::{DownloadProgressFn, LinkClick, TabHooks, TabSignal};
 use crate::loads::{LoadEnd, LoadTracker, wkwebview_error_code};
 use crate::prompts::{self, Ask, Question};
 
@@ -46,10 +46,16 @@ struct Running {
     download: Weak<WKDownload>,
     /// Once it has a place on disk.
     named: Option<(u64, PathBuf)>,
+    progress: Option<DownloadProgressFn>,
 }
+
+/// How often to look how far the downloads are, while there is one: WebKit doesn't tell.
+const LOOK_EVERY: Duration = Duration::from_millis(500);
 
 thread_local! {
     static TABS: RefCell<Vec<TabLoads>> = const { RefCell::new(Vec::new()) };
+    /// The windows share the downloads, and each of them asks.
+    static NEXT_LOOK: Cell<Option<Instant>> = const { Cell::new(None) };
     static LINKS: RefCell<Vec<TabLinks>> = const { RefCell::new(Vec::new()) };
     static DOWNLOADS: RefCell<Vec<Running>> = const { RefCell::new(Vec::new()) };
     static ENDING: Cell<Option<u64>> = const { Cell::new(None) };
@@ -280,6 +286,7 @@ unsafe extern "C-unwind" fn download_done(delegate: &AnyObject, method: Sel, dow
         tracing::warn!("a download could not be marked as coming from the Internet: {e}");
     }
     ENDING.set(named.map(|(id, _)| id));
+    forget_download(download, true);
     if let Some(wrys) = WRY_DOWNLOAD_DONE.get() {
         // SAFETY: the arguments that WebKit gave us, on the same thread.
         unsafe { wrys(delegate, method, download) };
@@ -295,6 +302,7 @@ unsafe extern "C-unwind" fn download_failed(
     data: *mut AnyObject,
 ) {
     ENDING.set(named(download).map(|(id, _)| id));
+    forget_download(download, false);
     if let Some(wrys) = WRY_DOWNLOAD_FAILED.get() {
         // SAFETY: the arguments that WebKit gave us, on the same thread.
         unsafe { wrys(delegate, method, download, error, data) };
@@ -316,12 +324,12 @@ pub fn ending_download() -> Option<u64> {
 fn remember_download(download: &WKDownload) {
     DOWNLOADS.with_borrow_mut(|list| {
         list.retain(|d| d.download.load().is_some());
-        list.push(Running { download: Weak::new(download), named: None });
+        list.push(Running { download: Weak::new(download), named: None, progress: None });
     });
 }
 
 /// The download of `url` got its place on disk and an id.
-pub fn name_download(url: &str, id: u64, path: PathBuf) {
+pub fn name_download(url: &str, id: u64, path: PathBuf, progress: DownloadProgressFn) {
     DOWNLOADS.with_borrow_mut(|list| {
         let asked = |d: &Running| {
             let download = d.download.load()?;
@@ -329,9 +337,52 @@ pub fn name_download(url: &str, id: u64, path: PathBuf) {
             address(&*unsafe { download.originalRequest() }?.URL()?)
         };
         if let Some(download) = list.iter_mut().find(|d| d.named.is_none() && asked(d).as_deref() == Some(url)) {
-            download.named = Some((id, path));
+            (download.named, download.progress) = (Some((id, path)), Some(progress));
         }
     });
+}
+
+/// The bytes that a download has, and all of its bytes when the server said how many.
+fn how_far(download: &WKDownload) -> (u64, Option<u64>) {
+    // SAFETY: a download has an `NSProgress`, and these are plain properties of it, on the main thread.
+    let (done, all): (i64, i64) = unsafe {
+        let progress: Option<Retained<AnyObject>> = msg_send![download, progress];
+        let Some(progress) = progress else { return (0, None) };
+        (msg_send![&progress, completedUnitCount], msg_send![&progress, totalUnitCount])
+    };
+    (u64::try_from(done).unwrap_or_default(), u64::try_from(all).ok().filter(|&all| all > 0))
+}
+
+/// Tell how far the running downloads are. Returns when to look again.
+pub fn check_downloads(now: Instant) -> Option<Instant> {
+    let running: Vec<(u64, Retained<WKDownload>, DownloadProgressFn)> = DOWNLOADS.with_borrow(|list| {
+        let one = |d: &Running| Some((d.named.as_ref()?.0, d.download.load()?, Rc::clone(d.progress.as_ref()?)));
+        list.iter().filter_map(one).collect()
+    });
+    if running.is_empty() {
+        NEXT_LOOK.set(None);
+        return None;
+    }
+    if let Some(next) = NEXT_LOOK.get().filter(|&next| now < next) {
+        return Some(next);
+    }
+    NEXT_LOOK.set(Some(now + LOOK_EVERY));
+    for (id, download, progress) in running {
+        let (done, all) = how_far(&download);
+        progress(id, done, all);
+    }
+    NEXT_LOOK.get()
+}
+
+/// Nobody looks at this one any more. `whole`: all of its bytes came, also those after the last look.
+fn forget_download(download: &WKDownload, whole: bool) {
+    let is_it = |d: &Running| d.download.load().is_some_and(|of| std::ptr::eq(&*of, download));
+    let found = DOWNLOADS.with_borrow_mut(|list| Some(list.swap_remove(list.iter().position(is_it)?)));
+    if let (true, Some(Running { named: Some((id, _)), progress: Some(progress), .. })) = (whole, found)
+        && let (_, Some(all)) = how_far(download)
+    {
+        progress(id, all, Some(all));
+    }
 }
 
 /// Stop a download, and remove what it wrote so far.

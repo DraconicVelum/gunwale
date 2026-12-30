@@ -3,6 +3,7 @@
 //! and granular double-confirmed data clearing.
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
@@ -124,6 +125,17 @@ fn extract_warning_target(tab_url: &str) -> String {
 const ANSWER_LIMIT: Duration = Duration::from_secs(5);
 /// How often to look whether the engine is faster.
 const OFFER_CHECK: Duration = Duration::from_millis(200);
+
+/// How long the engine may take to remove what it wrote of a file that our own downloader begins anew.
+const REMOVAL_LIMIT: Duration = Duration::from_secs(3);
+
+/// A download of the web engine whose server fell silent. Our own downloader asks for the file once more, as
+/// soon as the engine has let go of it.
+pub(super) struct TakenOver {
+    id: u64,
+    request: PendingDownload,
+    until: Instant,
+}
 
 /// What the web engine holds while our own downloader asks for the same file.
 pub(super) struct Offered {
@@ -810,7 +822,55 @@ impl Browser {
         }
         let look = platform::check_downloads(now);
         self.views.release_parked();
-        (!self.offered.is_empty()).then_some(now + OFFER_CHECK).into_iter().chain(look).min()
+        let silence = self.end_silence(now);
+        let soon = (!self.offered.is_empty() || !self.taken_over.is_empty()).then_some(now + OFFER_CHECK);
+        soon.into_iter().chain(look).chain(silence).min()
+    }
+
+    /// A server can keep a connection open and send nothing, and no engine gives such a download up: it stood
+    /// at 1 % for good. Our own downloader asks once more, and says why when that doesn't help either.
+    /// Returns when the next one has waited for long enough.
+    fn end_silence(&mut self, now: Instant) -> Option<Instant> {
+        let ours = |id| self.active_downloads.contains_key(&id) || self.offered.contains_key(&id);
+        let (silent, next) = self.downloads.borrow().silent(now, |id| ours(id) || self.taken_over.iter().any(|t| t.id == id));
+        for id in silent {
+            tracing::info!("download {id}: the server fell silent");
+            let known = self.download_requests.get(&id).filter(|req| is_web(&req.url));
+            let known = known.filter(|req| !downloads::only_through_engine(&req.suggested_name, None, self.checks_files()));
+            match known.cloned() {
+                Some(request) => {
+                    self.download_requests.remove(&id);
+                    self.download_peak_speed.remove(&id);
+                    let Some(new) = self.downloads.borrow_mut().begin_anew(id) else { continue };
+                    self.views.engine().cancel_download(id);
+                    self.remember_download_request(new, request.clone());
+                    // What the engine called a file is one. A page instead of it asks for something else first.
+                    let request = PendingDownload { not_a_page: true, offer: None, ..request };
+                    self.taken_over.push(TakenOver { id: new, request, until: now + REMOVAL_LIMIT });
+                }
+                None => {
+                    self.end_download(id, false, false, None, None, Some(downloader::SILENT.into()));
+                    self.views.engine().cancel_download(id);
+                }
+            }
+            self.downloads_dirty = true;
+            self.chrome_dirty = true;
+        }
+        let model = Rc::clone(&self.downloads);
+        let left = |path: &Path| downloads::is_taken(path) || downloads::is_taken(&downloader::part_path_for(path));
+        let ready = |t: &mut TakenOver| now >= t.until || model.borrow().get(t.id).is_none_or(|d| !left(&d.path));
+        let ready: Vec<TakenOver> = self.taken_over.extract_if(.., ready).collect();
+        for TakenOver { id, request, .. } in ready {
+            let found = self.downloads.borrow().get(id).filter(|d| downloads::is_running(d)).map(|d| (d.path.clone(), d.state));
+            let Some((path, state)) = found else { continue };
+            self.fetch(id, request, path, false);
+            if state == DownloadState::Paused
+                && let Some(ctrl) = self.active_downloads.get(&id)
+            {
+                ctrl.pause();
+            }
+        }
+        next
     }
 
     pub(super) fn on_download(&mut self, notice: DownloadNotice) {
@@ -992,7 +1052,7 @@ impl Browser {
                 ctrl.resume();
                 true
             }
-            None => platform::pause_download(id, paused),
+            None => self.taken_over.iter().any(|t| t.id == id) || platform::pause_download(id, paused),
         };
         if done && self.downloads.borrow_mut().set_paused(id, paused) {
             self.downloads_dirty = true;
@@ -1029,12 +1089,13 @@ impl Browser {
     /// The window closes, and what runs in it ends, except where the engine goes on without it. It may have a
     /// whole file whose end it didn't tell: that one stays.
     pub(super) fn end_downloads(&mut self) {
-        let ours: Vec<u64> = self.active_downloads.keys().copied().collect();
+        let mut ours: Vec<u64> = self.active_downloads.keys().copied().collect();
         for ctrl in self.active_downloads.values() {
             ctrl.cancel();
         }
         self.active_downloads.clear();
         self.offered.clear();
+        ours.extend(self.taken_over.drain(..).map(|t| t.id));
         let ids: Vec<u64> =
             self.downloads.borrow().items().iter().filter(|d| downloads::is_running(d)).map(|d| d.id).collect();
         self.gone.set(true);

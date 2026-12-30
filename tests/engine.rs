@@ -3,7 +3,7 @@
 //! it with `MB_ENGINE_TESTS=1 cargo test --test engine`. It uses the clipboard;
 //! `MB_KEEP_CLIPBOARD=1` leaves out what does.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -175,13 +175,18 @@ thread_local! {
     static ENDED: RefCell<Vec<(u64, Option<PathBuf>)>> = RefCell::default();
     /// Where the views that come next put their files.
     static FOLDER: RefCell<PathBuf> = RefCell::default();
+    /// How far the downloads were at the last look.
+    static FAR: Cell<(u64, Option<u64>)> = const { Cell::new((0, None)) };
 }
 
 fn downloads() -> DownloadHooks {
     DownloadHooks {
-        start: Rc::new(|_, _| None),
+        start: Rc::new(|_, name| Some((9, FOLDER.with_borrow(|dir| dir.parent().map(|_| dir.join(name)))?))),
         start_at: Rc::new(|_, path| (0, path)),
-        progress: Rc::new(|_, _, _| true),
+        progress: Rc::new(|_, received, total| {
+            FAR.set((received, total));
+            true
+        }),
         finish: Rc::new(|id, whole, path| ENDED.with_borrow_mut(|all| all.push((id, path.filter(|_| whole))))),
         failed: Rc::new(|_, _| {}),
         unsure: Rc::new(|_| {}),
@@ -396,6 +401,8 @@ fn main() {
                     text_size(&window, &view, None, &mut check);
                     #[cfg(windows)]
                     programs(|hooks| page_of_a_tab(&engine, &host, &window, &mut context, options, hooks), &mut check);
+                    #[cfg(not(windows))]
+                    files(&engine, |hooks| page_of_a_tab(&engine, &host, &window, &mut context, options, hooks), &mut check);
                     if std::env::var_os("MB_KEEP_CLIPBOARD").is_none() {
                         clipboard(&window, &view, &mut check);
                         #[cfg(target_os = "linux")]
@@ -1186,6 +1193,19 @@ fn page_of_a_tab(
                 tell.send(()).unwrap_or_default();
             }
         });
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .with_download_started_handler(|url, path| {
+            let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+            let hooks = downloads();
+            let Some((id, dest)) = (hooks.start)(&url, &name) else { return false };
+            platform::name_download(&url, id, dest.clone(), hooks.progress);
+            *path = dest;
+            true
+        })
+        .with_download_completed_handler(|_, path, whole| {
+            (downloads().finish)(platform::ending_download().unwrap_or_default(), whole, path)
+        });
     let page = host.build(window, platform::configure_builder(builder, options)).expect("the page of a tab");
     engine.attach_tab(&page, hooks, home(window));
     wait_for(Duration::from_secs(10), || told.try_recv().is_ok());
@@ -1649,6 +1669,58 @@ const CAMERA: &str = "if (!navigator.mediaDevices) said = 'no devices';
   else navigator.mediaDevices.getUserMedia({ video: true }).then(function (stream) {
     said = stream.getTracks().filter(function (track) { return track.readyState === 'live' }).length + ' live';
   }, function (e) { said = e.name })";
+
+/// How far a download of the engine is, also when the server falls silent in the middle: without a word of
+/// the engine nobody can tell that nothing comes any more.
+#[cfg(not(windows))]
+fn files(engine: &Engine, page_with: impl FnOnce(TabHooks) -> WebView, check: &mut dyn FnMut(&str, &str, &str) -> i32) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a free port");
+    let address = format!("http://{}", listener.local_addr().expect("its address"));
+    std::thread::spawn(move || {
+        for mut stream in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut asked = [0; 4096];
+                let read = stream.read(&mut asked).unwrap_or_default();
+                let silent = asked[..read].starts_with(b"GET /silent");
+                let head = "HTTP/1.1 200 OK\r\nContent-Type: application/x-bittorrent\r\nContent-Length: 400000";
+                let _ = write!(stream, "{head}\r\nConnection: close\r\n\r\n");
+                let _ = stream.write_all(&vec![7; if silent { 40_000 } else { 400_000 }]);
+                if silent {
+                    let _ = stream.read(&mut asked);
+                }
+            });
+        }
+    });
+    let folder = tempfile::tempdir().expect("a folder for files");
+    FOLDER.set(folder.path().to_path_buf());
+    let view = page_with(failure_hooks(Told::default(), |_| {}));
+    let ended = || ENDED.with_borrow(|all| !all.is_empty());
+
+    view.load_url(&format!("{address}/a.torrent")).expect("the engine loads it");
+    wait_for(Duration::from_secs(15), || {
+        platform::check_downloads(Instant::now());
+        ended()
+    });
+    let size = std::fs::metadata(folder.path().join("a.torrent")).map_or(0, |file| file.len());
+    let got = format!("{:?} {size} {}", FAR.take(), ENDED.take().len());
+    check("a file comes whole, and the engine says so", &got, "(400000, Some(400000)) 400000 1");
+
+    view.load_url(&format!("{address}/silent.torrent")).expect("the engine loads it");
+    wait_for(Duration::from_secs(8), || {
+        platform::check_downloads(Instant::now());
+        FAR.get().1.is_some() && FAR.get().0 > 0
+    });
+    let (some, size) = FAR.take();
+    let got = format!("{} of {size:?}, ended: {}", if some > 0 && some < 400_000 { "a part" } else { "nothing" }, ended());
+    check("a server that falls silent leaves a part, and its size is known", &got, "a part of Some(400000), ended: false");
+    engine.cancel_download(9);
+    wait_for(Duration::from_secs(3), || std::fs::read_dir(folder.path()).is_ok_and(|files| files.count() == 1));
+    let left = std::fs::read_dir(folder.path()).map_or(0, |files| files.count());
+    check("cancelled, it leaves nothing", &left.to_string(), "1");
+    FOLDER.take();
+    ENDED.take();
+}
 
 /// The engine keeps what a site gives only once, and a program ends although the engine never says so
 /// (SmartScreen off): 1.0-b7.1 asked the site again, and showed "0 B" for two minutes.

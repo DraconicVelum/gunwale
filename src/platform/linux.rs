@@ -2784,14 +2784,15 @@ fn connect_downloads(
 
         let (progress, last_progress) = (Rc::clone(&hooks.progress), Rc::clone(&hooks.progress));
         let id_progress = Rc::clone(&id);
-        let last_report = Rc::new(Cell::new(std::time::Instant::now()));
+        let last_report = Cell::new(None::<std::time::Instant>);
         download.connect_received_data(move |download, _| {
             let Some(local) = id_progress.get() else { return };
-            // Progress updates are throttled: the UI does not need more than ~5/s.
-            if last_report.get().elapsed() < std::time::Duration::from_millis(200) {
+            // Progress updates are throttled: the UI does not need more than ~5/s. The first one brings the
+            // size, and a server can fall silent right after it.
+            if last_report.get().is_some_and(|at| at.elapsed() < std::time::Duration::from_millis(200)) {
                 return;
             }
-            last_report.set(std::time::Instant::now());
+            last_report.set(Some(std::time::Instant::now()));
             if !progress(local, download.received_data_length(), download_size(download)) {
                 download.cancel();
             }
