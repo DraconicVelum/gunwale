@@ -16,6 +16,8 @@ tabs    ten pages of this computer, one after the other: from the call of the pr
 sites   ten real sites: until the window has nearly its last look, at most 12 s (`open`), and memory 30 s after
 
 Memory is that of all processes: PSS on Linux, the private working set on Windows (what the Task Manager shows).
+`private MB` beside it is what they hold for themselves alone: `Private_Dirty` on Linux, the private bytes on
+Windows. There a program can hand RAM back that it still holds, as Gunwale does at rest, so quote both.
 Work is in % of one core. `--parts sleep`, only for ours: memory with the ten sites, and after each was put to sleep.
 """
 
@@ -178,16 +180,16 @@ if WINDOWS:
         return "" if failed else text.raw[16:16 + int.from_bytes(text.raw[:2], "little")].decode("utf-16-le", "replace")
 
     def memory_and_work(process):
-        """MB for itself, and seconds that it has worked."""
+        """MB for itself, seconds that it has worked, and MB with what Windows moved out of the RAM."""
         handle = kernel32.OpenProcess(0x1000, False, process)
         if not handle:
-            return 0, 0
-        # PROCESS_MEMORY_COUNTERS_EX2: the private working set is the last but one.
+            return 0, 0, 0
+        # PROCESS_MEMORY_COUNTERS_EX2: the private bytes, the private working set and one more at the end.
         counters, times = (ctypes.c_uint64 * 12)(), [ctypes.c_uint64() for _ in range(4)]
         psapi.GetProcessMemoryInfo(handle, counters, 96)
         kernel32.GetProcessTimes(handle, *(ctypes.byref(one) for one in times))
         kernel32.CloseHandle(handle)
-        return counters[10] / 2**20, (times[2].value + times[3].value) / 1e7
+        return counters[10] / 2**20, (times[2].value + times[3].value) / 1e7, counters[9] / 2**20
 
     class Screen:
         def __init__(self, grid=GRID):
@@ -276,9 +278,9 @@ else:
             lines = Path(f"/proc/{process}/smaps_rollup").read_text().splitlines()
             fields = Path(f"/proc/{process}/stat").read_text().rsplit(")", 1)[1].split()
         except OSError:
-            return 0, 0
-        pss = next((int(line.split()[1]) for line in lines if line.startswith("Pss:")), 0)
-        return pss / 1024, (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+            return 0, 0, 0
+        part = lambda name: next((int(line.split()[1]) for line in lines if line.startswith(name)), 0) / 1024
+        return part("Pss:"), (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK"), part("Private_Dirty:")
 
     class Screen:
         def __init__(self, grid=GRID):
@@ -403,8 +405,9 @@ class Browser:
     def memory(self):
         reads = []
         for _ in range(3):
-            each = [memory_and_work(process)[0] for process in self.tree()]
-            reads.append((round(sum(each), 1), len([mb for mb in each if mb])))
+            each = [memory_and_work(process) for process in self.tree()]
+            reads.append((round(sum(one[0] for one in each), 1), len([one for one in each if one[0]]),
+                          round(sum(one[2] for one in each), 1)))
             time.sleep(1)
         return sorted(reads)[1]
 
@@ -476,7 +479,7 @@ def start(program, gpu, _):
     try:
         browser.find()
         time.sleep(30)
-        out["rest MB"], out["rest processes"] = browser.memory()
+        out["rest MB"], out["rest processes"], out["rest private MB"] = browser.memory()
         out["rest work %"] = browser.work(lambda: time.sleep(10))[1]
     finally:
         browser.end()
@@ -510,7 +513,7 @@ def tabs(program, gpu, at):
             time.sleep(0.8)
         out["switch ms"] = ms(statistics.median(switches))
         time.sleep(15)
-        out["ten light tabs MB"], out["ten light tabs processes"] = browser.memory()
+        out["ten light tabs MB"], out["ten light tabs processes"], out["ten light tabs private MB"] = browser.memory()
 
         asked = time.perf_counter()
         browser.call(f"{at}wheel?wheel")
@@ -561,14 +564,14 @@ def sites(program, gpu, _, sleep=False):
             opened.append(ms(browser.settle(asked, 0.9, 3)))
         out["open ms"], out["open each"] = round(statistics.median(opened)), opened
         time.sleep(30)
-        out["ten sites MB"], out["ten sites processes"] = browser.memory()
+        out["ten sites MB"], out["ten sites processes"], out["ten sites private MB"] = browser.memory()
         if sleep and browser.ours:
             take(browser.window[0])
             for _ in SITES:
                 press("ctrl", "alt", "z")
                 time.sleep(1)
             time.sleep(20)
-            out["asleep MB"], out["asleep processes"] = browser.memory()
+            out["asleep MB"], out["asleep processes"], out["asleep private MB"] = browser.memory()
     finally:
         browser.end()
     return out
