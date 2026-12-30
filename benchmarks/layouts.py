@@ -10,6 +10,7 @@ reach the other edges. Read from the screen, so nothing may lie over the window.
 person is changed for the time of the test and put back; on Linux it is set for the program only.
 """
 
+import ctypes
 import http.server
 import json
 import os
@@ -43,13 +44,17 @@ class Site(http.server.BaseHTTPRequestHandler):
 def look(process):
     """The box of the window and a function for the colour (r, g, b) at a place in it."""
     if WINDOWS:
-        from first_paint import Screen, box_of, window_of
+        from first_paint import Screen, user32, window_of, wintypes
 
         window = window_of(process)
         if not window:
             return None
-        left, top, right, bottom = box_of(window)
-        width, height = right - left, bottom - top
+        # What is ours of the window: around it Windows keeps a border that nobody sees.
+        inside, corner = wintypes.RECT(), wintypes.POINT()
+        user32.GetClientRect(window, ctypes.byref(inside))
+        user32.ClientToScreen(window, ctypes.byref(corner))
+        left, top, width, height = corner.x, corner.y, inside.right, inside.bottom
+        right, bottom = left + width, top + height
         bits = Screen(width, height).read((left, top, right, bottom))
         return width, height, lambda x, y: (bits[(y * width + x) * 4 + 2], bits[(y * width + x) * 4 + 1], bits[(y * width + x) * 4])
     size = subprocess.run(["xdotool", "getdisplaygeometry"], capture_output=True, text=True).stdout.split()
@@ -172,8 +177,6 @@ def with_text_size(size, run):
 
 def main():
     if WINDOWS:
-        import ctypes
-
         sys.path.insert(0, str(Path(__file__).parent))
         ctypes.WinDLL("shcore").SetProcessDpiAwareness(2)
     program = str(Path(sys.argv[1]).resolve())
