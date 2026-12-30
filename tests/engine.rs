@@ -435,6 +435,8 @@ fn main() {
                         &mut check,
                     );
                     #[cfg(target_os = "linux")]
+                    whole_columns(&mut check);
+                    #[cfg(target_os = "linux")]
                     room_for_the_sidebar(
                         &page_of_a_tab(&engine, &host, &window, &mut context, options, failure_hooks(Told::default(), |_| {})),
                         &mut check,
@@ -786,9 +788,31 @@ fn room_for_the_sidebar(page: &WebView, check: &mut dyn FnMut(&str, &str, &str) 
         let pixels = picture.data().expect("its pixels");
         [50, 600].map(|x| pixels[row + x * 4 + 3] > 0)
     };
+    // With a graphics card, this page has its first picture when it changes, and only the window may take it.
+    page.evaluate_script("document.body.style.background = 'white'").expect("the page runs scripts");
+    wait_for(Duration::from_secs(1), || false);
     wait_for(Duration::from_secs(5), || drawn(0) == [true, true]);
     check("the page leaves room for the open sidebar", &format!("{:?}, {:?}", drawn(0), drawn(200)), "[true, true], [false, true]");
     drawn(0);
+}
+
+/// WebKitGTK before 2.54.2 draws the mirrored place of a part of the window with a graphics card on X11, so
+/// each part has to reach from the top to the bottom.
+#[cfg(target_os = "linux")]
+fn whole_columns(check: &mut dyn FnMut(&str, &str, &str) -> i32) {
+    use gtk::prelude::*;
+
+    let window = gtk::Window::new(gtk::WindowType::Popup);
+    window.set_default_size(300, 200);
+    window.show_all();
+    let drawn = window.window().expect("a window of the system");
+    wait_for(Duration::from_millis(500), || false);
+    platform::in_whole_columns(&drawn);
+    drawn.invalidate_rect(Some(&gtk::gdk::Rectangle::new(10, 20, 30, 40)), true);
+    let part = drawn.update_area().filter(|area| area.num_rectangles() == 1).map(|area| area.rectangle(0));
+    let part = part.map(|part| (part.x(), part.y(), part.width(), part.height()));
+    check("a part of the window is drawn from top to bottom", &format!("{part:?}"), "Some((10, 0, 30, 200))");
+    window.close();
 }
 
 /// The picture of a film whose own element fills the screen. Without a graphics card it was black, with the

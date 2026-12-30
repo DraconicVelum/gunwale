@@ -1754,6 +1754,7 @@ impl Engine {
         let chrome_wv = chrome.webview();
         apply_hw_accel_policy(&chrome_wv);
         draw_when_ready(&chrome_wv);
+        draw_whole_columns(&chrome_wv);
         let context = chrome_wv.context();
         let filter: SharedFilter = beside.map(|b| Rc::clone(&b.filter)).unwrap_or_default();
         let header_flags: Rc<Cell<u32>> = Rc::default();
@@ -2237,6 +2238,46 @@ fn draw_when_ready(wv: &webkit2gtk::WebView) {
         }
     });
     handlers.borrow_mut().extend([drawing, loading]);
+}
+
+/// Has every part of the window that is drawn again reach from its top to its bottom.
+///
+/// WebKitGTK before 2.54.2 turns a composited picture upside down before it cuts out the part that was
+/// asked for (`AcceleratedBackingStore::Buffer::paint`), wherever the picture comes through ordinary memory:
+/// on X11 with any graphics card. So it drew the mirrored place, and the asked one stayed empty: dark flashes
+/// where a panel closed, and a row of the open sidebar cut off. A whole column is its own mirror image.
+fn draw_whole_columns(wv: &webkit2gtk::WebView) {
+    // SAFETY: they only read numbers.
+    let version = unsafe { (wk::webkit_get_major_version(), wk::webkit_get_minor_version(), wk::webkit_get_micro_version()) };
+    if version >= (2, 54, 2) || std::env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_some() {
+        return;
+    }
+    let watch = |wv: &webkit2gtk::WebView| {
+        if let Some(window) = wv.toplevel().and_then(|window| window.window()) {
+            in_whole_columns(&window);
+        }
+    };
+    if wv.is_realized() {
+        watch(wv);
+    } else {
+        wv.connect_realize(watch);
+    }
+}
+
+/// Also for the engine test, which has no graphics card to show the mistake with.
+pub fn in_whole_columns(window: &gdk::Window) {
+    // SAFETY: a live window. The function keeps nothing, and goes with the window.
+    unsafe { gdk::ffi::gdk_window_set_invalidate_handler(window.as_ptr(), Some(whole_columns)) };
+}
+
+/// GDK asks this before it notes which part of a window has to be drawn again.
+unsafe extern "C" fn whole_columns(window: *mut gdk::ffi::GdkWindow, region: *mut gtk::cairo::ffi::cairo_region_t) {
+    // SAFETY: GDK gives a live window and the region that it is going to use, for this call only.
+    let (height, region) = unsafe { (gdk::ffi::gdk_window_get_height(window), gtk::cairo::Region::from_raw_none(region)) };
+    let columns: Vec<_> = (0..region.num_rectangles()).map(|index| region.rectangle(index)).collect();
+    for part in columns {
+        let _ = region.union_rectangle(&gtk::cairo::RectangleInt::new(part.x(), 0, part.width(), height));
+    }
 }
 
 /// Pages after a sideways swipe that still get a picture for the next one.
