@@ -194,6 +194,18 @@ if WINDOWS:
         kernel32.CloseHandle(handle)
         return counters[10] / 2**20, (times[2].value + times[3].value) / 1e7, counters[9] / 2**20
 
+    def born(process):
+        handle, times = kernel32.OpenProcess(0x1000, False, process), [ctypes.c_uint64() for _ in range(4)]
+        if handle:
+            kernel32.GetProcessTimes(handle, *(ctypes.byref(one) for one in times))
+            kernel32.CloseHandle(handle)
+        return times[0].value
+
+    def is_child(process, parent):
+        """Windows goes on naming a parent that ended, and gives its number to a new process: one of the browser's
+        got the children of a stranger that way, and `end` ended them, the runner of GitHub too."""
+        return 0 < born(parent) <= born(process)
+
     class Screen:
         def __init__(self, grid=GRID):
             self.grid, header = grid, (ctypes.c_uint32 * 11)(40, grid[0], ctypes.c_uint32(-grid[1]).value, 1 | 32 << 16)
@@ -276,6 +288,9 @@ else:
                     pass
         return found
 
+    def is_child(process, parent):
+        return True
+
     def memory_and_work(process):
         try:
             lines = Path(f"/proc/{process}/smaps_rollup").read_text().splitlines()
@@ -343,6 +358,7 @@ else:
 class Browser:
     def __init__(self, program, gpu, *addresses):
         self.program, self.gpu = program, gpu
+        self.strangers = set()
         self.ours = "gunwale" in Path(program).name.lower()
         self.profile = Path(tempfile.mkdtemp(prefix="everyday-"))
         self.env = dict(os.environ)
@@ -402,7 +418,12 @@ class Browser:
             process = todo.pop()
             if process not in found:
                 found.append(process)
-                todo += by_parent.get(process, [])
+                for child in by_parent.get(process, []):
+                    if is_child(child, process):
+                        todo.append(child)
+                    elif child not in self.strangers:
+                        self.strangers.add(child)
+                        print(f"left alone: process {child}, older than {process} of the browser", file=sys.stderr)
         return found
 
     def memory(self):
