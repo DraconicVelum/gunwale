@@ -1894,6 +1894,10 @@ fn canvas(
     let want = if cfg!(target_os = "linux") { "the theme" } else { "[0, 255, 0]" };
     for (kind, dark_pages) in [("light", false), ("dark", true)] {
         let empty = page(EngineOptions { dark_pages, ..options });
+        if cfg!(target_os = "linux") {
+            // A slow computer hasn't drawn the view yet, and what is behind it is still there.
+            wait_for(Duration::from_secs(5), || color_at(window, 600.0) != [0, 255, 0]);
+        }
         check(&format!("a view for {kind} pages has no colour of its own yet"), &shown(color_at(window, 600.0)), want);
         drop(empty);
     }
