@@ -1467,19 +1467,26 @@ fn compile_filter(ctx: LoadCtx) {
     let spawned = std::thread::Builder::new().name("filter-compile".into()).spawn(move || {
         super::give_way();
         let started = std::time::Instant::now();
-        let mut lists = rules.to_lists();
-        tracing::debug!("content blocker rules converted in {:?}", started.elapsed());
-        let large = lists.iter().map(String::len).sum::<usize>() > SMALL_LISTS;
-        let prepared = folder.filter(|_| large).is_some_and(|folder| {
-            // The first one comes last, see `save_next`.
-            let named = std::mem::take(&mut lists).into_iter().enumerate().rev();
-            match linux_lists::prepare(&folder, named.map(|(index, list)| (rules.list_name(index), list))) {
-                Ok(true) => return true,
-                other => tracing::warn!("the content blocker is prepared in this process: {other:?}"),
-            }
-            lists = rules.to_lists();
-            false
+        let mut lists = Vec::new();
+        let prepared = folder.is_some_and(|folder| {
+            linux_lists::once(&rules.list_name(0), || {
+                lists = rules.to_lists();
+                tracing::debug!("content blocker rules converted in {:?}", started.elapsed());
+                if lists.iter().map(String::len).sum::<usize>() <= SMALL_LISTS {
+                    return false;
+                }
+                // The first one comes last, see `save_next`.
+                let named = std::mem::take(&mut lists).into_iter().enumerate().rev();
+                match linux_lists::prepare(&folder, named.map(|(index, list)| (rules.list_name(index), list))) {
+                    Ok(true) => return true,
+                    other => tracing::warn!("the content blocker is prepared in this process: {other:?}"),
+                }
+                false
+            })
         });
+        if !prepared && lists.is_empty() {
+            lists = rules.to_lists();
+        }
         if prepared {
             tracing::info!("content blocker prepared in {:?}", started.elapsed());
         }

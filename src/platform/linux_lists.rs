@@ -9,6 +9,7 @@ use std::io::{Read, Write};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use gtk::{gio, glib};
@@ -20,6 +21,19 @@ pub(super) const NAME: &str = "WebKitLists";
 /// Nobody writes one for so long.
 const UNFINISHED: Duration = Duration::from_secs(300);
 const NAME_IN_THE_SYSTEM: &std::ffi::CStr = c"WebKitLists";
+
+/// Runs `make` for the lists of this name, unless it has just made them. A window that opens meanwhile, a
+/// private one too, needs the same ones and waits for them: two processes for one folder took 100 to 190 MB
+/// each, the second ended without its lists, and then the browser made them a third time by itself.
+pub fn once(name: &str, make: impl FnOnce() -> bool) -> bool {
+    static LAST: Mutex<Option<String>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(PoisonError::into_inner);
+    if last.as_deref() == Some(name) {
+        return true;
+    }
+    *last = make().then(|| name.to_owned());
+    last.is_some()
+}
 
 /// `lists`: their names and texts, in the order in which they are written. Waits until all of them are in
 /// `folder`, or one is not.
@@ -128,6 +142,25 @@ mod tests {
         assert_eq!(args(&[]), None);
         assert_eq!(args(&["https://a.example/", OPTION]), None);
         assert_eq!(args(&[OPTION]), None);
+    }
+
+    #[test]
+    fn windows_that_open_together_make_the_lists_once() {
+        let made = std::sync::atomic::AtomicUsize::new(0);
+        let make = |well: bool| {
+            made.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            std::thread::sleep(Duration::from_millis(50));
+            well
+        };
+        std::thread::scope(|all| {
+            for window in [(); 3].map(|()| all.spawn(|| once("a-0", || make(true)))) {
+                assert!(window.join().unwrap());
+            }
+        });
+        assert_eq!(made.load(std::sync::atomic::Ordering::Relaxed), 1);
+        // Other lists are made, and what failed is tried again.
+        assert!(!once("b-0", || make(false)) && !once("b-0", || make(false)) && once("a-0", || make(true)));
+        assert_eq!(made.load(std::sync::atomic::Ordering::Relaxed), 4);
     }
 
     #[test]

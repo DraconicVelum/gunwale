@@ -165,6 +165,12 @@ class Browser:
         time.sleep(4)
         return process
 
+    def prepared(self):
+        """Waits for the lists of the blocker: a process of its own, which ends by itself (37 to 42 s on a slow computer)."""
+        end = time.monotonic() + 90
+        while time.monotonic() < end and any("--prepare-lists" in command_line(process) for process in self.tree()):
+            time.sleep(0.1)
+
     def tree(self):
         """The engine's processes that hang under this browser, or did before their parent ended."""
         now = {process: parent for process, parent in engine().items() if process not in self.others}
@@ -208,6 +214,7 @@ def main():
     at = f"http://127.0.0.1:{server.server_port}/"
 
     browser = Browser(program, at + "a", at + "b", at + "c")
+    browser.prepared()
     with_three = len(browser.tree())
     check("three pages have processes", with_three >= 3, f"{with_three} processes")
     close_tab()
@@ -219,6 +226,7 @@ def main():
     while not beside and time.monotonic() < end:
         time.sleep(0.5)
         beside = [window for window in windows(browser.process.pid) if window not in before]
+    browser.prepared()
     more = len(browser.tree())
     check("a private window has processes of its own", len(beside) == 1 and more > with_two, f"{more} processes, {len(before)} and {len(beside)} windows")
     for window in beside:
