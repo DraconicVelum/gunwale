@@ -1172,6 +1172,39 @@ button.pill:hover {
   font-size: 9px;
 }
 
+#bookmarks-bar .bm:not(.bm-more) { touch-action: none; }
+#bookmarks-bar.bm-reordering,
+#bookmarks-bar.bm-reordering .bm { cursor: grabbing; }
+#bookmarks-bar.bm-reordering .bm:not(.bm-dragging) {
+  transition: transform 90ms ease-out, background-color 70ms;
+}
+.bm.bm-dragging {
+  position: relative;
+  z-index: 2;
+  transition: none;
+  background: var(--bg-active);
+  color: var(--text-primary);
+  opacity: .8;
+  pointer-events: none;
+}
+.bm.bm-invalid { opacity: .35; }
+.bm.bm-drop-target {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  color: var(--text-primary);
+}
+.bm-drop-line {
+  position: absolute;
+  top: 3px;
+  bottom: 5px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--accent);
+  z-index: 3;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
 /* Out of the row, so that its place doesn't depend on how many bookmarks fit. */
 .bm-more {
   position: absolute;
@@ -2608,7 +2641,6 @@ button.pill:hover {
   max-height: 280px;
   margin-top: 8px;
   padding: 10px 12px;
-  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   background: var(--bg-surface);
   line-height: 1.5;

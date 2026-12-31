@@ -135,6 +135,7 @@ mod asset_minify {
     const CSS_FILES: &[&str] = &[
         "ui/shared/tokens.css",
         "ui/shared/motion.css",
+        "ui/shared/menus.css",
         "ui/chrome/styles.css",
         "ui/pages/pages.css",
         "ui/pages/settings.css",

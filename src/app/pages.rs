@@ -352,6 +352,15 @@ impl Browser {
                     &json!({ "type": "history", "query": text, "offset": offset, "entries": entries, "more": more }),
                 );
             }
+            Answer::BookmarkSnapshot(bookmarks, folders) => {
+                if self.bookmarks != bookmarks || self.bookmark_folders != folders {
+                    self.overlay.invalidate_bar();
+                }
+                self.bookmark_urls = bookmarks.iter().map(|b| b.url.clone()).collect();
+                self.bookmarks = bookmarks;
+                self.bookmark_folders = folders;
+                self.chrome_dirty = true;
+            }
             Answer::Bookmarks(mut list) => match target {
                 Some(QueryTarget::Page(tab, cap)) => {
                     for b in &mut list {
@@ -360,20 +369,23 @@ impl Browser {
                     self.send_to_page(
                         tab,
                         cap,
-                        &json!({ "type": "bookmarks", "items": list, "folders": self.bookmark_folders }),
+                        &json!({ "type": "bookmarks", "items": list, "folders": self.folders_with_colors() }),
                     );
                 }
                 _ => {
                     self.bookmark_urls = list.iter().map(|b| b.url.clone()).collect();
+                    if self.bookmarks != list { self.overlay.invalidate_bar(); }
                     self.bookmarks = list;
                     self.chrome_dirty = true;
                 }
             },
             Answer::BookmarkFolders(folders) => {
+                if self.bookmark_folders != folders { self.overlay.invalidate_bar(); }
                 self.bookmark_folders = folders.clone();
                 self.chrome_dirty = true;
                 if let Some(QueryTarget::Page(tab, cap)) = target {
-                    self.send_to_page(tab, cap, &json!({ "type": "bookmarkFolders", "folders": folders }));
+                    let items = self.folders_with_colors();
+                    self.send_to_page(tab, cap, &json!({ "type": "bookmarkFolders", "folders": items }));
                 }
             }
             Answer::Totals { blocked, memory_saved_bytes } => {
@@ -445,7 +457,7 @@ impl Browser {
             Answer::Bookmarked { .. } => {}
             Answer::Downloads(records) => {
                 self.stored_downloads = records;
-                match target {
+                        match target {
                     Some(QueryTarget::Page(tab, cap)) => self.send_downloads_page(tab, cap),
                     Some(QueryTarget::DownloadsPopover)
                         if self.overlay.panel == Some(super::overlay::PanelKind::Downloads) =>
@@ -483,13 +495,8 @@ impl Browser {
                 }
             }
             Answer::BookmarksChanged => {
-                if !self.is_private() {
-                    self.query(QueryTarget::BookmarkCache, Query::Bookmarks { text: String::new() });
-                    self.query(QueryTarget::BookmarkCache, Query::BookmarkFolders);
-                    for tab in self.tabs_showing(InternalPage::Bookmarks) {
-                        self.send_to_page(tab, Capability::Bookmarks, &json!({ "type": "bookmarksChanged" }));
-                    }
-                }
+                self.refresh_bookmarks();
+                self.tell_windows(News::Bookmarks);
             }
             Answer::Cleared(ok) => match target {
                 Some(QueryTarget::Clear) => self.clear_step_done(ok),
@@ -1317,6 +1324,7 @@ impl Browser {
             self.tell_windows(News::Downloads { cleared: true });
         }
         if clear_favicons {
+            self.overlay.invalidate_bar();
             self.favicon_keys.clear();
             for id in self.tabs.tabs().iter().map(|t| t.id).collect::<Vec<_>>() {
                 if let Some(t) = self.tabs.get_mut(id) {
@@ -1404,6 +1412,7 @@ impl Browser {
         if self.is_private() {
             return;
         }
+        self.overlay.invalidate_bar();
         self.bookmarks.clear();
         self.bookmark_urls.clear();
         self.chrome_dirty = true;
@@ -1433,6 +1442,7 @@ impl Browser {
         if self.clearing.is_some() {
             return;
         }
+        self.overlay.invalidate_bar();
         self.bookmarks.clear();
         self.bookmark_urls.clear();
         self.zoom_levels.clear();
@@ -1618,6 +1628,24 @@ impl Browser {
             return;
         }
         self.query(QueryTarget::Page(tab, cap), Query::LatestImportBatch);
+    }
+
+    pub(super) fn folders_with_colors(&self) -> serde_json::Value {
+        let mut data = json!(self.bookmark_folders);
+        if let Some(items) = data.as_array_mut() {
+            for (item, folder) in items.iter_mut().zip(&self.bookmark_folders) {
+                item["color"] = json!(self.folder_color(folder.id));
+            }
+        }
+        data
+    }
+
+    pub(super) fn refresh_bookmarks(&mut self) {
+        if self.is_private() { return; }
+        self.query(QueryTarget::BookmarkCache, Query::BookmarkSnapshot);
+        for tab in self.tabs_showing(InternalPage::Bookmarks) {
+            self.send_to_page(tab, Capability::Bookmarks, &json!({ "type": "bookmarksChanged" }));
+        }
     }
 
     pub(super) fn get_bookmark_folders(&mut self, tab: TabId, cap: Capability) {

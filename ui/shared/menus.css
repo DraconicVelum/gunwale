@@ -1,0 +1,206 @@
+#bar-popup,
+#panel[data-panel="contextMenu"] {
+  scrollbar-width: none;
+  overflow-anchor: none;
+}
+
+.menu-drop-marker {
+  position: fixed;
+  pointer-events: none;
+  z-index: 3;
+  height: 3px;
+  transform: translateY(-50%);
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+:where(#bar-popup, #panel) .menu-item.menu-drop-folder {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.row-popup {
+  position: fixed;
+  z-index: 4;
+  width: min(280px, 100vw);
+  overflow-y: auto;
+  padding: 4px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 4px 18px #0004;
+}
+
+.menu-scrollbar {
+  position: fixed;
+  width: 10px;
+  z-index: 2;
+  touch-action: none;
+  cursor: default;
+}
+
+.menu-thumb {
+  margin: 0 3px;
+  border-radius: var(--radius-pill);
+  background: var(--border-strong);
+}
+
+.menu-scrollbar:hover .menu-thumb,
+.menu-scrollbar:active .menu-thumb { background: var(--text-tertiary); }
+
+:where(#bar-popup, #panel) .row {
+  width: 100%;
+  min-height: 32px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--text-md);
+  text-align: left;
+}
+
+:where(#bar-popup, #panel) .row:hover {
+  background: var(--bg-hover);
+}
+
+:where(#bar-popup, #panel) .row.selected,
+:where(#bar-popup, #panel) .row:active {
+  background: var(--bg-active);
+}
+
+:where(#bar-popup, #panel) .row:disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+:where(#bar-popup, #panel) .row > .icon {
+  color: var(--text-secondary);
+}
+
+:where(#bar-popup, #panel) .site-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+}
+
+:where(#bar-popup, #panel) .site-icon img {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+}
+
+:where(#bar-popup, #panel) .mono {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-xs);
+  background: hsl(var(--hue, 220) 18% 26%);
+  color: #eef1f6;
+  font-size: 10px;
+  font-weight: var(--weight-semibold);
+  line-height: 16px;
+  text-align: center;
+}
+
+:root[data-polarity="light"] :where(#bar-popup, #panel) .mono {
+  background: hsl(var(--hue, 220) 32% 88%);
+  color: hsl(var(--hue, 220) 42% 28%);
+}
+
+/* ---------- Context menus ---------- */
+
+/* One highlight for pointer and keyboard, driven by overlay.js. */
+:where(#bar-popup, #panel) .menu-item.menu-dragging {
+  opacity: .5;
+  cursor: grabbing;
+}
+
+:where(#bar-popup, #panel) .menu-item:hover {
+  background: transparent;
+}
+
+:where(#bar-popup, #panel) .menu-item.selected,
+:where(#bar-popup, #panel) .menu-item.selected:active {
+  background: var(--bg-active);
+}
+
+:where(#bar-popup, #panel) .menu-item:focus-visible {
+  box-shadow: none;
+}
+
+:where(#bar-popup, #panel) .menu-item[aria-disabled="true"] {
+  opacity: 0.45;
+}
+
+:where(#bar-popup, #panel) .menu-item.is-danger,
+:where(#bar-popup, #panel) .menu-item.is-danger .menu-icon {
+  color: var(--danger);
+}
+
+:where(#bar-popup, #panel) .menu-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+}
+
+:where(#bar-popup, #panel) .menu-label {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 0;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+/* A page can have a very long name; the tooltip has all of it. */
+:where(#bar-popup, #panel) .is-site .menu-label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+:where(#bar-popup, #panel) .menu-shortcut {
+  flex: none;
+  margin-left: 6px;
+  color: var(--text-tertiary);
+  font-size: var(--text-sm);
+}
+
+:where(#bar-popup, #panel) .menu-item[aria-disabled="true"] .menu-shortcut {
+  color: inherit;
+}
+
+:where(#bar-popup, #panel) .menu-item > .icon {
+  margin-right: -2px;
+}
+
+:where(#bar-popup, #panel) .menu-item[aria-expanded="true"] > .icon {
+  transform: rotate(90deg);
+}
+
+:where(#bar-popup, #panel) .menu-sep {
+  height: 1px;
+  flex: none;
+  margin: 4px 10px;
+  background: var(--border-subtle);
+}
+
+:where(#bar-popup, #panel) .submenu {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  padding-left: 26px;
+}
+
+:where(#bar-popup, #panel) .submenu .submenu {
+  padding-left: 14px;
+}

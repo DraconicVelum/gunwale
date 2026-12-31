@@ -77,6 +77,7 @@ pub(super) struct OverlayState {
     pub panel: Option<PanelKind>,
     /// Where the panel goes (height comes from the page).
     anchor: Option<LogicalRect>,
+    menu_origin: (f64, f64),
     /// Horizontal offset (px from right edge) of the caret pointer for anchored popovers.
     caret_right: f64,
     last_height: f64,
@@ -96,6 +97,13 @@ pub(super) struct OverlayState {
     /// The menu open last, when it was one of the bookmarks bar: which folder, or `None` for the rest
     /// of the bar.
     bar_menu: Option<Option<i64>>,
+    /// New Tab shares its view with the toolbar, so it can host the dropdown itself.
+    inline_bar: bool,
+    drag_open: bool,
+    /// Only commands from the menu generated for this bookmark may be invoked.
+    pub(super) row_actions: Vec<serde_json::Value>,
+    /// Menus delivered to this overlay document, or its pending first menu. Only the DOM holds the rows.
+    bar_cache: std::collections::HashSet<String>,
     /// Where the suggestion list goes (under the address bar).
     anchor_hint: Option<LogicalRect>,
     /// The tab that the hover card is about.
@@ -112,6 +120,14 @@ pub(super) struct OverlayState {
 }
 
 impl OverlayState {
+    pub(super) fn is_bookmark_dropdown(&self) -> bool {
+        self.panel == Some(PanelKind::ContextMenu) && self.bar_menu.is_some()
+    }
+
+    pub(super) fn invalidate_bar(&mut self) {
+        self.bar_cache.clear();
+    }
+
     /// Whether to re-render now. While the overlay page loads the request waits: what the panel
     /// shows first was collected before the data that changed.
     fn take_refresh(&mut self) -> bool {
@@ -181,22 +197,41 @@ impl Browser {
             return;
         }
         match self.views.ensure_overlay(false) {
-            Ok(true) => self.overlay.ready = false,
+            Ok(true) => {
+                self.overlay.ready = false;
+                self.overlay.invalidate_bar();
+            }
             Ok(false) => {}
             Err(e) => tracing::debug!("could not prepare the overlay: {e}"),
         }
     }
 
     pub(super) fn show_panel(&mut self, kind: PanelKind, anchor: LogicalRect, mut content: serde_json::Value) {
+        if self.overlay.inline_bar { self.hide_overlay(); }
         match self.views.ensure_overlay(true) {
-            Ok(true) => self.overlay.ready = false,
+            Ok(true) => {
+                self.overlay.ready = false;
+                self.overlay.invalidate_bar();
+            }
             Ok(false) => {}
             Err(e) => {
                 tracing::error!("could not create the overlay: {e}");
                 return;
             }
         }
+        if let Some(key) = content["barKey"].as_str() {
+            // While loading only the last pending panel will reach the view.
+            if !self.overlay.ready { self.overlay.invalidate_bar(); }
+            self.overlay.bar_cache.insert(key.to_owned());
+        }
         let prev_kind = self.overlay.panel;
+        if kind != PanelKind::ContextMenu {
+            self.overlay.bar_menu = None;
+        }
+        if prev_kind != Some(kind) && (prev_kind == Some(PanelKind::ContextMenu) || kind == PanelKind::ContextMenu) {
+            let open = kind == PanelKind::ContextMenu;
+            self.views.eval_chrome(&format!("window.mb && window.mb.contextMenu({open});"));
+        }
         if prev_kind != Some(kind) {
             // Hide the previous panel until the new one reports its size.
             self.views.hide_overlay();
@@ -215,6 +250,9 @@ impl Browser {
         }
         // The page lays the panel out at this width before the view is
         // placed, so the height it reports is the final one.
+        if content["barKey"].is_string() {
+            content["availableHeight"] = json!((self.views.window_size().1 - anchor.y - MARGIN).max(40.0));
+        }
         content["width"] = json!(anchor.width);
         content["appearance"] = self.appearance_payload();
         let js = format!("window.ov && window.ov.show({content});");
@@ -268,14 +306,53 @@ impl Browser {
         if !was_visible {
             self.overlay.opened_at = Some(Instant::now());
         }
-        self.views.show_overlay(rect, focus && !was_visible);
+        self.overlay.menu_origin = (rect.x, rect.y);
+        let radius = if kind == PanelKind::ContextMenu {
+            match self.config.appearance.corner_style {
+                crate::config::CornerStyle::Sharp => 0,
+                crate::config::CornerStyle::Subtle => 3,
+                crate::config::CornerStyle::Balanced => 6,
+                crate::config::CornerStyle::Rounded => 9,
+            }
+        } else { 0 };
+        self.views.show_overlay(rect, focus && !was_visible && !self.overlay.drag_open, radius);
+    }
+
+    pub(super) fn menu_position(&self, x: f64, y: f64) -> (f64, f64) {
+        (self.overlay.menu_origin.0 + x, self.overlay.menu_origin.1 + y)
     }
 
     pub(super) fn show_context_menu(&mut self, x: f64, y: f64, items: serde_json::Value) {
         if !(x.is_finite() && y.is_finite()) {
             return;
         }
+        if self.overlay.is_bookmark_dropdown() {
+            let mut items = items;
+            self.overlay.row_actions.clear();
+            fn index_actions(items: &mut serde_json::Value, actions: &mut Vec<serde_json::Value>) {
+                let Some(rows) = items.as_array_mut() else { return };
+                for row in rows {
+                    if row["action"].is_string() && row["disabled"] != true {
+                        row["rowAction"] = json!(actions.len());
+                        actions.push(row.clone());
+                    }
+                    if let Some(sub) = row.get_mut("submenu") { index_actions(sub, actions); }
+                }
+            }
+            index_actions(&mut items, &mut self.overlay.row_actions);
+            if self.overlay.inline_bar {
+                self.views.eval_chrome(&format!("window.mbBarMenu.rowMenu({items},{x},{y});"));
+            } else {
+                let (left, top) = self.overlay.menu_origin;
+                self.views.eval_overlay(&format!("window.ov.rowMenu({items},{},{});", x-left, y-top));
+            }
+            return;
+        }
         self.overlay.bar_menu = None;
+        self.show_menu_at(x, y, json!({"panel":"contextMenu", "items":items}));
+    }
+
+    fn show_menu_at(&mut self, x: f64, y: f64, content: serde_json::Value) {
         let (w, h) = self.views.window_size();
         let width = CONTEXT_MENU_WIDTH.min((w - 2.0 * MARGIN).max(160.0));
         let anchor = LogicalRect {
@@ -284,14 +361,14 @@ impl Browser {
             width,
             height: 0.0,
         };
-        self.show_panel(
-            PanelKind::ContextMenu,
-            anchor,
-            json!({
-                "panel": "contextMenu",
-                "items": items,
-            }),
-        );
+        self.show_panel(PanelKind::ContextMenu, anchor, content);
+    }
+
+    pub(super) fn dismiss_context_menu(&mut self) {
+        if self.overlay.panel != Some(PanelKind::ContextMenu) { return; }
+        // An actual press is conclusive even during the WebView focus handoff.
+        self.overlay.bar_menu = None;
+        self.hide_overlay();
     }
 
     pub(super) fn top_right_anchor(&self, target_width: f64) -> LogicalRect {
@@ -407,7 +484,7 @@ impl Browser {
                 self.overlay.anchor = Some(anchor);
                 if self.views.overlay_visible() {
                     let rect = LogicalRect { height: self.overlay.last_height.max(1.0), ..anchor };
-                    self.views.show_overlay(rect, false);
+                    self.views.show_overlay(rect, false, 0);
                 }
             }
             Some(_) => self.hide_overlay(),
@@ -433,11 +510,17 @@ impl Browser {
         let Some(kind) = self.overlay.panel.take() else { return };
         self.overlay.closed = Some((kind, Instant::now()));
         self.overlay.opened_at = None;
+        self.overlay.row_actions.clear();
+        self.overlay.drag_open = false;
         self.overlay.anchor = None;
         self.overlay.pending = None;
-        self.views.hide_overlay();
         self.quiet_tooltips(false);
-        self.views.eval_overlay("window.ov && window.ov.hide();");
+        if std::mem::take(&mut self.overlay.inline_bar) {
+            self.views.eval_chrome("window.mbBarMenu && window.mbBarMenu.hide();");
+        } else {
+            self.views.hide_overlay();
+            self.views.eval_overlay("window.ov && window.ov.hide();");
+        }
         match kind {
             PanelKind::Find => self.close_find_highlights(),
             PanelKind::Suggestions => {
@@ -450,7 +533,10 @@ impl Browser {
             PanelKind::Downloads | PanelKind::Shield | PanelKind::Bookmark | PanelKind::TimeMachine => {
                 self.chrome_dirty = true;
             }
-            PanelKind::ContextMenu => platform::close_page_menu(),
+            PanelKind::ContextMenu => {
+                self.views.eval_chrome("window.mb && window.mb.contextMenu(false);");
+                platform::close_page_menu();
+            }
             _ => {}
         }
     }
@@ -889,10 +975,11 @@ impl Browser {
         }
         self.storage.send(Job::AddBookmark { url: url.to_string(), title: title.to_string() });
         if self.bookmark_urls.insert(url.to_string()) {
+            self.overlay.invalidate_bar();
             let favicon = crate::favicons::origin_of(url).and_then(|o| self.favicon_keys.get(&o).cloned());
             self.bookmarks.insert(
                 0,
-                Bookmark { url: url.to_string(), title: title.to_string(), added_at: unix_now(), favicon, folder_id: None },
+                Bookmark { url: url.to_string(), title: title.to_string(), added_at: unix_now(), favicon, folder_id: None, bar_position: None },
             );
         }
         self.chrome_dirty = true;
@@ -970,7 +1057,19 @@ impl Browser {
 
     /// A click on a folder of the bookmarks bar, or on the button for what didn't fit there.
     pub(super) fn on_bookmarks_menu(&mut self, folder: Option<i64>, from: usize, act: FolderAct, x: f64, y: f64) {
-        if !self.is_normal() || folder.is_some_and(|id| self.bookmark_folders.iter().all(|f| f.id != id)) {
+        if !x.is_finite() || !y.is_finite() || !self.is_normal()
+            || folder.is_some_and(|id| self.bookmark_folders.iter().all(|f| f.id != id))
+        {
+            return;
+        }
+        if act == FolderAct::Switch
+            && (!self.overlay.is_bookmark_dropdown()
+                || self.overlay.bar_menu == Some(None)
+                || self.overlay.bar_menu == Some(folder)
+                || self.overlay.drag_open
+                || !self.overlay.row_actions.is_empty()
+                || folder.is_none())
+        {
             return;
         }
         match (act, folder) {
@@ -986,28 +1085,119 @@ impl Browser {
                         "disabled": count == 0,
                     },
                     { "type": "separator" },
+                    self.folder_palette(id),
                     { "label": text("contextMenu.manageBookmarks"), "action": "manageBookmarks" },
                 ]);
                 self.show_context_menu(x, y, items);
             }
             _ => {
-                // The click that closed this menu was on its own button.
-                let just_closed = |(kind, at): (PanelKind, Instant)| {
-                    kind == PanelKind::ContextMenu && at.elapsed() < REOPEN_GUARD
-                };
-                if self.overlay.bar_menu.take() == Some(folder) && self.overlay.closed.is_some_and(just_closed) {
-                    return;
-                }
-                let items = match folder {
-                    Some(id) => self.folder_items(id),
-                    None => {
-                        let bar = bookmarks_bar::on_bar(&self.bookmark_folders, &self.bookmarks);
-                        bar.skip(from).map(|entry| self.bookmark_item(&entry)).collect()
+                if self.overlay.bar_menu == Some(folder) {
+                    if self.overlay.panel == Some(PanelKind::ContextMenu) {
+                        if act == FolderAct::Drag { return; }
+                        self.dismiss_context_menu();
+                        return;
                     }
-                };
-                self.show_context_menu(x, y, json!(items));
+                    // A blur may have closed it before the button's click reached us.
+                    if act != FolderAct::Drag && self.overlay.closed.is_some_and(|(kind, at)| {
+                        kind == PanelKind::ContextMenu && at.elapsed() < REOPEN_GUARD
+                    }) {
+                        self.overlay.bar_menu = None;
+                        return;
+                    }
+                }
+                self.overlay.row_actions.clear();
+                let inline = self.tabs.active().is_some_and(|tab| is_new_tab(&tab.url) && !self.views.has_view(tab.id));
+                let mut key = folder.map_or_else(|| format!("overflow:{from}"), |id| format!("folder:{id}"));
+                if inline { key.insert_str(0, "inline:"); }
+                let dragging = act == FolderAct::Drag;
+                let mut content = json!({"panel":"contextMenu", "barKey":key, "dragging":dragging});
+                if (!inline && !self.overlay.ready) || !self.overlay.bar_cache.contains(&key) {
+                    if self.overlay.bar_cache.len() >= 8 { self.overlay.invalidate_bar(); }
+                    content["resetBar"] = json!(self.overlay.bar_cache.is_empty());
+                    let items = match folder {
+                        Some(id) => self.folder_items(id),
+                        None => bookmarks_bar::on_bar(&self.bookmark_folders, &self.bookmarks)
+                            .skip(from).map(|entry| self.bookmark_item(&entry)).collect(),
+                    };
+                    content["items"] = json!(items);
+                }
+                if inline {
+                    if self.overlay.panel.is_some() && !self.overlay.inline_bar {
+                        self.hide_overlay();
+                    }
+                    self.overlay.inline_bar = true;
+                    self.overlay.panel = Some(PanelKind::ContextMenu);
+                    self.overlay.opened_at = Some(Instant::now());
+                    self.overlay.bar_cache.insert(key);
+                    self.views.eval_chrome(&format!(
+                        "window.mb.contextMenu(true);window.mbBarMenu.show({content},{x},{y});"
+                    ));
+                } else {
+                    self.show_menu_at(x, y, content);
+                }
                 self.overlay.bar_menu = Some(folder);
+                self.overlay.drag_open = dragging;
             }
+        }
+    }
+
+    pub(super) fn folder_color(&self, id: i64) -> Option<&'static str> {
+        self.config.folder_colors.get(&id).map(|c| c.as_str())
+    }
+
+    pub(super) fn folder_palette(&self, id: i64) -> serde_json::Value {
+        let lang = &self.config.language;
+        let current = self.folder_color(id);
+        let mut choices = vec![json!({
+            "label": crate::i18n::t(lang, "contextMenu.folderTheme"),
+            "action": "folderColor", "value": format!("{id}:theme"),
+            "color": "theme", "checked": current.is_none()
+        })];
+        for color in crate::tabs::TabGroupColor::ALL {
+            let key = color.as_str();
+            choices.push(json!({
+                "label": crate::i18n::t(lang, &format!("overlay.colors.{key}")),
+                "action": "folderColor", "value": format!("{id}:{key}"),
+                "color": key, "checked": current == Some(key)
+            }));
+        }
+        json!({"label": crate::i18n::t(lang, "contextMenu.groupColor"), "icon":"palette", "clickOnly":true, "submenu": choices})
+    }
+
+    pub(super) fn preview_bookmark_drop(&self, item: bookmarks_bar::BarItem, x: f64, y: f64, phase: &str) {
+        if self.overlay.inline_bar || !self.overlay.drag_open || !self.overlay.is_bookmark_dropdown()
+            || !x.is_finite() || !y.is_finite() || !matches!(phase, "move" | "drop" | "cancel")
+        {
+            return;
+        }
+        let (left, top) = self.overlay.menu_origin;
+        let item = json!(item);
+        self.views.eval_overlay(&format!("window.ov.dragMenu({item},{},{},{phase:?});",x-left,y-top));
+    }
+
+    pub(super) fn overflow_drag(&self, item: bookmarks_bar::BarItem, x: f64, y: f64, phase: &str) {
+        if self.overlay.inline_bar || !self.overlay.is_bookmark_dropdown()
+            || !matches!(phase, "move" | "drop" | "cancel")
+            || !x.is_finite() || !y.is_finite()
+        {
+            return;
+        }
+        let (x, y) = self.menu_position(x, y);
+        let item = json!(item);
+        self.views.eval_chrome(&format!("window.mb.overflowDrag({item},{x},{y},{phase:?});"));
+    }
+
+    pub(super) fn bookmark_children(&self, id: i64, inline: bool) {
+        if self.overlay.inline_bar != inline || !self.overlay.is_bookmark_dropdown()
+            || !self.bookmark_folders.iter().any(|f| f.id == id)
+        {
+            return;
+        }
+        let items = json!(self.folder_items(id));
+        if inline {
+            self.views.eval_chrome(&format!("window.mbBarMenu.bookmarkChildren({id}, {items});"));
+        } else {
+            self.views.eval_overlay(&format!("window.ov.bookmarkChildren({id}, {items});"));
         }
     }
 
@@ -1024,7 +1214,7 @@ impl Browser {
 
     fn bookmark_item(&self, entry: &Entry) -> serde_json::Value {
         match entry {
-            Entry::Folder(f) => json!({ "label": f.name, "folder": f.id, "submenu": self.folder_items(f.id) }),
+            Entry::Folder(f) => json!({ "label": f.name, "folder": f.id, "color": self.folder_color(f.id), "submenu": [] }),
             Entry::Bookmark(b) => json!({
                 "label": if b.title.is_empty() { &b.url } else { &b.title },
                 "action": "openBookmark",
@@ -1106,6 +1296,7 @@ impl Browser {
         }
         self.storage.send(Job::RemoveBookmark { url: url.to_string() });
         self.bookmark_urls.remove(url);
+        self.overlay.invalidate_bar();
         self.bookmarks.retain(|b| b.url != url);
         self.chrome_dirty = true;
     }

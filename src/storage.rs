@@ -76,6 +76,8 @@ pub struct Bookmark {
     pub favicon: Option<String>,
     #[serde(default)]
     pub folder_id: Option<i64>,
+    #[serde(skip)]
+    pub bar_position: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,6 +91,8 @@ pub struct BookmarkFolder {
     /// It came from another browser or a file.
     #[serde(default)]
     pub imported: bool,
+    #[serde(skip)]
+    pub bar_position: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -541,6 +545,14 @@ impl Store {
                 return Err(e);
             }
         }
+        // A shared order for folders and links on the bar. Old profiles keep their original order.
+        let tx = self.conn.unchecked_transaction()?;
+        for table in ["bookmarks", "bookmark_folders"] {
+            if !self.has_column(table, "bar_position")? {
+                tx.execute(&format!("ALTER TABLE {table} ADD COLUMN bar_position INTEGER"), [])?;
+            }
+        }
+        tx.commit()?;
         Ok(())
     }
 
@@ -735,6 +747,77 @@ impl Store {
         Ok(n > 0)
     }
 
+    fn reorder_bar(&self, item: &crate::bookmarks_bar::BarItem, target: &crate::bookmarks_bar::BarTarget) -> rusqlite::Result<()> {
+        use crate::bookmarks_bar::{BarItem, BarTarget, Entry, inside, is_bar, on_bar};
+        let tx = self.conn.unchecked_transaction()?;
+        let folders = self.list_bookmark_folders();
+        let bookmarks = self.bookmarks("")?;
+        let find = |key: &BarItem| match key {
+            BarItem::Folder(id) => folders.iter().find(|f| f.id == *id && !is_bar(f)).map(Entry::Folder),
+            BarItem::Bookmark(url) => bookmarks.iter().find(|b| b.url == *url).map(Entry::Bookmark),
+        };
+        let Some(moved) = find(item) else { return Ok(()) };
+        let root = on_bar(&folders, &bookmarks).collect::<Vec<_>>();
+        let is_root = |key: &BarItem| root.iter().any(|e| e.matches(key));
+        let parent = match target {
+            BarTarget::Before(next) | BarTarget::After(next) => {
+                if item == next { return Ok(()); }
+                let Some(anchor) = find(next) else { return Ok(()) };
+                if is_root(next) { None } else { anchor.parent() }
+            }
+            BarTarget::End => None,
+            BarTarget::Into(id) => {
+                if !folders.iter().any(|f| f.id == *id && !is_bar(f)) { return Ok(()); }
+                Some(*id)
+            }
+        };
+        // A folder cannot become its own ancestor, even after a concurrent move.
+        let mut ancestor = parent;
+        for _ in 0..folders.len() {
+            let Some(id) = ancestor else { break };
+            if item == &BarItem::Folder(id) { return Ok(()); }
+            let Some(folder) = folders.iter().find(|f| f.id == id) else { return Ok(()) };
+            ancestor = folder.parent_id;
+        }
+        if ancestor.is_some() { return Ok(()); }
+        let mut siblings = match parent {
+            Some(id) => inside(&folders, &bookmarks, id).collect::<Vec<_>>(),
+            None => root,
+        };
+        let from = siblings.iter().position(|e| e.matches(item));
+        if let Some(index) = from { siblings.remove(index); }
+        let to = match target {
+            BarTarget::Before(next) | BarTarget::After(next) => {
+                let Some(index) = siblings.iter().position(|e| e.matches(next)) else { return Ok(()) };
+                index + usize::from(matches!(target, BarTarget::After(_)))
+            }
+            BarTarget::End | BarTarget::Into(_) => siblings.len(),
+        };
+        if from == Some(to) { return Ok(()); }
+        if from.is_none() {
+            match moved {
+                Entry::Folder(f) => tx.execute(
+                    "UPDATE bookmark_folders SET parent_id=?2, bar_position=NULL,
+                     position=(SELECT COALESCE(MAX(position),0)+1 FROM bookmark_folders WHERE parent_id IS ?2)
+                     WHERE id=?1", params![f.id, parent])?,
+                Entry::Bookmark(b) => tx.execute(
+                    "UPDATE bookmarks SET folder_id=?2, bar_position=NULL,
+                     position=(SELECT COALESCE(MAX(position),0)+1 FROM bookmarks WHERE folder_id IS ?2)
+                     WHERE url=?1", params![b.url, parent])?,
+            };
+        }
+        siblings.insert(to, moved);
+        for (index, entry) in siblings.iter().enumerate() {
+            let position = index as i64;
+            if entry.bar_position() == Some(position) && !entry.matches(item) { continue; }
+            match entry {
+                Entry::Folder(f) => tx.execute("UPDATE bookmark_folders SET bar_position=?2 WHERE id=?1", params![f.id, position])?,
+                Entry::Bookmark(b) => tx.execute("UPDATE bookmarks SET bar_position=?2 WHERE url=?1", params![b.url, position])?,
+            };
+        }
+        tx.commit()
+    }
+
     pub fn bookmark_id_by_url(&self, url: &str) -> Option<i64> {
         self.conn.query_row("SELECT id FROM bookmarks WHERE url = ?1", params![url], |r| r.get(0)).ok()
     }
@@ -758,10 +841,11 @@ impl Store {
     pub fn bookmarks(&self, query: &str) -> rusqlite::Result<Vec<Bookmark>> {
         let (found, text) = search(query.trim(), ["url", "title"]);
         let mut stmt = self.conn.prepare_cached(&format!(
-            "SELECT url, title, added_at, folder_id FROM bookmarks WHERE {found} ORDER BY position ASC"
+            "SELECT url, title, added_at, folder_id, bar_position FROM bookmarks WHERE ({found})
+             ORDER BY position ASC, id ASC"
         ))?;
         let rows = stmt.query_map(params![text], |r| {
-            Ok(Bookmark { url: r.get(0)?, title: r.get(1)?, added_at: r.get(2)?, favicon: None, folder_id: r.get(3)? })
+            Ok(Bookmark { url: r.get(0)?, title: r.get(1)?, added_at: r.get(2)?, favicon: None, folder_id: r.get(3)?, bar_position: r.get(4)? })
         })?;
         let mut out = rows.collect::<rusqlite::Result<Vec<_>>>()?;
         let icons = self.all_favicon_keys()?;
@@ -775,7 +859,7 @@ impl Store {
 
     pub fn list_bookmark_folders(&self) -> Vec<BookmarkFolder> {
         let mut stmt = match self.conn.prepare_cached(
-            "SELECT id, name, parent_id, position, is_toolbar, import_batch_id IS NOT NULL
+            "SELECT id, name, parent_id, position, is_toolbar, import_batch_id IS NOT NULL, bar_position
              FROM bookmark_folders
              ORDER BY parent_id IS NOT NULL ASC, parent_id ASC, position ASC, id ASC",
         ) {
@@ -793,6 +877,7 @@ impl Store {
                 position: r.get(3)?,
                 is_toolbar: r.get::<_, i64>(4)? != 0,
                 imported: r.get(5)?,
+                bar_position: r.get(6)?,
             })
         }) {
             Ok(r) => r,
@@ -885,6 +970,7 @@ impl Store {
                 position,
                 is_toolbar,
                 imported: false,
+                bar_position: None,
             }),
             Err(e) => {
                 tracing::warn!("create_bookmark_folder failed for '{trimmed}': {e}");
@@ -909,13 +995,13 @@ impl Store {
 
     pub fn move_bookmark_to_folder(&self, id: i64, folder_id: Option<i64>) -> bool {
         self.conn
-            .execute("UPDATE bookmarks SET folder_id = ?2 WHERE id = ?1", params![id, folder_id])
+            .execute("UPDATE bookmarks SET folder_id = ?2, bar_position=NULL WHERE id = ?1", params![id, folder_id])
             .is_ok_and(|n| n > 0)
     }
 
     pub fn move_bookmark_url_to_folder(&self, url: &str, folder_id: Option<i64>) -> bool {
         self.conn
-            .execute("UPDATE bookmarks SET folder_id = ?2 WHERE url = ?1", params![url, folder_id])
+            .execute("UPDATE bookmarks SET folder_id = ?2, bar_position=NULL WHERE url = ?1", params![url, folder_id])
             .is_ok_and(|n| n > 0)
     }
 
@@ -1836,6 +1922,7 @@ impl Store {
 pub type Tag = u64;
 
 pub enum Query {
+    BookmarkSnapshot,
     History {
         text: String,
         limit: usize,
@@ -1880,6 +1967,7 @@ pub enum Answer {
         entries: Vec<HistoryEntry>,
     },
     Bookmarks(Vec<Bookmark>),
+    BookmarkSnapshot(Vec<Bookmark>, Vec<BookmarkFolder>),
     Suggest {
         text: String,
         items: Vec<Suggestion>,
@@ -1936,6 +2024,7 @@ type FaviconResponder = Box<dyn FnOnce(Option<(String, Vec<u8>)>) + Send>;
 type FileResponder = Box<dyn FnOnce(Option<Vec<u8>>) + Send>;
 
 pub enum Job {
+    ReorderBar { item: crate::bookmarks_bar::BarItem, target: crate::bookmarks_bar::BarTarget },
     RecordVisit {
         url: String,
         title: String,
@@ -2225,6 +2314,7 @@ fn handle(
                     let entries = store.history(&text, limit, offset)?;
                     Answer::History { text, offset, entries }
                 }
+                Query::BookmarkSnapshot => Answer::BookmarkSnapshot(store.bookmarks("")?, store.list_bookmark_folders()),
                 Query::Bookmarks { text } => Answer::Bookmarks(store.bookmarks(&text)?),
                 Query::Suggest { text, limit, inline } => {
                     let items = store.suggest(&text, limit)?;
@@ -2313,6 +2403,10 @@ fn handle(
             }
             // Without an answer the page would wait for ever, and nothing could be cleared again.
             sink(StorageEvent { tag, answer: Answer::Cleared(cleared.is_ok()) });
+        }
+        Job::ReorderBar { item, target } => {
+            store.reorder_bar(&item, &target)?;
+            sink(StorageEvent { tag: 0, answer: Answer::BookmarksChanged });
         }
         Job::CreateBookmarkFolder { tag, name, parent_id, is_toolbar } => {
             let _ = store.create_bookmark_folder(&name, parent_id, is_toolbar);
@@ -2989,6 +3083,49 @@ mod tests {
         let s2 = Store::open(&path).unwrap();
         assert_eq!(s2.bookmarks("").unwrap().len(), 1);
         assert_eq!(s2.history_count().unwrap(), 1);
+    }
+
+    #[test]
+    fn drag_order_and_folder_boundaries_are_persisted() {
+        use crate::bookmarks_bar::{BarItem, BarTarget, Entry, on_bar};
+        let store = Store::open_in_memory().unwrap();
+        let a = store.create_bookmark_folder("A", None, true).unwrap().id;
+        let b = store.create_bookmark_folder("B", None, true).unwrap().id;
+        let url = "https://a.example/";
+        store.add_bookmark(url, "Site", 1).unwrap();
+        let site = BarItem::Bookmark(url.into());
+        let order = || {
+            let folders = store.list_bookmark_folders();
+            let links = store.bookmarks("").unwrap();
+            on_bar(&folders, &links).map(|entry| match entry {
+                Entry::Folder(f) => BarItem::Folder(f.id),
+                Entry::Bookmark(link) => BarItem::Bookmark(link.url.clone()),
+            }).collect::<Vec<_>>()
+        };
+        store.reorder_bar(&site, &BarTarget::Before(BarItem::Folder(b))).unwrap();
+        assert_eq!(order(), [BarItem::Folder(a), site.clone(), BarItem::Folder(b)]);
+        store.reorder_bar(&BarItem::Folder(a), &BarTarget::End).unwrap();
+        store.reorder_bar(&site, &BarTarget::Before(BarItem::Folder(999))).unwrap();
+        assert_eq!(order(), [site.clone(), BarItem::Folder(b), BarItem::Folder(a)]);
+        store.reorder_bar(&BarItem::Folder(b), &BarTarget::Into(b)).unwrap();
+        store.reorder_bar(&site, &BarTarget::Into(a)).unwrap();
+        store.reorder_bar(&BarItem::Folder(b), &BarTarget::Into(a)).unwrap();
+        store.reorder_bar(&BarItem::Folder(a), &BarTarget::Into(b)).unwrap();
+        assert_eq!(order(), [BarItem::Folder(a)]);
+        assert_eq!(store.bookmarks("").unwrap()[0].folder_id, Some(a));
+        assert_eq!(store.list_bookmark_folders()[1].parent_id, Some(a));
+        store.reorder_bar(&site, &BarTarget::Before(BarItem::Folder(a))).unwrap();
+        store.reorder_bar(&BarItem::Folder(b), &BarTarget::End).unwrap();
+        assert_eq!(order(), [site.clone(), BarItem::Folder(a), BarItem::Folder(b)]);
+        assert_eq!(store.bookmarks("").unwrap()[0].folder_id, None);
+        assert!(store.list_bookmark_folders().iter().all(|f| f.parent_id.is_none()));
+        store.reorder_bar(&BarItem::Folder(b), &BarTarget::Into(a)).unwrap();
+        store.reorder_bar(&site, &BarTarget::Before(BarItem::Folder(b))).unwrap();
+        assert_eq!(store.bookmarks("").unwrap()[0].folder_id, Some(a));
+        store.reorder_bar(&site, &BarTarget::Into(b)).unwrap();
+        assert_eq!(store.bookmarks("").unwrap()[0].folder_id, Some(b));
+        store.reorder_bar(&BarItem::Folder(a), &BarTarget::Into(b)).unwrap();
+        assert_eq!(order(), [BarItem::Folder(a)]);
     }
 
     #[test]

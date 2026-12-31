@@ -262,6 +262,7 @@ pub fn to_load_url(display: &str) -> String {
 
 const TOKENS_CSS: Packed = packed!("ui/shared/tokens.css");
 const MOTION_CSS: Packed = packed!("ui/shared/motion.css");
+const MENUS_CSS: Packed = packed!("ui/shared/menus.css");
 const COMMON_JS: Packed = packed!("ui/shared/common.js");
 const NEW_TAB_JS: Packed = packed!("ui/shared/newtab.js");
 const CHROME_HTML: Packed = packed!("ui/chrome/index.html");
@@ -430,9 +431,10 @@ fn asset(page: Option<InternalPage>, path: &str, lang: &str) -> Option<(Cow<'sta
         "/shared/notfound.js" => Some((NOT_FOUND_JS, JS)),
         "/shared/tokens.css" => Some((TOKENS_CSS, CSS)),
         "/shared/motion.css" => Some((MOTION_CSS, CSS)),
+        "/shared/menus.css" => Some((MENUS_CSS, CSS)),
+        "/shared/lists.js" => Some((LISTS_JS, JS)),
         "/shared/common.js" => Some((COMMON_JS, JS)),
         "/shared/newtab.js" => Some((NEW_TAB_JS, JS)),
-        "/shared/lists.js" => Some((LISTS_JS, JS)),
         _ => None,
     };
     if let Some((file, mime)) = shared {
@@ -443,6 +445,7 @@ fn asset(page: Option<InternalPage>, path: &str, lang: &str) -> Option<(Cow<'sta
         (InternalPage::Chrome, "/" | "/index.html") => Some((CHROME_HTML, HTML)),
         (InternalPage::Chrome, "/styles.css") => Some((CHROME_CSS, CSS)),
         (InternalPage::Chrome, "/app.js") => Some((CHROME_JS, JS)),
+        (InternalPage::Chrome, "/menu.js") => Some((OVERLAY_JS, JS)),
         (InternalPage::Chrome, "/ntp.js") => Some((CHROME_NTP_JS, JS)),
         (InternalPage::Overlay, "/" | "/index.html") => Some((OVERLAY_HTML, HTML)),
         (InternalPage::Overlay, "/overlay.css") => Some((OVERLAY_CSS, CSS)),
@@ -791,6 +794,7 @@ mod tests {
             ("chrome/ntp.js", CHROME_NTP_JS),
             ("overlay/index.html", OVERLAY_HTML),
             ("overlay/overlay.js", OVERLAY_JS),
+            ("shared/menus.css", MENUS_CSS),
             ("pages/settings.html", SETTINGS_HTML),
             ("pages/about.html", ABOUT_HTML),
             ("pages/settings.js", SETTINGS_JS),

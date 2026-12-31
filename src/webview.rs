@@ -246,6 +246,8 @@ impl Drop for ViewLoads {
 
 struct Overlay {
     view: WebView,
+    #[cfg(windows)]
+    radius: i32,
     bounds: Cell<Rect>,
     visible: bool,
     hidden_since: Instant,
@@ -1593,6 +1595,8 @@ impl Views {
         self.engine.watch_keys(&view);
         self.overlay = Some(Overlay {
             view,
+            #[cfg(windows)]
+            radius: 0,
             bounds: Cell::default(),
             visible: false,
             hidden_since: Instant::now(),
@@ -1604,7 +1608,7 @@ impl Views {
     }
 
     /// Place the overlay (logical pixels) and show it above everything else.
-    pub fn show_overlay(&mut self, rect: LogicalRect, focus: bool) {
+    pub fn show_overlay(&mut self, rect: LogicalRect, focus: bool, radius: u32) {
         let scale = self.window.scale_factor();
         let (w, h) = window_logical_size(&self.window);
         let Some(o) = &mut self.overlay else { return };
@@ -1617,6 +1621,16 @@ impl Views {
             size: PhysicalSize::new((width * scale).round() as u32, (height * scale).round() as u32).into(),
         };
         o.wake();
+        #[cfg(windows)]
+        {
+            let radius = (f64::from(radius) * scale).round() as i32;
+            if o.radius != radius || (radius != 0 && o.bounds.get().size != bounds.size) {
+                platform::round_overlay(&o.view, (width * scale).round() as i32, (height * scale).round() as i32, radius);
+                o.radius = radius;
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = radius;
         place(&o.view, &o.bounds, bounds);
         if !o.visible {
             let _ = o.view.set_visible(true);
