@@ -237,6 +237,26 @@ Connection: close
         check("and is in no tab itself", &told["current"].to_string(), "\"undefined\"");
         // The files of a folder are never changed, so its background only knows what the engine says.
         check("the background answers", &told["background"].is_string().to_string(), "true");
+        // Exercise the extension lifecycle on the website profile, as in PR #76.
+        drop(popup);
+        let mut change = |step: EngineStep, name: &str, expected: Option<bool>| {
+            let (tx, rx) = mpsc::channel();
+            platform::change_extension(&site, step, move |ok| {
+                let _ = tx.send(ok);
+            });
+            let result = wait_for(Duration::from_secs(10), || rx.try_recv().ok());
+            check(name, &format!("{result:?}"), "Some(true)");
+            let (tx, rx) = mpsc::channel();
+            platform::list_extensions(&site, move |list| {
+                let _ = tx.send(list);
+            });
+            let list = wait_for(Duration::from_secs(10), || rx.try_recv().ok()).flatten().expect("the list");
+            let state = list.iter().find(|(id, _)| id == &made.id).map(|(_, on)| *on);
+            check("the website profile reports the new state", &format!("{state:?}"), &format!("{expected:?}"));
+        };
+        change(EngineStep::Enable { id: made.id.clone(), on: false }, "disable", Some(false));
+        change(EngineStep::Enable { id: made.id.clone(), on: true }, "enable", Some(true));
+        change(EngineStep::Remove { id: made.id.clone() }, "remove", None);
         failed
     }
 }

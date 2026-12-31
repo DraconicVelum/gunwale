@@ -1953,6 +1953,7 @@
     "notProven": "Elle porte le nom ou l'identifiant de celle que vous avez, mais rien ne prouve que les deux viennent du même développeur. Si vous la remplacez, celle-ci reçoit aussi tout ce que l'autre a enregistré. Pour les garder séparées, annulez et supprimez d'abord l'ancienne.",
     "can": "Elle peut :",
     "canNew": "Nouveau dans cette version :",
+    "activeTabNotice": "Elle peut demander accès à un site lorsque vous l’utilisez. Pour capturer un onglet, elle peut demander accès à tous les sites. Le navigateur mémorise vos autorisations.",
     "canNothing": "Elle ne demande aucun accès particulier.",
     "unchecked": "Elle vient de votre ordinateur, pas d'une boutique. Ajoutez-la seulement si vous faites confiance à sa provenance.",
     "addIt": "Ajouter l'extension",

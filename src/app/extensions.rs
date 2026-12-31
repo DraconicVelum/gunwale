@@ -1001,7 +1001,10 @@ impl Browser {
             // The person can have put a file or a folder in its place while this one was on its way.
             let old = shared.sync.store.get(&new.id).filter(|e| e.origin == new.origin);
             let old = old.filter(|e| manifest::is_newer(&new.details.version, &e.version));
-            old.map(|old| !manifest::new_rights(&old.rights, &new.details.rights).is_empty())
+            old.map(|old| {
+                (new.details.per_site && !old.per_site)
+                    || !manifest::new_rights(&old.rights, &new.details.rights).is_empty()
+            })
         };
         let Some(asks_for_more) = asks_for_more else {
             new.discard(); // removed, replaced or updated meanwhile
@@ -1146,6 +1149,7 @@ impl Browser {
                     "grants": d.grants,
                     // What the version from before could not do is said first.
                     "added": old.map(|old| manifest::new_grants(&old.rights, &d.rights)).unwrap_or_default(),
+                    "perSite": d.per_site,
                     "notes": d.notes,
                     "origin": prepared.origin,
                     "installed": old.map(|old| json!({

@@ -1554,7 +1554,11 @@
       var texts = grantTexts(content.grants);
       if (there) said("extensions.canNew", grantTexts(content.added));
       said("extensions.can", texts);
-      if (!texts.length) body.appendChild(el("p", "note", MB.t("extensions.canNothing")));
+      if (content.perSite) {
+        body.appendChild(el("p", "note warn", MB.t("extensions.activeTabNotice")));
+      } else if (!texts.length) {
+        body.appendChild(el("p", "note", MB.t("extensions.canNothing")));
+      }
       (content.notes || []).forEach(function (note) {
         body.appendChild(el("p", "note", MB.t("extensions.note." + note)));
       });
