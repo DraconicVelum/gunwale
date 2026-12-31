@@ -690,6 +690,10 @@ pub enum IpcMessage {
     SetSitePaused {
         paused: bool,
     },
+    /// Shield popover: the blocker on or off for every site. The pauses of single sites stay as they are.
+    SetBlocker {
+        enabled: bool,
+    },
     /// Shield popover: per-site privacy exceptions for the active tab's host.
     SetSiteException {
         #[serde(default)]
@@ -1350,6 +1354,7 @@ impl IpcMessage {
             | Self::SetSearchEngine { .. }
             | Self::SetMemorySaver { .. }
             | Self::SetSitePaused { .. }
+            | Self::SetBlocker { .. }
             | Self::SetSiteException { .. }
             | Self::ToggleSidebar
             | Self::OpenSidebar { .. }
@@ -1593,6 +1598,7 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
                 | M::Workspace { .. }
                 | M::WebApp { .. }
                 | M::SetSitePaused { .. }
+                | M::SetBlocker { .. }
                 | M::SetSiteException { .. }
                 | M::ReloadWithoutProtections
                 | M::OpenRefusedWindow
@@ -1953,8 +1959,13 @@ mod tests {
         }
         // Pages cannot pause the blocker or reorder tabs.
         let pause = r#"{"cmd":"setSitePaused","paused":true}"#;
-        assert_eq!(authorize(Capability::Settings, pause, None), Err(Denied::NotAllowed));
-        assert!(authorize(Capability::Overlay, pause, None).is_ok());
+        let off = r#"{"cmd":"setBlocker","enabled":false}"#;
+        for command in [pause, off] {
+            // Settings has its own switch and saves it with everything else.
+            assert_eq!(authorize(Capability::Settings, command, None), Err(Denied::NotAllowed), "{command}");
+            assert_eq!(authorize(Capability::Web, command, None), Err(Denied::NotAllowed), "{command}");
+            assert!(authorize(Capability::Overlay, command, None).is_ok(), "{command}");
+        }
         let mv = r#"{"cmd":"moveTab","id":2,"index":0}"#;
         let drag = r#"{"cmd":"tabDrag","id":2,"step":"move","outside":true,"x":40.5,"y":20}"#;
         for mv in [mv, drag, r#"{"cmd":"tabDropHere","index":1,"groupId":3}"#] {

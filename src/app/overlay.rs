@@ -737,6 +737,7 @@ impl Browser {
                     "appearance": appearance,
                     "host": host,
                     "enabled": self.config.adblock.enabled,
+                    "private": self.is_private(),
                     "paused": p.paused_sites.contains(&host) || ex.pause_adblock,
                     "blockedPage": active.blocked,
                     "blockedNetwork": self.blocked_network_by_tab.get(&active.id).copied().unwrap_or(0),
@@ -1129,6 +1130,21 @@ impl Browser {
         self.apply_config(next);
         // Reload so the page loads with (or without) its blocked content.
         self.reload();
+        self.settings_pages_follow();
+        self.overlay.refresh_pending = true;
+    }
+
+    /// The switch of the shield for every site. The same setting as in Settings; the pauses of single
+    /// sites are kept, and count again when the blocker is on.
+    pub(super) fn set_blocker_enabled(&mut self, enabled: bool) {
+        if self.config.adblock.enabled == enabled {
+            return;
+        }
+        let mut next = self.config.clone();
+        next.adblock.enabled = enabled;
+        self.apply_config(next);
+        self.reload();
+        self.settings_pages_follow();
         self.overlay.refresh_pending = true;
     }
 
@@ -1163,6 +1179,7 @@ impl Browser {
         } else {
             self.reload();
         }
+        self.settings_pages_follow();
         self.overlay.refresh_pending = true;
     }
 

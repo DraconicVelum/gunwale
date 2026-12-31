@@ -1148,6 +1148,12 @@ button.pill:hover {
   color: var(--text-tertiary);
 }
 
+/* Off for every site the shield is filled with grey. That of a paused site stays hollow. */
+#shield.off path:not(.shield-off) {
+  fill: currentColor;
+  fill-opacity: 0.4;
+}
+
 #shield:not(.paused) .shield-off {
   display: none;
 }

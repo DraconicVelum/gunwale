@@ -4587,6 +4587,7 @@ impl Browser {
             IpcMessage::WebApp { act, site, name } => self.on_web_app(act, &site, &name),
             IpcMessage::Extension { act, id, mark } => self.on_extension_act(act, &id, &mark),
             IpcMessage::SetSitePaused { paused } => self.set_site_paused(paused),
+            IpcMessage::SetBlocker { enabled } => self.set_blocker_enabled(enabled),
             IpcMessage::SetSiteException { pause_adblock, allow_fingerprinting, allow_webgl, allow_http } => {
                 self.set_site_exception(pause_adblock, allow_fingerprinting, allow_webgl, allow_http);
             }

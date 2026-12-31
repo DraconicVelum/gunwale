@@ -77,6 +77,8 @@ struct LinkInfo<'a> {
 #[serde(rename_all = "camelCase")]
 struct ShieldInfo {
     active: bool,
+    /// The blocker is off for every site, which is not the pause of this one.
+    off: bool,
     blocked: u32,
     blocked_network: u32,
     blocked_cosmetic: u32,
@@ -369,6 +371,7 @@ impl Browser {
             has_saved_passwords: web && !is_private && active.is_some_and(|t| self.tab_has_saved_passwords.contains(&t.id)),
             shield: (web && has_view && crate::platform::CONTENT_BLOCKING).then(|| ShieldInfo {
                 active: !self.adblock.is_inactive_on(url),
+                off: !self.config.adblock.enabled,
                 blocked: active.map_or(0, |t| t.blocked),
                 blocked_network: active.map_or(0, |t| {
                     self.blocked_network_by_tab.get(&t.id).copied().unwrap_or(t.blocked)

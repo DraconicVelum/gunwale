@@ -1186,3 +1186,20 @@ fn the_middle_button_closes_a_tab_and_never_scrolls_the_list() {
         });
     "#);
 }
+
+#[test]
+fn the_shield_says_whether_one_site_or_every_site_is_left_alone() {
+    run(r#"
+        var shield = document.getElementById("shield");
+        var look = function () {
+            return [shield.classList.contains("paused"), shield.classList.contains("off"), shield.getAttribute("aria-label")];
+        };
+        function on(site, more) { show(1, site, { shield: Object.assign({ active: true, off: false, blocked: 0 }, more) }); }
+        on("https://a.example/", { active: false });
+        same(look(), [true, false, "chrome.blockerPaused"], "paused on this site");
+        on("https://b.example/", { active: false, off: true });
+        same(look(), [true, true, "chrome.blockerOff"], "off for every site");
+        on("https://b.example/", {});
+        same([look()[0], look()[1]], [false, false], "on again");
+    "#);
+}

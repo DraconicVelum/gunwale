@@ -198,7 +198,12 @@ impl Browser {
             News::Settings(config) => {
                 let asked = |blocker: &AdBlockConfig| (blocker.lists_checked, blocker.lists_missing.clone());
                 let lists_came = asked(&config.adblock) != asked(&self.config.adblock);
+                let shield_changed = config.adblock.enabled != self.config.adblock.enabled
+                    || config.privacy.paused_sites != self.config.privacy.paused_sites;
                 self.take_config(*config, false);
+                if shield_changed {
+                    self.settings_pages_follow();
+                }
                 if lists_came {
                     self.after_lists();
                 }

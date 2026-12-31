@@ -514,6 +514,8 @@
       if (m.host && p[1] && (on[p[0]] || except[p[1]])) m.fields.push(p[1]);
     });
     m.key = [m.state, m.host, m.fields.join()].join("|");
+    // Apart from everything about this site, with a title of its own.
+    m.everywhere = content.private ? "overlay.shieldAllSitesPrivate" : "overlay.shieldAllSites";
     return m;
   }
 
@@ -590,6 +592,18 @@
       });
       panel.appendChild(section);
     }
+    var everywhere = el("div", "section");
+    everywhere.appendChild(el("h3", "section-title", MB.t(m.everywhere)));
+    var row = el("label", "switch-row", MB.t("overlay.shieldEverywhere"));
+    refs.blocker = el("input", "switch");
+    refs.blocker.type = "checkbox";
+    refs.blocker.dataset.keep = "blocker";
+    refs.blocker.addEventListener("change", function () {
+      MB.send({ cmd: "setBlocker", enabled: refs.blocker.checked });
+    });
+    row.appendChild(refs.blocker);
+    everywhere.appendChild(row);
+    panel.appendChild(everywhere);
     panel.appendChild(foot(MB.t("overlay.shieldSettings"), function () { openPage("settings", "privacy"); }));
     patchShield(content);
   }
@@ -614,6 +628,7 @@
       setText(refs.counts.session, number(content.blockedTotal));
     }
     refs.toggles.forEach(function (t) { t.input.checked = !!m.except[t.field]; });
+    refs.blocker.checked = m.state !== "off";
     return true;
   }
 

@@ -289,6 +289,14 @@ impl Browser {
         }
     }
 
+    /// Settings saves all settings at once: with its older copy, the next choice there took back what
+    /// was changed somewhere else.
+    pub(super) fn settings_pages_follow(&self) {
+        for tab in self.tabs_showing(InternalPage::Settings) {
+            self.send_page_state(tab, Capability::Settings);
+        }
+    }
+
     /// Reply to an internal page, re-checking that the tab still shows that
     /// page (it could have navigated away in the meantime).
     pub(super) fn send_to_page(&self, tab: TabId, cap: Capability, value: &serde_json::Value) {

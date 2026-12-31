@@ -862,10 +862,12 @@
     els.shield.hidden = !sh || !showShieldBtn;
     if (sh && showShieldBtn) {
       els.shield.classList.toggle("paused", !sh.active);
+      els.shield.classList.toggle("off", sh.off);
       // A window that the site tried to open by itself counts with the blocker off, too.
       var shCount = sh.blocked > 0 ? String(sh.blocked > 99 ? "99+" : sh.blocked) : "";
       setText(els.shieldCount, shCount);
-      var label = sh.active || shCount ? MB.plural("chrome.blocker", sh.blocked) : MB.t("chrome.blockerPaused");
+      var idle = sh.off ? "chrome.blockerOff" : "chrome.blockerPaused";
+      var label = sh.active || shCount ? MB.plural("chrome.blocker", sh.blocked) : MB.t(idle);
       if (setTip(els.shield, label)) els.shield.setAttribute("aria-label", label);
     }
 
