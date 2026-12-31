@@ -494,6 +494,10 @@ a.kv {
   gap: 8px;
 }
 
+.checks label.disabled {
+  color: var(--text-tertiary);
+}
+
 .color-picker,
 .color-input {
   position: relative;

@@ -831,7 +831,7 @@
     els.bookmarksBtn.hidden = !tb.bookmarks;
     els.capture.hidden = !tb.capture;
     els.capture.disabled = !!state.newTab;
-    els.timeMachine.hidden = !tb.timeMachine || !!state.isPrivate;
+    els.timeMachine.hidden = !state.timeMachineButton;
     els.timeMachine.classList.toggle("has-snapshots", !!state.hasSnapshots);
     els.splitBtn.hidden = !tb.splitView;
     els.splitBtn.classList.toggle("on", !!state.split);

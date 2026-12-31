@@ -165,6 +165,7 @@ struct ChromeState<'a> {
     downloads: DownloadsInfo,
     /// The page in front was saved before.
     has_snapshots: bool,
+    time_machine_button: bool,
     active_panel: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     extensions: Option<serde_json::Value>,
@@ -380,6 +381,7 @@ impl Browser {
             }),
             downloads,
             has_snapshots: web && self.has_snapshots(),
+            time_machine_button: !is_private && self.config.shows_time_machine_button(),
             active_panel,
             extensions: self.extension_buttons(),
             bookmarks_bar: bar,

@@ -5459,6 +5459,7 @@ impl Browser {
 
         let submenu: Vec<serde_json::Value> = TOOLBAR_MENU_BUTTONS
             .iter()
+            .filter(|(key, _)| offers_toolbar_button(key, self.config.time_machine.enabled))
             .filter_map(|(key, label_key)| {
                 let enabled = toolbar_button_get(tb, key)?;
                 Some(serde_json::json!({
@@ -6557,6 +6558,11 @@ fn more_icon(button: &str) -> &str {
     }
 }
 
+/// A button that could not show is not offered: the one of the Time Machine while it is off.
+fn offers_toolbar_button(key: &str, time_machine_on: bool) -> bool {
+    key != "timeMachine" || time_machine_on
+}
+
 fn toolbar_button_get(tb: &ToolbarButtons, key: &str) -> Option<bool> {
     toolbar_button_mut(&mut tb.clone(), key).map(|on| *on)
 }
@@ -6826,6 +6832,16 @@ fn page_cap(page: InternalPage) -> Option<Capability> {
 mod tests {
     use super::*;
     use crate::config::ColorMode;
+
+    #[test]
+    fn the_toolbar_menu_offers_the_time_machine_only_while_it_is_on() {
+        let offered = |on: bool| -> Vec<&str> {
+            super::TOOLBAR_MENU_BUTTONS.iter().map(|(key, _)| *key).filter(|key| super::offers_toolbar_button(key, on)).collect()
+        };
+        assert!(!offered(false).contains(&"timeMachine"));
+        assert!(offered(true).contains(&"timeMachine"));
+        assert_eq!(offered(false).len() + 1, offered(true).len(), "nothing else goes");
+    }
 
     #[test]
     fn addresses_in_the_session_file_are_short_and_can_be_opened_again() {

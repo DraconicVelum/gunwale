@@ -1365,6 +1365,11 @@ pub fn is_hex_color(s: &str) -> bool {
 }
 
 impl Config {
+    /// The button of the Time Machine is on the bar while it is on and the person hasn't hidden it.
+    pub fn shows_time_machine_button(&self) -> bool {
+        self.time_machine.enabled && self.appearance.toolbar_buttons.time_machine
+    }
+
     /// What a new tab opens.
     pub fn new_tab_url(&self) -> String {
         self.new_tab.address().map_or_else(|| branding::internal_url("newtab"), str::to_string)
@@ -1936,6 +1941,23 @@ fn keep_what_is_known(base: &Config, json: &Value) -> Config {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_time_machine_button_is_there_only_while_it_is_on_and_wanted() {
+        let mut config = super::Config::default();
+        assert!(!config.shows_time_machine_button(), "off, as a new profile has it");
+        config.time_machine.enabled = true;
+        assert!(config.shows_time_machine_button(), "there as soon as it is on");
+        config.appearance.toolbar_buttons.time_machine = false;
+        assert!(!config.shows_time_machine_button(), "the person hid it");
+        config.time_machine.enabled = false;
+        config.time_machine.enabled = true;
+        assert!(!config.shows_time_machine_button(), "and it stays hidden through off and on");
+        config.time_machine.enabled = false;
+        config.appearance.toolbar_buttons.time_machine = true;
+        assert!(!config.shows_time_machine_button());
+        assert!(config.appearance.toolbar_buttons.time_machine, "turning it off changes no choice of the person");
+    }
+
     #[test]
     fn settings_that_were_reset_keep_the_language_and_need_no_wizard() {
         let mut config =

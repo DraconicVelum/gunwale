@@ -1082,6 +1082,8 @@
       check.type = "checkbox";
       check.dataset.bind = "appearance.toolbarButtons." + name;
       row.appendChild(check);
+      // Its button is not on the bar while it is off: the choice waits.
+      if (name === "timeMachine") row.dataset.requires = "timeMachine.enabled";
       row.appendChild(label("span", "", "settings.appearance." + TOOLBAR_BUTTONS[name]));
       $("toolbar-buttons").appendChild(row);
     });
