@@ -128,6 +128,10 @@
   animation: mb-fade-enter var(--dur-fast) var(--ease-standard) both;
 }
 
+.mb-menu-enter:not(:empty) {
+  animation: mb-fade-enter 70ms ease-out;
+}
+
 .mb-section-enter {
   animation: mb-section-enter var(--dur-med) var(--ease-out-expo) both;
 }
