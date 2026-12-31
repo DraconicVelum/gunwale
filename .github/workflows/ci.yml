@@ -151,7 +151,7 @@ jobs:
       - name: What the engine gives an extension
         if: runner.os == 'Windows'
         continue-on-error: true
-        timeout-minutes: 8
+        timeout-minutes: 12
         shell: bash
         run: python benchmarks/extensions_engine.py target/debug/gunwale.exe
 

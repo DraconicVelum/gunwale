@@ -3,11 +3,13 @@ panel and a New Tab page of its own. Run in the real program on Windows, with an
 
     python benchmarks/extensions_engine.py target/debug/gunwale.exe
 
-It states what it finds and fails only when it could not look: the findings are what the work on these
-four starts from. The copy of the extension doesn't run our own script (`compat.js`), so these are the
-functions of the engine.
+First it states what the engine does by itself, with a copy of the extension that doesn't run our own
+script (`compat.js`). Then the same extension as the browser keeps it, with our script, to check what the
+browser does for it: the number on the button, the keys, the side panel and the New Tab page.
 """
 
+import base64
+import ctypes
 import http.server
 import json
 import os
@@ -16,11 +18,16 @@ import sys
 import tempfile
 import threading
 import time
+from ctypes import wintypes
 from pathlib import Path
 
 import devtools
 import leftovers
 from leftovers import WINDOWS, windows
+
+if WINDOWS:
+    from first_paint import Screen
+    from taskbar_icon import png
 
 PORT = 9334
 # A public key made for this check: the id of the extension comes from it.
@@ -137,16 +144,32 @@ class Site(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def profile(folder):
+COMMANDS = [{"name": "say", "description": "say", "keys": "Alt+Shift+K"},
+            {"name": "_execute_action", "description": "", "keys": "Ctrl+Shift+Y"}]
+
+
+def profile(folder, ours=False):
+    """A profile with the extension in it: as it is written, or `ours`, as the browser keeps it."""
     (folder / "config").mkdir()
     settings = {"version": 2, "onboardingCompleted": True, "language": "en", "updates": {"autoCheck": False}}
     (folder / "config" / "config.json").write_text(json.dumps(settings))
     version = {"mark": MARK, "version": "1.0", "name": "Probe", "popup": "popup.html", "bytes": 1}
     listed = {"id": ID, "source": "own", "enabled": True, "pinned": True, "now": version}
+    manifest = MANIFEST
+    if ours:
+        version |= {"newTab": "newtab.html", "side": True, "commands": COMMANDS}
+        listed |= {"newTab": True, "side": True}
+        manifest = MANIFEST | {"background": {"service_worker": f"{MARK}-worker.js"}}
     (folder / "config" / "extensions.json").write_text(json.dumps({"list": [listed]}))
     files = folder / "data" / "extensions" / MARK
     files.mkdir(parents=True)
-    (files / "manifest.json").write_text(json.dumps(MANIFEST))
+    (files / "manifest.json").write_text(json.dumps(manifest))
+    if ours:
+        # As the browser writes them when an extension is added, byte for byte.
+        script = (Path(__file__).parent.parent / "src" / "extensions" / "compat.js").read_bytes()
+        (files / f"{MARK}.js").write_bytes(script.replace(b"{mark}", MARK.encode()))
+        (files / f"{MARK}.html").write_text(f'<!DOCTYPE html><script src="/{MARK}.js"></script>')
+        (files / f"{MARK}-worker.js").write_text(f'importScripts("/{MARK}.js", "/worker.js");\n')
     (files / "worker.js").write_text(WORKER)
     for name in ("popup", "side", "newtab"):
         (files / f"{name}.html").write_text(f"<!DOCTYPE html><title>{name}</title><body style='width:200px'>{name}")
@@ -163,6 +186,98 @@ def keys(*codes):
     for code in reversed(codes):
         leftovers.user32.keybd_event(code, 0, 2, 0)
     time.sleep(2)
+
+
+def page_of(end):
+    """A view of the debugging port whose address ends so."""
+    return devtools.target(PORT, lambda p: p.get("type") != "service_worker" and p.get("url", "").endswith(end))
+
+
+def top_bar():
+    return devtools.target(PORT, lambda p: p.get("url", "").startswith("https://gunwale.chrome"))
+
+
+def picture(window, name):
+    """One line with the window as a PNG, to be looked at."""
+    box = wintypes.RECT()
+    leftovers.user32.GetWindowRect(window, ctypes.byref(box))
+    width, height = box.right - box.left, box.bottom - box.top
+    seen = Screen(width, height).read((box.left, box.top, box.right, box.bottom))
+    print(f"extensions-picture:{name}:{base64.b64encode(png(width, height, seen)).decode()}", flush=True)
+
+
+def ours(program, at):
+    """What the browser does for an extension where the engine does nothing."""
+    folder = Path(tempfile.mkdtemp(prefix="gunwale-extensions-"))
+    profile(folder, ours=True)
+    env = os.environ | {"MB_PROFILE_DIR": str(folder), "MB_DEBUG_PORT": str(PORT)}
+    quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    browser = subprocess.Popen([program, at + "first"], env=env, **quiet)
+    try:
+        worker = until(lambda: devtools.target(
+            PORT, lambda p: p.get("type") == "service_worker" and ID in p.get("url", "")), 90)
+        if not check("the engine runs our copy", worker, addresses()):
+            return
+        time.sleep(5)
+        worker = devtools.Page(worker["webSocketDebuggerUrl"])
+        window = windows(browser.pid)[0]
+        leftovers.user32.SetForegroundWindow(window)
+        bar = devtools.Page(top_bar()["webSocketDebuggerUrl"])
+
+        worker.run('chrome.action.setBadgeText({ text: "7" })', awaitPromise=True)
+        badge = "(document.querySelector('.extension-btn .badge') || {}).textContent || ''"
+        check("the number is on the button", until(lambda: bar.run(badge) == "7", 20), bar.run(badge))
+
+        keys(0x12, 0x10, ord("K"))  # Alt+Shift+K
+        fired = until(lambda: "say" in (worker.run("self.fired") or []), 10)
+        check("the keys of a command reach the extension", fired, worker.run("self.fired"))
+
+        keys(0x11, 0x10, ord("Y"))  # Ctrl+Shift+Y
+        popup = until(lambda: page_of("/popup.html"), 15)
+        if check("the keys of the button open its panel", popup, addresses()):
+            popup = devtools.Page(popup["webSocketDebuggerUrl"])
+            time.sleep(1)
+            opened = popup.run('chrome.sidePanel.open({ windowId: 1 }).then(function () { return "ok"; }, '
+                               'function (e) { return "error: " + e.message; })', awaitPromise=True, userGesture=True)
+            found("sidePanel.open in the panel of the button", opened)
+        side = until(lambda: page_of("/side.html"), 20)
+        if check("the side panel opens", side, addresses()):
+            side = devtools.Page(side["webSocketDebuggerUrl"])
+            head = "[document.getElementById('side-panel').hidden, document.getElementById('side-name').textContent]"
+            check("the top bar draws its head", until(lambda: bar.run(head) == [False, "Probe"], 10), bar.run(head))
+            keys(0x1B)
+            front = ('chrome.tabs.query({ active: true, currentWindow: true })'
+                     '.then(function (t) { return t[0] && t[0].title; })')
+
+            def names(title):
+                return until(lambda: side.run(front, awaitPromise=True) == title, 10)
+
+            check("it knows the page in front", names("first"), side.run(front, awaitPromise=True))
+            subprocess.Popen([program, at + "second"], env=env, **quiet).wait(20)
+            time.sleep(3)
+            check("it follows to another tab", names("second"), side.run(front, awaitPromise=True))
+            keys(0x11, ord("1"))
+            check("and back", names("first"), side.run(front, awaitPromise=True))
+            found("size of the side panel and of the page", [side.run("[innerWidth, innerHeight]"), worker.run(
+                "chrome.tabs.query({}).then(function (t) { return t.map(function (x) { return [x.title, x.width, x.height]; }); })",
+                awaitPromise=True)])
+            picture(window, "side")
+            bar.run("document.getElementById('side-close').click()")
+            check("its close button closes it", until(lambda: not page_of("/side.html"), 10), addresses())
+
+        keys(0x11, ord("T"))  # Ctrl+T
+        new = until(lambda: page_of("/newtab.html"), 20)
+        check("a new tab shows the page of the extension", new, addresses())
+        written = "document.getElementById('address').value"
+        check("and the address bar is empty", bar.run(written) == "", bar.run(written))
+        picture(window, "newtab")
+    finally:
+        for window in windows(browser.pid):
+            leftovers.close(window)
+        try:
+            browser.wait(30)
+        except subprocess.TimeoutExpired:
+            browser.kill()
 
 
 def main():
@@ -216,6 +331,8 @@ def main():
             browser.wait(30)
         except subprocess.TimeoutExpired:
             browser.kill()
+    time.sleep(5)
+    ours(program, at)
 
 
 main()
