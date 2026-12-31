@@ -37,6 +37,7 @@
     pin: "M8 3h8l-1 7 4 4H5l4-4Z M12 14v8",
     reload: "M3 10a9 9 0 1 1 1 7 M3 4v6h6",
     visit: "M5 5h5 M5 5v14h14v-5 M13 3h8v8 M21 3 10 14",
+    extensions: "M3 5h6a3 3 0 1 1 6 0h6v6a3 3 0 1 0 0 6v4h-7a3 3 0 1 0-6 0H3v-6a3 3 0 1 0 0-6Z",
     addons: "M4 12h16 M12 4v16",
     notes: "M5 3h14v18H5z M8 8h8M8 12h8M8 16h5",
   };
@@ -91,7 +92,7 @@
   function icon(id) {
     id=legacyIcons[id] || id;
     var key=id.split(":")[0];
-    var outline=spaceIcons[id] || paths[key] || paths.site;
+    var outline=spaceIcons[id] || paths[key] || (key==="ext" ? paths.extensions : paths.site);
     var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("class", "tool-symbol");
     svg.setAttribute("viewBox", "0 0 24 24");
@@ -136,9 +137,9 @@
       var line=el("div","tool-shortcut-line");
       var more=iconButton("more",item[1],function () {shortcutMenu(item,more);});
       line.append(row,more);
-      if (["history","bookmarks","downloads","settings","stats","timeMachine"].includes(item[0])) {
+      if (["history","bookmarks","downloads","extensions","settings","stats","timeMachine"].includes(item[0])) {
         var visit=iconButton("visit",MB.t("sidebar.openTab"),function () {
-          if (item[0]==="settings") open(item[0]);
+          if (item[0]==="settings" || item[0]==="extensions") open(item[0]);
           else MB.send({cmd:"openPage",page:item[0]});
         });
         line.insertBefore(visit,more);
@@ -156,6 +157,7 @@
       ["tabs", MB.t("sidebar.tabs")],
       ["history", MB.t("sidebar.history")],
       ["downloads", MB.t("sidebar.downloads")],
+      ["extensions", MB.t("chrome.extensions")],
       ["settings", MB.t("sidebar.settings")],
       ["themes", MB.t("sidebar.themes")],
       ["notes", MB.t("sidebar.notes")],
@@ -163,15 +165,17 @@
       ["stats", MB.t("sidebar.stats")],
       ["timeMachine", MB.t("sidebar.machine")]
     ];
-    return items.concat(settings.services, settings.sites.map(function (s) { return ["site:" + s, s]; }));
+    return items.concat(settings.services, settings.sites.map(function (s) { return ["site:" + s, s]; }),
+      settings.extensions.map(function (e) { return ["ext:" + e.id, e.name]; }));
   }
   function open(id, button) {
     var pages = { stats:"stats", timeMachine:"timeMachine" };
-    var sections = { settings:"", themes:"appearance", cleaner:"privacy" };
+    var sections = { settings:"", extensions:"extensions", themes:"appearance", cleaner:"privacy" };
     if (id === "home") MB.send({cmd:"home"});
     else if (["tabs","bookmarks","history","downloads","notes","board"].includes(id)) send("drawer",{id:id});
     else if (pages[id]) MB.send({cmd:"openPage", page:pages[id]});
     else if (Object.prototype.hasOwnProperty.call(sections,id)) MB.send({cmd:"openPage",page:"settings",section:sections[id]});
+    else if (id.indexOf("ext:") === 0) send("extension",{id:id.slice(4)});
     else if (["setup","player"].includes(id)) send("drawer",{id:id});
     else send("open",{id:id});
   }
@@ -488,7 +492,12 @@
     messages.appendChild(more);
     drawer.appendChild(messages);
     drawer.appendChild(group(MB.t("sidebar.social"), choose(["instagram","tiktok","x","bluesky"])));
-    drawer.appendChild(group(MB.t("sidebar.browser"), choose(["home","bookmarks","tabs","history","downloads","settings","stats","timeMachine","board"])));
+    drawer.appendChild(group(MB.t("sidebar.browser"), choose(["home","bookmarks","tabs","history","downloads","extensions","settings","stats","timeMachine","board"])));
+    if (settings.extensions.length) {
+      drawer.appendChild(group(MB.t("chrome.extensions"), items.filter(function (i) {
+        return i[0].startsWith("ext:");
+      })));
+    }
     var sites = group(MB.t("sidebar.customSites"), items.filter(function (i) { return i[0].startsWith("site:"); }));
     settings.sites.forEach(function (name) {
       sites.appendChild(button(MB.t("sidebar.removeSite") + name, function () { send("removeSite",{name:name}); }));
@@ -734,9 +743,9 @@
       var spacesKey=settings.workspaces.map(function (s) { return [s.id,s.name,s.icon]; });
       var active=settings.open && settings.open[0];
       var key=JSON.stringify([root.lang,spacesKey,settings.workspaces.map(function (s) {return s.visible;}),settings.current,
-        settings.enabled,settings.sites,settings.spacesVisible]);
+        settings.enabled,settings.extensions,settings.sites,settings.spacesVisible]);
       var panel=JSON.stringify([root.lang,settings.drawer,settings.open,settings.drawer==="setup" ?
-        [spacesKey,settings.edit,settings.sites] :
+        [spacesKey,settings.edit,settings.extensions,settings.sites] :
         [settings.board,settings.drawer==="board" && settings.site]]);
       rail.classList.toggle("centered",settings.centered);
       rail.classList.toggle("colored",settings.colored);

@@ -88,6 +88,7 @@ pub enum ToolAction {
     Close,
     Reload,
     Visit,
+    Extension { id: String },
 }
 
 pub fn origin(url: &str) -> Option<String> {
@@ -190,6 +191,12 @@ impl Browser {
             origin(url)
         } else { None };
         let workspaces = &tools.spaces;
+        let extensions = if self.shows_extensions() && (matches!(self.tools_drawer.as_deref(), Some("setup" | "addons"))
+            || tools.enabled.iter().any(|id| id.starts_with("ext:"))) {
+            self.sidebar_extensions()
+        } else {
+            json!([])
+        };
         let open = self.views.tool_site();
         json!({
             "visible": tools.visible, "centered": tools.centered, "colored": tools.colored,
@@ -205,7 +212,7 @@ impl Browser {
             "workspaces": workspaces.iter().map(|s| json!({
                 "id": s.id, "name": self.space_name(s), "icon": s.icon, "visible": s.visible || s.id == self.space_id,
                 "count": if s.id == self.space_id { self.tabs.len() } else { self.spaces.get(&s.id).map_or(0, |t| t.len()) },
-            })).collect::<Vec<_>>(), "current": self.space_id, "edit": self.edit_space_id,
+            })).collect::<Vec<_>>(), "current": self.space_id, "edit": self.edit_space_id, "extensions": extensions,
             "site": site, "open": open,
             "panelWidth": self.layout().tool_width, "drawer": self.tools_drawer,
             "library": self.sidebar_library(),
@@ -360,7 +367,7 @@ impl Browser {
             ToolAction::RemoveSpace { id } => { self.edit_space_id = None; self.remove_space(id); return; }
             ToolAction::Drawer { id, edit } => {
                 self.edit_space_id = if id == "setup" { edit } else { None };
-                if !matches!(id.as_str(), "setup" | "player" | "notes" | "board" | "history" | "bookmarks" | "tabs" | "downloads") {
+                if !matches!(id.as_str(), "setup" | "addons" | "player" | "notes" | "board" | "history" | "bookmarks" | "tabs" | "downloads") {
                     return;
                 }
                 self.views.close_tool_site();
@@ -412,6 +419,10 @@ impl Browser {
                 return;
             }
             ToolAction::Reload => { self.views.reload_tool_site(); return; }
+            ToolAction::Extension { id } => {
+                self.run_extension(&id, Some((380.0, 100.0)));
+                return;
+            }
             ToolAction::Visit => {
                 if let Some(address) = self.views.tool_address() {
                     self.open_tab(&address, Placement::End);

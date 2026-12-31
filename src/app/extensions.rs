@@ -1174,6 +1174,12 @@ impl Browser {
     }
 
     /// Data of the list under the button in the toolbar.
+    pub(super) fn sidebar_extensions(&self) -> serde_json::Value {
+        let shared = self.shared();
+        serde_json::Value::Array(shared.sync.store.extensions.iter().filter(|e| e.enabled)
+            .map(|e| json!({"id":e.id, "name":e.name})).collect())
+    }
+
     pub(super) fn extensions_content(&self) -> serde_json::Value {
         let shared = self.shared();
         let on = shared.sync.store.extensions.iter().filter(|e| e.enabled);
