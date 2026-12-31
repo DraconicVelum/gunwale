@@ -187,6 +187,11 @@ fn the_words_that_people_know_find_the_row() {
         ("pt-BR", "ram", memory),
         ("fr", "ram", memory),
         ("ru", "озу", memory),
+        ("en", "donate", "settings.support.free"),
+        ("pt-BR", "doar", "settings.support.free"),
+        ("fr", "soutenir", "settings.support.free"),
+        ("ru", "донат", "settings.support.free"),
+        ("pt-BR", "patreon", "settings.support.free"),
     ] {
         let found = eval(lang, &format!("{rows} titles({})", serde_json::json!(query)));
         assert_eq!(found.split('|').next(), Some(first), "{lang}: {query}: {found}");

@@ -1027,7 +1027,14 @@
         "outside": "abrir o programa de links “{scheme}”"
       }
     },
+    "support": {
+      "group": "Apoie o projeto",
+      "free": "Gratuito e de código aberto",
+      "hint": "O {app} é mantido por uma pessoa e continua gratuito para todo mundo, sem função paga. Quem quiser pode apoiar no Patreon, a partir de US$ 3 por mês, para o projeto continuar. Apoiar não desbloqueia nenhuma função do navegador.",
+      "open": "Apoiar no Patreon"
+    },
     "words": {
+      "support": "apoiar apoio doar doação patrocinar patreon dinheiro projeto",
       "themes": "modo escuro noturno claro dia preto branco paleta cores aparência visual",
       "icon": "logo navio imagem barra de tarefas aplicativo atalho personalizar",
       "colors": "realce hexadecimal rgb paleta",

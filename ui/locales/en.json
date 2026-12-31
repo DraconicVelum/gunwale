@@ -1027,7 +1027,14 @@
         "outside": "opening the program for “{scheme}” links"
       }
     },
+    "support": {
+      "group": "Support us",
+      "free": "Free and open source",
+      "hint": "{app} is kept by one person and stays free for everyone, with no paid features. If you like, you can support it on Patreon, from US$ 3 a month, so the project can go on. Supporting unlocks no feature of the browser.",
+      "open": "Support on Patreon"
+    },
     "words": {
+      "support": "support donate donation sponsor patreon money project",
       "themes": "dark mode night light day black white palette colors appearance look",
       "icon": "logo ship picture taskbar dock app icon shortcut",
       "colors": "highlight hex rgb palette",

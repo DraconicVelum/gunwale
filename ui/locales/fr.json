@@ -1027,7 +1027,14 @@
         "outside": "ouvrir le programme des liens « {scheme} »"
       }
     },
+    "support": {
+      "group": "Nous soutenir",
+      "free": "Gratuit et open source",
+      "hint": "{app} est entretenu par une seule personne et reste gratuit pour tout le monde, sans fonction payante. Si vous le souhaitez, vous pouvez le soutenir sur Patreon, à partir de 3 $ US par mois, pour que le projet continue. Ce soutien ne débloque aucune fonction du navigateur.",
+      "open": "Soutenir sur Patreon"
+    },
     "words": {
+      "support": "soutenir soutien don donner sponsor patreon argent projet",
       "themes": "mode sombre nuit clair jour noir blanc palette couleurs apparence",
       "icon": "logo navire image barre des tâches application raccourci",
       "colors": "surbrillance hexadécimal rvb palette",

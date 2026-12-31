@@ -90,6 +90,9 @@ pub const REPO_NAME: &str = "gunwale";
 /// Source repository URL.
 pub const REPOSITORY_URL: &str = "https://github.com/Hansolox80/gunwale";
 
+/// Where somebody who wants to can give money to the project. Nothing in the browser depends on it.
+pub const SUPPORT_URL: &str = "https://patreon.com/gunwale";
+
 /// GitHub Releases API endpoint for checking the latest version.
 pub fn releases_api_url() -> String {
     format!("https://api.github.com/repos/{REPO_OWNER}/{REPO_NAME}/releases/latest")
