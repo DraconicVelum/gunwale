@@ -5,7 +5,8 @@ panel and a New Tab page of its own. Run in the real program on Windows, with an
 
 First it states what the engine does by itself, with a copy of the extension that doesn't run our own
 script (`compat.js`). Then the same extension as the browser keeps it, with our script, to check what the
-browser does for it: the number on the button, the keys, the side panel and the New Tab page.
+browser does for it: the number on the button, the keys, the side panel and the New Tab page. Last, what an
+open side panel costs in memory.
 """
 
 import base64
@@ -13,6 +14,7 @@ import ctypes
 import http.server
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -280,6 +282,83 @@ def ours(program, at):
             browser.kill()
 
 
+# The processes of the browser of one profile, as `idle.ps1` finds them, with the two numbers of each.
+TREE = """$all = @(Get-CimInstance Win32_Process | Where-Object { 'conhost.exe', 'powershell.exe', 'pwsh.exe' -notcontains $_.Name })
+$ids = @(ROOT) + @($all | Where-Object { $_.CommandLine -like '*MARK*' } | ForEach-Object { $_.ProcessId })
+do { $more = @($all | Where-Object { $ids -contains $_.ParentProcessId -and $ids -notcontains $_.ProcessId })
+     $ids += @($more | ForEach-Object { $_.ProcessId }) } while ($more.Count -gt 0)
+$sets = @{}; Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | ForEach-Object { $sets[[int]$_.IDProcess] = $_ }
+ConvertTo-Json -Compress @($all | Where-Object { $ids -contains $_.ProcessId } | ForEach-Object {
+  [pscustomobject]@{ id = $_.ProcessId; line = "$($_.CommandLine)"; ram = $sets[[int]$_.ProcessId].WorkingSetPrivate; bytes = $sets[[int]$_.ProcessId].PrivateBytes } })"""
+
+
+def memory(root, mark):
+    """RAM that is shared with nobody and private bytes, in MB, of every process by its kind."""
+    script = TREE.replace("ROOT", str(root)).replace("MARK", mark)
+    encoded = base64.b64encode(("$ProgressPreference = 'SilentlyContinue'\n" + script).encode("utf-16-le")).decode()
+    run = subprocess.run(["powershell", "-NoProfile", "-EncodedCommand", encoded], capture_output=True, text=True, timeout=60)
+    kinds = {}
+    for process in json.loads(run.stdout):
+        kind = re.search(r"--utility-sub-type=([\w.]+)", process["line"]) or re.search(r"--type=([\w-]+)", process["line"])
+        kind = "own" if process["id"] == root else kind.group(1) if kind else "browser"
+        kind += " (extension)" if "--extension-process" in process["line"] else ""
+        had = kinds.get(kind, (0, 0, 0))
+        kinds[kind] = (had[0] + (process["ram"] or 0) / 2**20, had[1] + (process["bytes"] or 0) / 2**20, had[2] + 1)
+    return kinds
+
+
+def cost(program, at):
+    """What an open side panel takes: the whole browser with it closed and open, in turn. Nothing is attached
+    to the panel or to the background part, which would keep them alive. The panel is all but empty, so
+    this is the price of having one: what its page holds comes on top."""
+    folder = Path(tempfile.mkdtemp(prefix="gunwale-side-cost-"))
+    profile(folder, ours=True)
+    env = os.environ | {"MB_PROFILE_DIR": str(folder), "MB_DEBUG_PORT": str(PORT)}
+    quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    browser = subprocess.Popen([program, at + "first"], env=env, **quiet)
+    try:
+        if not check("cost: the window opens", until(lambda: windows(browser.pid) and top_bar(), 90)):
+            return
+        time.sleep(40)
+        window = windows(browser.pid)[0]
+        bar = devtools.Page(top_bar()["webSocketDebuggerUrl"])
+        rounds = []
+        for number in range(1, 6):
+            time.sleep(8)
+            closed = memory(browser.pid, folder.name)
+            leftovers.user32.SetForegroundWindow(window)
+            keys(0x11, 0x10, ord("Y"))  # Ctrl+Shift+Y
+            popup = until(lambda: page_of("/popup.html"), 15)
+            if not check(f"cost: the panel of the button opens, round {number}", popup, addresses()):
+                return
+            devtools.Page(popup["webSocketDebuggerUrl"]).run(
+                'chrome.sidePanel.open({ windowId: 1 })', awaitPromise=True, userGesture=True)
+            if not check(f"cost: the side panel opens, round {number}", until(lambda: page_of("/side.html"), 20), addresses()):
+                return
+            time.sleep(8)
+            opened = memory(browser.pid, folder.name)
+            bar.run("document.getElementById('side-close').click()")
+            until(lambda: not page_of("/side.html"), 10)
+            total = lambda kinds, at_: sum(value[at_] for value in kinds.values())
+            rounds.append((total(opened, 0) - total(closed, 0), total(opened, 1) - total(closed, 1)))
+            for state, kinds in (("closed", closed), ("open", opened)):
+                found(f"cost, round {number}, {state}: kind -> [RAM MB, private bytes MB, processes]",
+                      {kind: [round(v[0], 1), round(v[1], 1), v[2]] for kind, v in sorted(kinds.items())})
+                found(f"cost, round {number}, {state}: total [RAM MB, private bytes MB]",
+                      [round(total(kinds, 0), 1), round(total(kinds, 1), 1)])
+            found(f"cost, round {number}: open minus closed [RAM MB, private bytes MB]", [round(v, 1) for v in rounds[-1]])
+        median = lambda values: round(sorted(values)[len(values) // 2], 1)
+        found("cost of an open side panel, median of 5 [RAM MB, private bytes MB]",
+              [median([r[0] for r in rounds]), median([r[1] for r in rounds])])
+    finally:
+        for window in windows(browser.pid):
+            leftovers.close(window)
+        try:
+            browser.wait(30)
+        except subprocess.TimeoutExpired:
+            browser.kill()
+
+
 def main():
     if not WINDOWS:
         print("extensions engine: only Windows has extensions")
@@ -333,6 +412,8 @@ def main():
             browser.kill()
     time.sleep(5)
     ours(program, at)
+    time.sleep(5)
+    cost(program, at)
 
 
 main()
