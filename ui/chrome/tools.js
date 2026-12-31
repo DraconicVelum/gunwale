@@ -151,17 +151,17 @@
   function allItems() {
     var items = [
       ["board", MB.t("sidebar.board")],
-      ["home", MB.t("sidebar.home")],
-      ["bookmarks", MB.t("sidebar.bookmarks")],
+      ["home", MB.t("chrome.home")],
+      ["bookmarks", MB.t("chrome.bookmarks")],
       ["tabs", MB.t("sidebar.tabs")],
       ["history", MB.t("sidebar.history")],
-      ["downloads", MB.t("sidebar.downloads")],
-      ["settings", MB.t("sidebar.settings")],
+      ["downloads", MB.t("chrome.downloads")],
+      ["settings", MB.t("chrome.settings")],
       ["themes", MB.t("sidebar.themes")],
       ["notes", MB.t("sidebar.notes")],
       ["player", MB.t("sidebar.music")],
-      ["stats", MB.t("sidebar.stats")],
-      ["timeMachine", MB.t("sidebar.machine")]
+      ["stats", MB.t("chrome.menuStats")],
+      ["timeMachine", MB.t("chrome.timeMachine")]
     ];
     return items.concat(settings.services, settings.sites.map(function (s) { return ["site:" + s, s]; }));
   }
@@ -229,7 +229,7 @@
     var searchRow=el("div","library-search-row");
     searchRow.append(search);
     if (id==="history") {
-      searchRow.append(iconButton("private",MB.t("sidebar.privateWindow"),function () {MB.send({cmd:"newPrivateWindow"});}),
+      searchRow.append(iconButton("private",MB.t("chrome.newPrivateWindow"),function () {MB.send({cmd:"newPrivateWindow"});}),
         iconButton("cleaner",MB.t("sidebar.clearBrowsing"),function () {open("cleaner");}));
     }
     drawer.append(searchRow,el("div","library-results"));
@@ -691,13 +691,13 @@
     header.appendChild(el("strong","tool-title",name));
     if (id==="setup") header.appendChild(iconButton("reload",MB.t("sidebar.resetSize"),function () { send("resize",{width:360}); }));
     if (active) {
-      header.append(iconButton("reload",MB.t("sidebar.reload"),function () { send("reload"); }),
+      header.append(iconButton("reload",MB.t("chrome.reload"),function () { send("reload"); }),
         iconButton("visit",MB.t("sidebar.openTab"),function () { send("visit"); }));
     }
     var pin=iconButton("pin",MB.t("sidebar.keepOpen"),function () { send("pin",{enabled:!settings.pinned}); });
     pin.classList.add("tool-pin");
     pin.classList.toggle("selected",settings.pinned);
-    header.append(pin,iconButton("close",MB.t("sidebar.close"),function () { send("close"); }));
+    header.append(pin,iconButton("close",MB.t("chrome.close"),function () { send("close"); }));
     drawer.appendChild(header);
     if (id==="setup") showSetup(items);
     else if (["history","bookmarks","tabs","downloads"].includes(id)) showLibrary(id);
