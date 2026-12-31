@@ -6,6 +6,9 @@
   var MB = window.MB;
   var $ = function (id) { return document.getElementById(id); };
 
+  // For the few things that one system draws differently.
+  document.documentElement.dataset.os = MB.meta.platform;
+
   var els = {
     top: $("top"),
     bar: $("bar"),

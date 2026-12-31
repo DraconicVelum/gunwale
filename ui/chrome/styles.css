@@ -1016,6 +1016,12 @@ button.pill:hover {
   }
 }
 
+/* WebKitGTK draws the bar anew at each step: 60 a second took 11 % of a core while a page loaded,
+   8 a turn take 5 %. */
+:root[data-os="linux"] .spinner {
+  animation-timing-function: steps(8);
+}
+
 /* ---------- Omnibox ---------- */
 
 #omnibox {

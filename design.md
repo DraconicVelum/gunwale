@@ -149,7 +149,7 @@ Tab states, in order of visual weight:
 3. **Playing sound:** a small speaker button (`.tab-audio`) appears; click to mute (`.muted`). Tabs that play sound never go to sleep.
 4. **Dragging:** the dragged tab (`.dragging`) follows the pointer while the others stay put (`#tabs.reordering`). Only `transform` and `opacity` may animate. 48px away from the strip it leaves: the tab goes back to its place at 45 % opacity, a small plate with its title (190 x 32, one step lighter than the bar, without a web view) goes with the pointer, and the window under it shows the 2px accent line, or the filled group, where the tab would land. Where it can't go (out of a private window or into one) the pointer says so and there is no plate. `Esc` ends it with nothing changed.
 5. **Sleeping:** title in `--text-tertiary` (still readable), icon at `--sleep-opacity`, plus a 10px moon in `--sleep-dot` on the icon, the one of the Memory Saver button (a dot looked like news from the site). The person can choose a ring instead, or no mark. Never hide a sleeping tab or change its width.
-6. **Loading:** icon becomes a 12px accent spinner.
+6. **Loading:** icon becomes a 12px accent spinner. On Linux it turns in 8 steps: each step is drawn anew by the processor.
 
 The progress bar is 2px, accent, at the bottom edge of the top bar, scaled with `transform`.
 
