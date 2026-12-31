@@ -63,6 +63,9 @@
     eye: "M1.8 8S4 3.8 8 3.8 14.2 8 14.2 8 12 12.2 8 12.2 1.8 8 1.8 8Z" + circle(8, 8, 1.8),
     eyeOff: "M6.3 4.1A6.3 6.3 0 0 1 8 3.8C12 3.8 14.2 8 14.2 8a11 11 0 0 1-1.7 2.2M9.9 11.9a6 6 0 0 1-1.9.3C4 12.2 1.8 8 1.8 8a11 11 0 0 1 2.6-3M2.5 2.5l11 11",
     plus: "M8 3.5v9M3.5 8h9",
+    minus: "M3.5 8h9",
+    expand: "M3 6V3h3M10 3h3v3M13 10v3h-3M6 13H3v-3",
+    info: circle(8, 8, 5.5) + "M8 7.4v3.6M8 5h.01",
     person: circle(8, 5.5, 2.7) + "M2.8 13.2c.6-2.7 2.6-4.2 5.2-4.2s4.6 1.5 5.2 4.2",
     window: "M2.5 4.8c0-.7.6-1.3 1.3-1.3h8.4c.7 0 1.3.6 1.3 1.3v6.4c0 .7-.6 1.3-1.3 1.3H3.8c-.7 0-1.3-.6-1.3-1.3ZM2.5 6.3h11",
     tabs: "M1.8 12.5h12.4M3 12.5V5.8c0-.9.6-1.5 1.5-1.5h3c.9 0 1.5.6 1.5 1.5v6.7M9 6.8h2.5c.9 0 1.5.6 1.5 1.5v4.2",
@@ -1112,6 +1115,9 @@
   // ------------------------------------------------------------------
 
   // Close-other and ungroup rows stay bare: a column of repeated glyphs says nothing.
+  var STAYS = ["bookmarksMenu", "mainBookmarks", "mainMenu", "zoomIn", "zoomOut", "zoomReset"];
+  var lines = 0;
+
   var ACTION_ICONS = {
     newTabRight: "plus",
     newTab: "plus",
@@ -1190,10 +1196,58 @@
     return item.label || (item.page ? displayUrl(item.page) : "");
   }
 
+  // A row of the main menu with more than one button in it: they are one line for the arrow keys.
+  function lineButton(cls, item, parent, line) {
+    var b = button("menu-item " + cls);
+    b.tabIndex = -1;
+    b.setAttribute("role", "menuitem");
+    if (item.disabled) b.setAttribute("aria-disabled", "true");
+    b.entry = { item: item, row: b, parent: parent, line: line };
+    return b.entry;
+  }
+
+  function actionsLine(container, item, parent, entries) {
+    var line = el("div", "menu-actions");
+    var id = ++lines;
+    item.items.forEach(function (one) {
+      var entry = lineButton("menu-action", one, parent, id);
+      entry.row.append(menuIcon(one), el("span", "menu-label", one.label));
+      if (one.shortcut) entry.row.title = one.label + " (" + one.shortcut + ")";
+      line.appendChild(entry.row);
+      entries.push(entry);
+    });
+    container.appendChild(line);
+  }
+
+  function zoomLine(container, item, parent, entries) {
+    var line = el("div", "menu-zoom");
+    var id = ++lines;
+    line.append(el("span", "menu-zoom-label", item.label));
+    var add = function (cls, action, label, content) {
+      var entry = lineButton(cls, { action: action, disabled: item.disabled, label: label }, parent, id);
+      entry.row.title = label;
+      entry.row.setAttribute("aria-label", label);
+      entry.row.appendChild(content);
+      line.appendChild(entry.row);
+      entries.push(entry);
+      return entry.row;
+    };
+    add("zoom-step", "zoomOut", item.out, icon("minus"));
+    var value = el("span", "menu-zoom-value", item.value);
+    var reset = add("zoom-value", "zoomReset", item.reset, value);
+    reset.setAttribute("aria-label", item.reset + ": " + item.value);
+    add("zoom-step", "zoomIn", item["in"], icon("plus"));
+    add("zoom-full", "toggle-fullscreen", item.full, icon("expand"));
+    refs.zoom = { value: value, button: reset, reset: item.reset };
+    container.appendChild(line);
+  }
+
   // Fill `container` with rows for `items`; returns the entries for the keyboard.
   function buildMenu(container, items, parent) {
     var entries = [];
     items.forEach(function (item) {
+      if (item && item.type === "actions") return actionsLine(container, item, parent, entries);
+      if (item && item.type === "zoom") return zoomLine(container, item, parent, entries);
       if (!item || item.type === "separator") {
         var sep = el("div", "menu-sep");
         sep.setAttribute("role", "separator");
@@ -1211,6 +1265,10 @@
         row.setAttribute("aria-haspopup", "menu");
         row.setAttribute("aria-expanded", "false");
         row.appendChild(icon("chevron"));
+      } else if (item.drill) {
+        row.setAttribute("aria-haspopup", "menu");
+        if (item.shortcut) row.appendChild(el("span", "menu-shortcut", item.shortcut));
+        row.appendChild(icon("chevron"));
       } else if (item.action === "bookmarksMenu" && item.icon === "folder") {
         row.appendChild(icon("chevron"));
       } else if (item.shortcut) {
@@ -1223,7 +1281,7 @@
         row.appendChild(pin);
       }
       container.appendChild(row);
-      row.entry = { item: item, row: row, parent: parent };
+      row.entry = { item: item, row: row, parent: parent, line: ++lines };
       entries.push(row.entry);
     });
     return entries;
@@ -1231,8 +1289,16 @@
 
   function renderContextMenu(content) {
     panel.setAttribute("role", "menu");
-    refs = { entries: [], focus: null, sub: null, acted: false };
+    refs = { entries: [], focus: null, sub: null, acted: false, zoom: null };
     refs.entries = buildMenu(panel, Array.isArray(content.items) ? content.items : [], null);
+    if (content.focusFirst) focusEntry(refs.entries.find(function (e) { return !e.item.disabled; }) || null);
+  }
+
+  // The page was zoomed from the menu, which stays open.
+  function menuZoom(percent) {
+    if (!isMenuOpen() || !refs.zoom) return;
+    refs.zoom.value.textContent = percent;
+    refs.zoom.button.setAttribute("aria-label", refs.zoom.reset + ": " + percent);
   }
 
   // Every row on screen, top to bottom, open submenu included.
@@ -1259,9 +1325,16 @@
     if (scroll) entry.row.scrollIntoView({ block: "nearest" });
   }
 
-  // `step`: 1 or -1 from the focused row; "first" / "last" jump to an end.
-  function moveMenu(step) {
+  // `step`: 1 or -1 from the focused line; "first" / "last" jump to an end. With `each`, every button of
+  // a line counts, as for Tab.
+  function moveMenu(step, each) {
     var list = menuEntries().filter(function (e) { return !e.item.disabled; });
+    if (!each) {
+      list = list.filter(function (e, i) {
+        if (refs.focus && e.line === refs.focus.line) return e === refs.focus;
+        return !i || list[i - 1].line !== e.line;
+      });
+    }
     if (!list.length) return;
     var at = list.indexOf(refs.focus);
     var next = step === "first" ? 0
@@ -1269,6 +1342,14 @@
       : at < 0 ? (step > 0 ? 0 : list.length - 1)
       : (at + step + list.length) % list.length;
     focusEntry(list[next], true);
+  }
+
+  // Left and right, among the buttons of one line. False when the focused one is alone in its line.
+  function moveInLine(step) {
+    var line = refs.focus && menuEntries().filter(function (e) { return e.line === refs.focus.line && !e.item.disabled; });
+    if (!line || line.length < 2) return false;
+    focusEntry(line[(line.indexOf(refs.focus) + step + line.length) % line.length]);
+    return true;
   }
 
   function closeSubmenu() {
@@ -1304,7 +1385,8 @@
   function runEntry(entry, e) {
     var item = entry.item;
     if (item.disabled || !(item.action || item.page)) return;
-    if (item.action !== "bookmarksMenu") refs.acted = true;
+    // These show something else in this menu.
+    if (STAYS.indexOf(item.action) < 0) refs.acted = true;
     if (item.page) {
       if (e && (e.button === 1 || e.ctrlKey || e.metaKey)) MB.send({ cmd: "contextMenuAction", action: "openLinkNewTab", url: item.page });
       else MB.send({ cmd: "navigate", input: item.page });
@@ -1312,10 +1394,10 @@
     }
     MB.send({
       cmd: "contextMenuAction",
-      action: item.action,
+      action: item.action === "toggle-fullscreen" ? "command" : item.action,
       tabId: item.tabId != null ? item.tabId : null,
       groupId: item.groupId != null ? item.groupId : null,
-      value: item.value != null ? item.value : null,
+      value: item.action === "toggle-fullscreen" ? item.action : item.value != null ? item.value : null,
       url: item.url != null ? item.url : null,
     });
   }
@@ -1372,14 +1454,18 @@
     switch (MB.isTab(e) ? "Tab" : e.key) {
       case "ArrowDown": moveMenu(1); break;
       case "ArrowUp": moveMenu(-1); break;
-      case "Tab": moveMenu(e.shiftKey ? -1 : 1); break;
+      case "Tab": moveMenu(e.shiftKey ? -1 : 1, true); break;
       case "Home": moveMenu("first"); break;
       case "End": moveMenu("last"); break;
       case "ArrowRight":
+        if (moveInLine(1)) break;
         if (entry && entry.item.submenu) enterSubmenu(entry);
-        else if (entry && entry.item.action === "bookmarksMenu" && entry.item.icon === "folder") runEntry(entry);
+        else if (entry && (entry.item.drill || entry.item.action === "bookmarksMenu" && entry.item.icon === "folder")) {
+          runEntry(entry);
+        }
         break;
       case "ArrowLeft":
+        if (moveInLine(-1)) break;
         if (refs.sub) closeSubmenu();
         else if (refs.entries[0] && refs.entries[0].item.icon === "back") runEntry(refs.entries[0]);
         break;
@@ -2229,6 +2315,7 @@
     addressRefused: function (text) {
       if (current && refs && current.panel === "bookmark") refs.refuse(String(text));
     },
+    menuZoom: function (percent) { menuZoom(String(percent)); },
     findResult: function (r) {
       if (r && current && refs && current.panel === "find") setFindCount(Number(r.total) || 0, Number(r.current) || 0);
     },

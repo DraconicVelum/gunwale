@@ -26,7 +26,7 @@ A lightweight, open-source (MIT) desktop web browser written in Rust named **Gun
 ```
 src/
   main.rs          entry point: logging, config, orphan cleanup, multi-window tao event loop -> Browser
-  keys.rs          keyboard shortcuts: 49 commands, their usual keys on each system, the person's changes, what is refused
+  keys.rs          keyboard shortcuts: 50 commands, their usual keys on each system, the person's changes, what is refused
   launch.rs        command line (addresses, `--private`, `--help`, `--version`) and single instance per profile: lock file + hand-over to the running copy
   lib.rs           module list (everything is testable as a library)
   autofill.rs      autofill preferences, strict origin matching (no HTTPS->HTTP downgrade), smart login/signup form detector
@@ -38,6 +38,7 @@ src/
     mod.rs         IPC, events, zero-idle-CPU timers, tab/webview/split lifecycle, HTTPS-Only, error recovery, login popups, stats recorder
     overlay.rs     shared overlay panels (suggestions, find, bookmark, privacy shield, downloads, tab search, hover card, native context menus, login save/autofill popups — zero extra WebView)
     lists.rs       when the window asks for the lists of the ad blocker, and what Settings and the shield say about them
+    main_menu.rs   the menu of the button with three lines: its rows (pure, tested), and what stays open
     pages.rs       internal pages (settings, welcome, passwords, stats, error, history, bookmarks, downloads, about), vault, migration, uninstaller
     timemachine.rs when a page is read for the Time Machine, its page, panel, sessions, and what it answers
     windows.rs     the normal windows of one profile: what they share, and what they tell each other

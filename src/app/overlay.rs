@@ -14,8 +14,9 @@ use serde_json::json;
 use super::{Browser, QueryTarget, UserEvent, is_new_tab, is_web};
 use crate::adblock::AdBlocker;
 use crate::bookmarks_bar::{Entry, entries, is_bar, tree};
-use crate::config::{StartupBehavior, sanitize_hosts};
-use crate::ipc::{Capability, Panel};
+use crate::config::{BookmarksBarMode, StartupBehavior, sanitize_hosts};
+use crate::ipc::{Capability, Panel, Shortcut};
+use crate::keys;
 use crate::navigation::{self, OmniboxTarget};
 use crate::page_scripts;
 use crate::platform;
@@ -34,7 +35,7 @@ const TYPING_BREAK: Duration = Duration::from_millis(60);
 const FIND_WIDTH: f64 = 380.0;
 const TAB_SEARCH_WIDTH: f64 = 380.0;
 const HOVER_CARD_WIDTH: f64 = 280.0;
-const CONTEXT_MENU_WIDTH: f64 = 280.0;
+pub(super) const CONTEXT_MENU_WIDTH: f64 = 280.0;
 const PASSWORD_POPUP_WIDTH: f64 = 330.0;
 const TIME_MACHINE_WIDTH: f64 = 320.0;
 const MARGIN: f64 = 8.0;
@@ -42,6 +43,8 @@ const MARGIN: f64 = 8.0;
 const REOPEN_GUARD: Duration = Duration::from_millis(300);
 /// What `bar_menu` says for the menu of the buttons without room.
 pub(super) const MORE_MENU: (Option<i64>, usize) = (None, usize::MAX);
+/// And for the menu of the button with three lines.
+pub(super) const MAIN_MENU: (Option<i64>, usize) = (None, usize::MAX - 1);
 
 /// Where a panel begins that keeps its distance from the right edge of a window of this width.
 fn beside_the_edge(from_right: f64, width: f64, window: f64) -> f64 {
@@ -107,7 +110,15 @@ pub(super) struct OverlayState {
     /// for the star, which is about the page on screen.
     bar_bookmark: Option<(String, f64, f64)>,
     /// What the last menu of the bookmarks bar began with: a folder, or the bar from an entry on.
-    bar_menu: (Option<i64>, usize),
+    pub(super) bar_menu: (Option<i64>, usize),
+    /// The menu on the screen is the main one, or a list of bookmarks that it opened.
+    pub(super) in_main_menu: bool,
+    /// Where the button of the main menu ends, to the right and below.
+    pub(super) menu_at: (f64, f64),
+    /// The main menu was asked for with a key: its first row is marked.
+    pub(super) menu_keyboard: bool,
+    /// And with the keyboard on its button, which gets it back with Esc.
+    pub(super) return_to_button: bool,
     /// Where the suggestion list goes (under the address bar).
     anchor_hint: Option<LogicalRect>,
     /// The tab that the hover card is about.
@@ -218,6 +229,10 @@ impl Browser {
             }
         }
         self.overlay.first_list = None;
+        // Its button stops showing that it is open. The main menu says so itself after this.
+        if std::mem::take(&mut self.overlay.in_main_menu) {
+            self.chrome_dirty = true;
+        }
         self.overlay.panel = Some(kind);
         self.overlay.anchor = Some(anchor);
         self.overlay.from_right = self.views.window_size().0 - anchor.x - anchor.width;
@@ -290,6 +305,11 @@ impl Browser {
     }
 
     pub(super) fn show_context_menu(&mut self, x: f64, y: f64, items: serde_json::Value) {
+        self.show_menu(x, y, json!({ "items": items }));
+    }
+
+    /// A menu with what else its page has to know.
+    pub(super) fn show_menu(&mut self, x: f64, y: f64, mut content: serde_json::Value) {
         if !(x.is_finite() && y.is_finite()) {
             return;
         }
@@ -301,14 +321,8 @@ impl Browser {
             width,
             height: 0.0,
         };
-        self.show_panel(
-            PanelKind::ContextMenu,
-            anchor,
-            json!({
-                "panel": "contextMenu",
-                "items": items,
-            }),
-        );
+        content["panel"] = json!("contextMenu");
+        self.show_panel(PanelKind::ContextMenu, anchor, content);
     }
 
     pub(super) fn top_right_anchor(&self, target_width: f64) -> LogicalRect {
@@ -406,8 +420,12 @@ impl Browser {
         if self.overlay.should_ignore_close(focus, Instant::now()) {
             return;
         }
+        let to_button = self.overlay.in_main_menu && self.overlay.return_to_button;
         self.hide_overlay();
-        if focus {
+        if focus && to_button {
+            self.views.focus_chrome();
+            self.views.eval_chrome("window.mb && window.mb.focusMenuButton();");
+        } else if focus {
             self.focus_active();
         }
     }
@@ -465,6 +483,9 @@ impl Browser {
     }
 
     pub(super) fn hide_overlay(&mut self) {
+        if std::mem::take(&mut self.overlay.in_main_menu) {
+            self.chrome_dirty = true;
+        }
         // An answer still on its way must not open the list again, maybe over another tab.
         self.overlay.suggest_text.clear();
         if self.overlay.first_list.take().is_some() {
@@ -1011,6 +1032,7 @@ impl Browser {
 
     /// The menu of a folder on the bookmarks bar, or of the bar from the entry `from` on.
     pub(super) fn show_bookmarks_menu(&mut self, folder: Option<i64>, from: usize, x: f64, y: f64) {
+        self.overlay.in_main_menu = false;
         if !self.menu_closed_now((folder, from)) {
             self.fill_bookmarks_menu(folder, x, y);
         }
@@ -1030,8 +1052,14 @@ impl Browser {
             return;
         }
         let text = |key| crate::i18n::t(&self.config.language, key);
-        let (start, from) = self.overlay.bar_menu;
+        // The same lists from the main menu: all of the bookmarks, and a way back to it.
+        let in_main = self.overlay.in_main_menu;
+        let (start, from) = if in_main { (None, 0) } else { self.overlay.bar_menu };
         let mut items = Vec::new();
+        if in_main && folder.is_none() {
+            items.push(json!({ "label": text("pages.bookmarks"), "icon": "back", "action": "mainMenu" }));
+            items.push(json!({ "type": "separator" }));
+        }
         if folder != start
             && let Some(f) = self.bookmark_folders.iter().find(|f| Some(f.id) == folder)
         {
@@ -1056,8 +1084,20 @@ impl Browser {
         }
         items.push(json!({ "label": text("contextMenu.newFolder"), "icon": "plus", "action": "newBookmarkFolder",
                            "value": folder.map(|id| id.to_string()) }));
+        if in_main && folder.is_none() {
+            let web = self.tabs.active().is_some_and(|t| super::is_web(&t.url));
+            items.push(json!({ "label": text("chrome.bookmarkPage"), "icon": "star", "action": "command",
+                               "value": Shortcut::BookmarkPage.name(), "disabled": !web,
+                               "shortcut": keys::label(Shortcut::BookmarkPage, &self.config.language) }));
+            let bar = self.config.appearance.bookmarks_bar_mode == BookmarksBarMode::Always;
+            items.push(json!({ "label": text("mainMenu.bookmarksBar"), "icon": if bar { "check" } else { "" },
+                               "checked": bar, "action": "command", "value": Shortcut::ToggleBookmarksBar.name(),
+                               "shortcut": keys::label(Shortcut::ToggleBookmarksBar, &self.config.language) }));
+        }
         items.push(json!({ "label": text("contextMenu.manageBookmarks"), "icon": "star", "action": "manageBookmarks" }));
         self.show_context_menu(x, y, json!(items));
+        self.overlay.in_main_menu = in_main;
+        self.chrome_dirty |= in_main;
     }
 
     /// The popover of the star, for the bookmark whose menu was open.

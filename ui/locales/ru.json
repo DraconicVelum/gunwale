@@ -12,6 +12,7 @@
     "stop": "Остановить загрузку",
     "home": "Домой",
     "settings": "Настройки",
+    "menu": "Меню",
     "addressPlaceholder": "Введите запрос или адрес",
     "secure": "Соединение защищено",
     "insecure": "Соединение не защищено",
@@ -1870,6 +1871,12 @@
     "end": "End",
     "insert": "Insert",
     "delete": "Delete"
+  },
+  "mainMenu": {
+    "open": "Открыть меню",
+    "privateWindow": "Приватное окно",
+    "zoom": "Масштаб",
+    "bookmarksBar": "Панель закладок"
   },
   "menuBar": {
     "about": "О программе {app}",

@@ -279,6 +279,8 @@ const COMMANDS: &[(Shortcut, &str, Option<&str>)] = &[
     (Shortcut::OpenWorkspaces, "", None),
     (Shortcut::OpenProfiles, "", None),
     (Shortcut::SaveSnapshot, "", None),
+    // Chrome's and Edge's. On macOS Option writes letters, and the menu bar is there.
+    (Shortcut::OpenMenu, "Alt+F", Some("")),
     (Shortcut::OpenSettings, "Mod+Comma", None),
     (Shortcut::SearchSettings, "", None),
 ];

@@ -20,6 +20,7 @@
 
 mod extensions;
 mod lists;
+mod main_menu;
 mod overlay;
 mod pages;
 mod profiles;
@@ -2908,12 +2909,13 @@ impl Browser {
             }
             Shortcut::TabSearch => self.open_tab_search(),
             Shortcut::ToggleSplit => self.toggle_split_view(),
+            Shortcut::OpenMenu => self.views.eval_chrome("window.mb && window.mb.openMenu();"),
             Shortcut::OpenSettings => self.open_internal(InternalPage::Settings),
             Shortcut::ToggleFullscreen => self.toggle_fullscreen(),
             Shortcut::Find => self.open_find(),
-            Shortcut::ZoomIn => self.zoom_active(1),
-            Shortcut::ZoomOut => self.zoom_active(-1),
-            Shortcut::ZoomReset => self.zoom_active(0),
+            Shortcut::ZoomIn => self.menu_zoom(1),
+            Shortcut::ZoomOut => self.menu_zoom(-1),
+            Shortcut::ZoomReset => self.menu_zoom(0),
             Shortcut::Print => {
                 if let Some(id) = active {
                     self.views.print(id);
@@ -4471,6 +4473,7 @@ impl Browser {
             IpcMessage::Home => self.go_home(),
             IpcMessage::RecordShortcut { on } => keys::record(on),
             IpcMessage::OpenSettings => self.open_internal(InternalPage::Settings),
+            IpcMessage::MainMenu { x, y, keyboard, button } => self.show_main_menu(x, y, keyboard, button),
             IpcMessage::SleepInactiveTabs => {
                 self.sleep_inactive_now();
                 if let Some(id) = source_tab {
@@ -5502,8 +5505,15 @@ impl Browser {
         value: Option<String>,
         url: Option<String>,
     ) {
-        if action == "bookmarksMenu" {
-            return self.change_bookmarks_menu(value.and_then(|id| id.parse().ok()), url);
+        // These change what the menu shows: it stays open.
+        match action {
+            "bookmarksMenu" => return self.change_bookmarks_menu(value.and_then(|id| id.parse().ok()), url),
+            "mainBookmarks" => return self.change_bookmarks_menu(None, None),
+            "mainMenu" => return self.fill_main_menu(),
+            "zoomIn" => return self.menu_zoom(1),
+            "zoomOut" => return self.menu_zoom(-1),
+            "zoomReset" => return self.menu_zoom(0),
+            _ => {}
         }
         // The engine acts when the menu it is waiting for closes.
         if action == "copyImage"
@@ -5780,6 +5790,13 @@ impl Browser {
             }
             "openStats" => self.open_internal(InternalPage::Stats),
             "openSettings" => self.open_internal(InternalPage::Settings),
+            "command" => {
+                if let Some(command) = value.as_deref().and_then(Shortcut::named) {
+                    self.shortcut(command);
+                }
+            }
+            "openExtensions" => self.show_extensions(),
+            "openAbout" => self.open_internal(InternalPage::About),
             "pressButton" => {
                 if let Some(key) = value {
                     self.views.eval_chrome(&format!("window.mb && window.mb.pressButton({});", serde_json::json!(key)));

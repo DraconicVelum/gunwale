@@ -37,7 +37,7 @@
     reload: $("reload"),
     home: $("home"),
     statsBtn: $("stats-btn"),
-    settings: $("settings"),
+    mainMenu: $("main-menu"),
     omnibox: $("omnibox"),
     address: $("address"),
     security: $("security"),
@@ -719,7 +719,7 @@
     if (!state || state.app || state.fullscreen) return;
     var pad = 2 * (parseFloat(getComputedStyle(els.toolRow).paddingLeft) || 0);
     var width = (els.toolRow.clientWidth || els.bar.clientWidth) - pad;
-    var slot = els.settings.offsetWidth;
+    var slot = els.mainMenu.offsetWidth;
     if (width <= 0 || !slot) return;
     var gap = parseFloat(getComputedStyle(els.railRight).columnGap) || 0;
     var compact = state.appearance.layout === "compact";
@@ -892,6 +892,7 @@
         var panelBtn = PANEL_BUTTONS[panel];
         panelBtn.classList.toggle("panel-open", panel === lastActivePanel);
       }
+      els.mainMenu.classList.toggle("panel-open", lastActivePanel === "menu");
     }
     var ringOffset = String(RING * (1 - (dl.active > 0 ? (dl.progress == null ? 0.25 : dl.progress) : 0)));
     if (els.ring.style.strokeDashoffset !== ringOffset) {
@@ -2061,7 +2062,6 @@
   els.capture.addEventListener("click", function () { MB.send({ cmd: "capturePage" }); });
   els.tabCount.addEventListener("click", function () { openPanel("tabSearch", els.tabCount); });
   els.statsBtn.addEventListener("click", function () { MB.send({ cmd: "openPage", page: "stats" }); });
-  els.settings.addEventListener("click", function () { MB.send({ cmd: "openSettings" }); });
   els.sleep.addEventListener("click", function () { MB.send({ cmd: "sleepInactiveTabs" }); });
   els.zoom.addEventListener("click", function () { MB.send({ cmd: "zoomReset" }); });
   els.updateOpen.addEventListener("click", function () { MB.send({ cmd: "showUpdate" }); });
@@ -2082,7 +2082,7 @@
     selected = -1;
     var r = el.getBoundingClientRect();
     // A narrow window can drop the button; its shortcut still opens the panel.
-    if (r.width === 0) r = (els.more.hidden ? els.settings : els.more).getBoundingClientRect();
+    if (r.width === 0) r = (els.more.hidden ? els.mainMenu : els.more).getBoundingClientRect();
     MB.send({ cmd: "openPanel", panel: name, x: r.right, y: r.bottom });
   }
   // The view that shows the panels exists only while it is used, and a new one takes a moment.
@@ -2110,6 +2110,26 @@
   }
   prepareOnHover(els.more);
   els.more.addEventListener("click", showMore);
+
+  // The main menu, under its button. `keyboard`: asked for with a key. `onButton`: with the keyboard on it.
+  function openMenu(keyboard, onButton) {
+    var r = els.mainMenu.getBoundingClientRect();
+    // Full screen has no toolbar, and so no menu.
+    if (!r.width) return;
+    clearTimeout(blurTimer);
+    suggestions = [];
+    selected = -1;
+    MB.send({ cmd: "mainMenu", x: r.right, y: r.bottom, keyboard: keyboard, button: onButton });
+  }
+  prepareOnHover(els.mainMenu);
+  els.mainMenu.addEventListener("mousedown", function (e) {
+    if (e.button === 0) e.preventDefault();
+  });
+  els.mainMenu.addEventListener("click", function (e) {
+    e.stopPropagation();
+    // A click that a key made has no count.
+    openMenu(e.detail === 0, e.detail === 0);
+  });
   els.addExtension.addEventListener("click", MB.single(function () { MB.send({ cmd: "extension", act: "get" }); }));
   for (var panelName in PANEL_BUTTONS) bindPopoverButton(PANEL_BUTTONS[panelName], panelName);
 
@@ -2435,6 +2455,8 @@
   window.mb = {
     update: update,
     openNtpCustomize: function () { window.mbNtp.openCustomize(); },
+    openMenu: function () { openMenu(true, false); },
+    focusMenuButton: function () { els.mainMenu.focus(); },
     renameGroup: startGroupRename,
     setLocale: function (strings, meta) {
       MB.setLocale(strings, meta);

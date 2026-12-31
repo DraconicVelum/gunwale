@@ -932,7 +932,7 @@ impl Browser {
         })
     }
 
-    fn show_extensions(&mut self) {
+    pub(super) fn show_extensions(&mut self) {
         if self.overlay.panel == Some(PanelKind::Extensions) {
             self.overlay.data_changed(PanelKind::Extensions);
         } else if let Some(content) = self.extensions_panel() {

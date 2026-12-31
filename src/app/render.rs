@@ -246,6 +246,7 @@ impl Browser {
             }
         };
         let active_panel = match self.overlay.panel {
+            Some(super::overlay::PanelKind::ContextMenu) if self.overlay.in_main_menu => Some("menu"),
             Some(super::overlay::PanelKind::Downloads) => Some("downloads"),
             Some(super::overlay::PanelKind::Shield) => Some("shield"),
             Some(super::overlay::PanelKind::TimeMachine) => Some("timeMachine"),

@@ -141,6 +141,8 @@ pub enum Shortcut {
     Back,
     Forward,
     OpenSettings,
+    /// The menu of the button with three lines.
+    OpenMenu,
     ToggleFullscreen,
     Find,
     ZoomIn,
@@ -363,6 +365,17 @@ pub enum IpcMessage {
     Stop,
     Home,
     OpenSettings,
+    /// The menu under the button with three lines, whose right and lower edges are `x` and `y`.
+    MainMenu {
+        x: f64,
+        y: f64,
+        /// Asked for with a key: the first row is marked.
+        #[serde(default)]
+        keyboard: bool,
+        /// With the keyboard on the button, which gets it back with Esc.
+        #[serde(default)]
+        button: bool,
+    },
     SleepInactiveTabs,
     /// Escape in the address bar: give focus back to the page.
     FocusPage,
@@ -1339,6 +1352,7 @@ impl IpcMessage {
             | Self::SaveDraft { .. }
             | Self::OpenPage { .. }
             | Self::OpenSettings
+            | Self::MainMenu { .. }
             | Self::Find { .. }
             | Self::FindClose
             | Self::ZoomReset
@@ -1526,6 +1540,7 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
                 | M::NewTabContextMenu { .. }
                 | M::ToolbarContextMenu { .. }
                 | M::BookmarksMenu { .. }
+                | M::MainMenu { .. }
                 | M::MoveBookmarkToFolder { .. }
                 | M::PlaceBookmark { .. }
                 | M::TabAction { .. }
@@ -2560,6 +2575,7 @@ mod tests {
             r#"{"cmd":"toolbarContextMenu","x":5,"y":5}"#,
             r#"{"cmd":"toolbarContextMenu","bookmark":"https://a.test/","x":5,"y":5}"#,
             r#"{"cmd":"bookmarksMenu","folder":1,"x":5,"y":5}"#,
+            r#"{"cmd":"mainMenu","x":5,"y":5}"#,
         ] {
             assert!(authorize(Capability::Chrome, ch_cmd, None).is_ok(), "{ch_cmd}");
             assert_eq!(authorize(Capability::Overlay, ch_cmd, None), Err(Denied::NotAllowed), "{ch_cmd}");

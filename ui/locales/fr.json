@@ -12,6 +12,7 @@
     "stop": "Arrêter le chargement",
     "home": "Accueil",
     "settings": "Paramètres",
+    "menu": "Menu",
     "addressPlaceholder": "Rechercher ou saisir une adresse",
     "secure": "La connexion est sécurisée",
     "insecure": "La connexion n’est pas sécurisée",
@@ -1870,6 +1871,12 @@
     "end": "Fin",
     "insert": "Inser",
     "delete": "Suppr"
+  },
+  "mainMenu": {
+    "open": "Ouvrir le menu",
+    "privateWindow": "Fenêtre privée",
+    "zoom": "Zoom",
+    "bookmarksBar": "Barre de favoris"
   },
   "menuBar": {
     "about": "À propos de {app}",

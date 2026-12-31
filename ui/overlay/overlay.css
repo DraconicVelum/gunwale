@@ -1046,6 +1046,74 @@ body::after {
   padding-left: 26px;
 }
 
+/* The three quick actions at the top of the main menu: an icon over its name. */
+.menu-actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  flex: none;
+}
+
+.menu-action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 4px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+.menu-action .menu-label {
+  flex: none;
+  padding: 0;
+  line-height: 16px;
+}
+
+.menu-zoom {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+  min-height: 32px;
+  padding-left: 36px;
+}
+
+.menu-zoom-label {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-md);
+}
+
+.zoom-step,
+.zoom-value,
+.zoom-full {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: var(--text-sm);
+}
+
+.zoom-value {
+  width: 52px;
+  font-variant-numeric: tabular-nums;
+}
+
+.zoom-full {
+  margin-left: 6px;
+}
+
 /* ---------- Login popups ---------- */
 
 #panel[data-panel="passwordAutofill"] > .note {
