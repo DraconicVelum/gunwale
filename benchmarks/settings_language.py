@@ -110,11 +110,18 @@ class Page:
         return nodes[0].get("value", {}).get("value")
 
 
-def settings_target():
+def open_pages():
+    """The pages that the debugging port names, or why it names none."""
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/json", timeout=2) as answer:
-            pages = json.load(answer)
-    except OSError:
+            return json.load(answer)
+    except OSError as error:
+        return str(error)
+
+
+def settings_target():
+    pages = open_pages()
+    if isinstance(pages, str):
         return None
     return next((p["webSocketDebuggerUrl"] for p in pages if "settings" in p.get("url", "")), None)
 
@@ -128,8 +135,8 @@ def main():
     (folder / "config").mkdir()
     settings = {"version": 2, "onboardingCompleted": True, "language": "pt-BR", "updates": {"autoCheck": False}}
     (folder / "config" / "config.json").write_text(json.dumps(settings))
-    env = os.environ | {"MB_PROFILE_DIR": str(folder),
-                        "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": f"--remote-debugging-port={PORT}"}
+    # A debug build reads this one. The variable of WebView2 is ignored where the program runs as administrator.
+    env = os.environ | {"MB_PROFILE_DIR": str(folder), "MB_DEBUG_PORT": str(PORT)}
     browser = subprocess.Popen([str(Path(sys.argv[1]).resolve())], env=env,
                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
@@ -138,7 +145,9 @@ def main():
         press_ctrl("l")
         write("gunwale://settings/#appearance")
         address = until(settings_target, 60)
-        check("Settings answers on the debugging port", address)
+        found = open_pages()
+        check("Settings answers on the debugging port", address,
+              found if isinstance(found, str) else [p.get("url") for p in found])
         if not address:
             return
         page = Page(address)

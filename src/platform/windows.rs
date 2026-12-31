@@ -226,6 +226,12 @@ fn browser_args(switches: EngineSwitches) -> String {
     } else if switches.capture_videos {
         args.push_str(" --disable-direct-composition-video-overlays");
     }
+    // For the checks that drive a page of ours through the debugging port. GitHub's Windows runs them
+    // as administrator, where the engine takes no switches from the environment.
+    #[cfg(debug_assertions)]
+    if let Some(port) = std::env::var("MB_DEBUG_PORT").ok().and_then(|port| port.parse::<u16>().ok()) {
+        args.push_str(&format!(" --remote-debugging-port={port}"));
+    }
     args
 }
 
