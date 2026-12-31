@@ -4474,6 +4474,7 @@ impl Browser {
             IpcMessage::RecordShortcut { on } => keys::record(on),
             IpcMessage::OpenSettings => self.open_internal(InternalPage::Settings),
             IpcMessage::MainMenu { x, y, keyboard, button } => self.show_main_menu(x, y, keyboard, button),
+            IpcMessage::ToggleDarkSites => self.toggle_dark_sites(),
             IpcMessage::SleepInactiveTabs => {
                 self.sleep_inactive_now();
                 if let Some(id) = source_tab {
@@ -5423,13 +5424,17 @@ impl Browser {
                         "extensions" | "forward" => format!("chrome.{button}"),
                         key => TOOLBAR_MENU_BUTTONS.iter().find(|(k, _)| *k == key)?.1.to_string(),
                     };
-                    Some(serde_json::json!({
+                    let mut row = serde_json::json!({
                         "label": i18n::t(lang, &label),
                         "icon": more_icon(button),
                         "action": "pressButton",
                         "value": button,
                         "disabled": off,
-                    }))
+                    });
+                    if button == "darkSites" {
+                        row["checked"] = serde_json::json!(self.config.dark_sites.on);
+                    }
+                    Some(row)
                 }
             })
             .collect();
@@ -6092,6 +6097,14 @@ impl Browser {
     // ------------------------------------------------------------------
 
     /// What the person chose. What the browser keeps there for itself stays as it is.
+    /// The switch of the toolbar: the same choice as the one in Settings, for every website.
+    fn toggle_dark_sites(&mut self) {
+        let mut next = self.config.clone();
+        next.dark_sites.on = !next.dark_sites.on;
+        self.apply_config(next);
+        self.settings_pages_follow();
+    }
+
     fn apply_config(&mut self, mut next: Config) {
         next.updates = self.config.updates.accept_choices(&next.updates);
         next.adblock = self.config.adblock.accept_choices(&next.adblock);
@@ -6538,7 +6551,7 @@ fn group_color_hex(color: TabGroupColor) -> &'static str {
     }
 }
 
-const TOOLBAR_MENU_BUTTONS: [(&str, &str); 16] = [
+const TOOLBAR_MENU_BUTTONS: [(&str, &str); 17] = [
     ("downloads", "settings.appearance.btnDownloads"),
     ("privateWindow", "settings.appearance.btnPrivate"),
     ("stats", "settings.appearance.btnStats"),
@@ -6555,6 +6568,7 @@ const TOOLBAR_MENU_BUTTONS: [(&str, &str); 16] = [
     ("capture", "settings.appearance.btnCapture"),
     ("timeMachine", "settings.appearance.btnTimeMachine"),
     ("zoom", "settings.appearance.btnZoom"),
+    ("darkSites", "settings.appearance.btnDarkSites"),
 ];
 
 /// The picture of a button in the menu of those without room, as `ICONS` of the overlay names it.
@@ -6570,6 +6584,7 @@ fn more_icon(button: &str) -> &str {
         "splitView" => "split",
         "capture" => "photo",
         "timeMachine" => "rewind",
+        "darkSites" => "contrast",
         "extensions" => "puzzle",
         _ => "forward",
     }
@@ -6602,6 +6617,7 @@ fn toolbar_button_mut<'a>(tb: &'a mut ToolbarButtons, key: &str) -> Option<&'a m
         "capture" => Some(&mut tb.capture),
         "timeMachine" => Some(&mut tb.time_machine),
         "zoom" => Some(&mut tb.zoom),
+        "darkSites" => Some(&mut tb.dark_sites),
         _ => None,
     }
 }

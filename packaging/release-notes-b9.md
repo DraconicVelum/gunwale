@@ -6,6 +6,10 @@ Parts that have to be in `release-notes.md` when the version changes to 1.0.0-be
 
 It opens a menu now: new tab, window and private window, bookmarks (all of them, without the bar), history, downloads, settings, zoom, print, find in page and more. Settings is in the menu, and `Ctrl+,` still opens it.
 
+## A switch for dark websites
+
+Settings > Layout > Toolbar buttons can put a "Darken websites" button on the toolbar. It is not there unless you ask for it, and it is the same switch as the one in Settings.
+
 ## Going back to 1.0-b8
 
 **Time Machine saves pages again in 1.0-b8.** In 1.0-b9 it is off until you turn it on, also if you used it before. 1.0-b8 has no such switch, so after going back it saves pages as before, in the way you had chosen (by itself, unless you changed that). The copies you already have stay. 1.0-b8 forgets the switch, so it is off again when you return to 1.0-b9.

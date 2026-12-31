@@ -1203,3 +1203,27 @@ fn the_shield_says_whether_one_site_or_every_site_is_left_alone() {
         same([look()[0], look()[1]], [false, false], "on again");
     "#);
 }
+
+/// The switch to darken websites is only for who asks for it, shows the state of the one choice there
+/// is, and does nothing by itself.
+#[test]
+fn the_switch_of_dark_sites_shows_the_choice_and_sends_it() {
+    run(r#"
+        var button = document.getElementById("dark-sites");
+        var bar = function (shown, dark) {
+            show(1, "https://a.example/", { appearance: { layout: "standard", toolbarButtons: { darkSites: shown } }, darkSites: dark });
+        };
+        bar(false, false);
+        same(button.hidden, true, "not on the bar unless it was asked for");
+        bar(true, false);
+        same([button.hidden, button.getAttribute("aria-pressed"), button.classList.contains("on")], [false, "false", false], "off");
+        bar(true, true);
+        same([button.getAttribute("aria-pressed"), button.classList.contains("on")], ["true", true], "on");
+        sent.length = 0;
+        fire(button, "click");
+        same(messages("toggleDarkSites").length, 1, "one click, one message");
+        sent.length = 0;
+        wait(600000);
+        same(messages("toggleDarkSites").length, 0, "nothing repeats it later");
+    "#);
+}

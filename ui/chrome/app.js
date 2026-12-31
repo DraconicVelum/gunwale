@@ -38,6 +38,7 @@
     home: $("home"),
     statsBtn: $("stats-btn"),
     mainMenu: $("main-menu"),
+    darkSites: $("dark-sites"),
     omnibox: $("omnibox"),
     address: $("address"),
     security: $("security"),
@@ -688,10 +689,10 @@
   var MOST_BUTTONS = 10; // on one side
   var LEAST = 196; // pixels of the address bar, as in #tool-row
   // Who goes first when it gets narrow, after the pinned extensions (the last one first).
-  var LEAVES = ["stats", "privateWindow", "capture", "bookmarks", "timeMachine", "tabCount", "splitView", "tabSearch", "extensions", "downloads"];
+  var LEAVES = ["stats", "darkSites", "privateWindow", "capture", "bookmarks", "timeMachine", "tabCount", "splitView", "tabSearch", "extensions", "downloads"];
   var LEAVES_LEFT = ["home", "forward"];
   var MORE_BUTTONS = {
-    stats: els.statsBtn, privateWindow: els.newPrivate, capture: els.capture, bookmarks: els.bookmarksBtn,
+    stats: els.statsBtn, darkSites: els.darkSites, privateWindow: els.newPrivate, capture: els.capture, bookmarks: els.bookmarksBtn,
     timeMachine: els.timeMachine, tabCount: els.tabCount, splitView: els.splitBtn, tabSearch: els.tabSearch,
     extensions: els.extensions, downloads: els.downloads, home: els.home, forward: els.forward,
   };
@@ -827,6 +828,14 @@
     els.tabSearch.hidden = !showTabSearch;
     els.newPrivate.hidden = !showPrivate;
     els.statsBtn.hidden = !showStatsBtn;
+    els.darkSites.hidden = !tb.darkSites;
+    if (tb.darkSites) {
+      var dark = !!state.darkSites;
+      els.darkSites.classList.toggle("on", dark);
+      els.darkSites.setAttribute("aria-pressed", String(dark));
+      var darkLabel = MB.t(dark ? "chrome.darkSitesOn" : "chrome.darkSitesOff");
+      if (setTip(els.darkSites, darkLabel)) els.darkSites.setAttribute("aria-label", darkLabel);
+    }
     els.sidebarToggle.hidden = !(tb.sidebar || isSidebarLayout(a.layout));
     els.bookmarksBtn.hidden = !tb.bookmarks;
     els.capture.hidden = !tb.capture;
@@ -2062,6 +2071,7 @@
   els.capture.addEventListener("click", function () { MB.send({ cmd: "capturePage" }); });
   els.tabCount.addEventListener("click", function () { openPanel("tabSearch", els.tabCount); });
   els.statsBtn.addEventListener("click", function () { MB.send({ cmd: "openPage", page: "stats" }); });
+  els.darkSites.addEventListener("click", function () { MB.send({ cmd: "toggleDarkSites" }); });
   els.sleep.addEventListener("click", function () { MB.send({ cmd: "sleepInactiveTabs" }); });
   els.zoom.addEventListener("click", function () { MB.send({ cmd: "zoomReset" }); });
   els.updateOpen.addEventListener("click", function () { MB.send({ cmd: "showUpdate" }); });

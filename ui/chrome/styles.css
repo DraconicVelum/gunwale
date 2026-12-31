@@ -1173,7 +1173,8 @@ button.pill:hover {
 }
 
 /* Two pages are side by side: one half is filled. */
-#split-btn.on .icon :last-child {
+#split-btn.on .icon :last-child,
+#dark-sites.on .icon :last-child {
   fill: currentColor;
 }
 
@@ -1389,7 +1390,7 @@ button.pill:hover {
 :root[data-layout="compact"] #energy-indicator { order: 8; }
 :root[data-layout="compact"] #update-pill { order: 9; }
 :root[data-layout="compact"] #sleep-indicator { order: 10; }
-:root[data-layout="compact"] :is(#tab-count, #tab-search, #bookmarks-btn, #split-btn, #capture, #time-machine, #extensions, .extension-btn) { order: 11; }
+:root[data-layout="compact"] :is(#tab-count, #tab-search, #bookmarks-btn, #split-btn, #capture, #time-machine, #dark-sites, #extensions, .extension-btn) { order: 11; }
 :root[data-layout="compact"] #downloads { order: 12; }
 :root[data-layout="compact"] #new-private { order: 13; }
 :root[data-layout="compact"] #stats-btn { order: 15; }

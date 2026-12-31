@@ -514,6 +514,8 @@ pub struct ToolbarButtons {
     /// The zoom level in the address bar, while it isn't the usual one.
     pub zoom: bool,
     pub time_machine: bool,
+    /// Turns darkening websites on and off. Only for who asks for it.
+    pub dark_sites: bool,
     pub order: Vec<String>,
 }
 
@@ -538,6 +540,7 @@ impl Default for ToolbarButtons {
             tab_count: false,
             zoom: true,
             time_machine: true,
+            dark_sites: false,
             order: default_toolbar_order(),
         }
     }
@@ -555,6 +558,7 @@ pub fn default_toolbar_order() -> Vec<String> {
         "splitView",
         "capture",
         "timeMachine",
+        "darkSites",
         "downloads",
         "privateWindow",
         "stats",
@@ -1941,6 +1945,20 @@ fn keep_what_is_known(base: &Config, json: &Value) -> Config {
 
 #[cfg(test)]
 mod tests {
+    /// The switch costs nothing to who didn't ask for it, and nothing while it is off: no page gets a
+    /// script, whether its button is on the bar or not.
+    #[test]
+    fn the_switch_of_dark_sites_is_off_the_bar_and_adds_nothing_to_pages_while_off() {
+        let mut config = Config::default();
+        assert!(!config.appearance.toolbar_buttons.dark_sites, "only for who asks for it");
+        assert!(config.dark_sites.script().is_empty());
+        config.appearance.toolbar_buttons.dark_sites = true;
+        config.sanitize();
+        assert!(config.appearance.toolbar_buttons.dark_sites && config.dark_sites.script().is_empty());
+        let kept = read_config(serde_json::to_value(&config).unwrap());
+        assert!(kept.appearance.toolbar_buttons.dark_sites, "the choice stays for the next start");
+    }
+
     #[test]
     fn the_time_machine_button_is_there_only_while_it_is_on_and_wanted() {
         let mut config = super::Config::default();

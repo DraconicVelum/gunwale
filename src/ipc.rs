@@ -365,6 +365,8 @@ pub enum IpcMessage {
     Stop,
     Home,
     OpenSettings,
+    /// The switch of the toolbar: darken websites, on or off.
+    ToggleDarkSites,
     /// The menu under the button with three lines, whose right and lower edges are `x` and `y`.
     MainMenu {
         x: f64,
@@ -1353,6 +1355,7 @@ impl IpcMessage {
             | Self::OpenPage { .. }
             | Self::OpenSettings
             | Self::MainMenu { .. }
+            | Self::ToggleDarkSites
             | Self::Find { .. }
             | Self::FindClose
             | Self::ZoomReset
@@ -1541,6 +1544,7 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
                 | M::ToolbarContextMenu { .. }
                 | M::BookmarksMenu { .. }
                 | M::MainMenu { .. }
+                | M::ToggleDarkSites
                 | M::MoveBookmarkToFolder { .. }
                 | M::PlaceBookmark { .. }
                 | M::TabAction { .. }
@@ -2576,6 +2580,7 @@ mod tests {
             r#"{"cmd":"toolbarContextMenu","bookmark":"https://a.test/","x":5,"y":5}"#,
             r#"{"cmd":"bookmarksMenu","folder":1,"x":5,"y":5}"#,
             r#"{"cmd":"mainMenu","x":5,"y":5}"#,
+            r#"{"cmd":"toggleDarkSites"}"#,
         ] {
             assert!(authorize(Capability::Chrome, ch_cmd, None).is_ok(), "{ch_cmd}");
             assert_eq!(authorize(Capability::Overlay, ch_cmd, None), Err(Denied::NotAllowed), "{ch_cmd}");

@@ -1068,6 +1068,7 @@
     splitView: "btnSplitView",
     capture: "btnCapture",
     timeMachine: "btnTimeMachine",
+    darkSites: "btnDarkSites",
     downloads: "btnDownloads",
     privateWindow: "btnPrivate",
     stats: "btnStats",
