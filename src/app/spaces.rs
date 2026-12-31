@@ -70,6 +70,7 @@ impl Browser {
     pub(super) fn switch_space(&mut self, id: u64) {
         if self.space_id == id || !self.is_normal() || !self.config.tools.spaces.iter().any(|s| s.id == id) { return; }
         self.hide_overlay();
+        self.close_extension_popup(false);
         self.leave_page_full_screen(None);
         self.pending_sleep.clear();
         let mut next = self.spaces.remove(&id).unwrap_or_default();

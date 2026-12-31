@@ -102,6 +102,8 @@ pub enum News {
     Downloads { cleared: bool },
     /// The vault is gone: a window that has it open must not write to it any more.
     VaultErased,
+    /// The list of extensions, which all of them have in common, changed.
+    Extensions,
 }
 
 impl Browser {
@@ -188,6 +190,7 @@ impl Browser {
             News::Bookmarks => self.refresh_bookmarks(),
             News::Downloads { cleared } => self.read_downloads_again(cleared),
             News::VaultErased => self.close_erased_vault(),
+            News::Extensions => self.follow_extensions(),
         }
     }
 
