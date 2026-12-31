@@ -42,11 +42,16 @@
   // The panel is a window of its own for the engine, and gets the keyboard. `front`: the page behind it,
   // which still has it now.
   var windows = null;
+  function ownPage(tab) { return (tab.url || "").indexOf(c.runtime.getURL("")) === 0; }
   if (panel) {
     windows = Promise.all([c.tabs.getCurrent(), query({ active: true, lastFocusedWindow: true })]).then(function (found) {
-      return { own: found[0] && found[0].windowId, front: alone ? NEW_TAB : found[1][0] };
+      var own = found[0] && found[0].windowId, front = alone ? NEW_TAB : found[1][0];
+      // The side panel can open while the keyboard is in it, or in the panel that asked for it. Neither is
+      // the page in front: the browser gives that one the keyboard, and it is heard of below.
+      if (side && front && (front.windowId === own || ownPage(front))) front = undefined;
+      return { own: own, front: front };
     });
-    windows.then(function (both) { tell({ windows: both }); });
+    windows.then(function (both) { if (!side || both.front) tell({ windows: both }); });
     // Pages lay themselves out in another way in a tab, which this is for the engine.
     replace(c.tabs, "getCurrent", function () { return Promise.resolve(); });
     var views = c.extension && c.extension.getViews;
@@ -57,8 +62,10 @@
         if (id < 0 || id === both.own) return;
         return query({ active: true, windowId: id }).then(function (tabs) {
           var tab = tabs[0];
-          if (!tab || (tab.url || "").indexOf(c.runtime.getURL("")) === 0) return;
+          if (!tab || ownPage(tab)) return;
           both.front = tab;
+          // The background part asks with the keyboard here too.
+          tell({ windows: both });
           var activated = c.tabs.onActivated;
           if (activated && activated.dispatch) activated.dispatch({ tabId: tab.id, windowId: id });
         });

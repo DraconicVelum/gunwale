@@ -367,3 +367,18 @@ fn the_side_panel_follows_the_page_in_front() {
     ];
     assert_eq!(with_side_panel(&side_script(MARK), &steps), r#"["70","50",true,0]"#);
 }
+
+/// The keyboard can be anywhere when the side panel opens: in no page that the engine knows, in the panel
+/// of the button that asked for it, or in the side panel itself. None of those is the page in front: the
+/// browser gives that page the keyboard, and the side panel takes it from there.
+#[test]
+fn a_side_panel_waits_for_the_page_in_front() {
+    let front = "ids({ active: true, currentWindow: true })";
+    let told = format!("got.push(sent.filter(function (m) {{ return m['{MARK}']; }}).map(function (m) {{ var w = m['{MARK}'].windows; return w.front && w.front.id; }}).join())");
+    for before in ["focused = 0", "pages[0].url = 'x://popup.html'; focused = 5", "focused = 9"] {
+        let script = format!("{before}; {}", side_script(MARK));
+        let steps = [front, "0", "focused = 7; focusing[0](7)", "0", front, told.as_str()];
+        // The background part hears of the page too, and never of a page of the extension.
+        assert_eq!(with_side_panel(&script, &steps), r#"["","70","70"]"#, "{before}");
+    }
+}

@@ -703,6 +703,14 @@ impl Browser {
             tracing::error!("the side panel of an extension did not open: {e}");
         }
         self.relayout();
+        // The panel of its button would cover it. And the page in front gets the keyboard, so that the
+        // engine names that page to the side panel.
+        self.close_extension();
+        if platform::is_active(&self.views.window)
+            && let Some(tab) = self.tabs.active_id()
+        {
+            self.views.focus_tab(tab);
+        }
         self.chrome_dirty = true;
         self.website_opens();
     }
