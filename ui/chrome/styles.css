@@ -941,6 +941,11 @@ button.pill:hover {
   pointer-events: none;
 }
 
+/* The others make room where it would land. */
+#tabs.reordering > :is(.tab, .tab-group-chip):not(.dragging) {
+  transition: transform var(--ease), background-color var(--ease), color var(--ease), border-color var(--ease);
+}
+
 /* It has the keyboard while a tab is dragged, for Escape. */
 #tabs:focus-visible {
   box-shadow: none;

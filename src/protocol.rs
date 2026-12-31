@@ -271,6 +271,7 @@ const CHROME_CSS: Packed = packed!("ui/chrome/styles.css");
 const CHROME_JS: Packed = packed!("ui/chrome/app.js");
 const PAGES_CSS: Packed = packed!("ui/pages/pages.css");
 const CHROME_NTP_JS: Packed = packed!("ui/chrome/ntp.js");
+const CHROME_REORDER_JS: Packed = packed!("ui/chrome/reorder.js");
 const OVERLAY_HTML: Packed = packed!("ui/overlay/index.html");
 const OVERLAY_CSS: Packed = packed!("ui/overlay/overlay.css");
 const OVERLAY_JS: Packed = packed!("ui/overlay/overlay.js");
@@ -455,6 +456,7 @@ fn asset(page: Option<InternalPage>, path: &str, lang: &str) -> Option<(Cow<'sta
         (InternalPage::Chrome, "/styles.css") => Some((CHROME_CSS, CSS)),
         (InternalPage::Chrome, "/app.js") => Some((CHROME_JS, JS)),
         (InternalPage::Chrome, "/ntp.js") => Some((CHROME_NTP_JS, JS)),
+        (InternalPage::Chrome, "/reorder.js") => Some((CHROME_REORDER_JS, JS)),
         (InternalPage::Overlay, "/" | "/index.html") => Some((OVERLAY_HTML, HTML)),
         (InternalPage::Overlay, "/overlay.css") => Some((OVERLAY_CSS, CSS)),
         (InternalPage::Overlay, "/overlay.js") => Some((OVERLAY_JS, JS)),
@@ -811,6 +813,7 @@ mod tests {
             ("chrome/index.html", CHROME_HTML),
             ("chrome/app.js", CHROME_JS),
             ("chrome/ntp.js", CHROME_NTP_JS),
+            ("chrome/reorder.js", CHROME_REORDER_JS),
             ("overlay/index.html", OVERLAY_HTML),
             ("overlay/overlay.js", OVERLAY_JS),
             ("pages/settings.html", SETTINGS_HTML),

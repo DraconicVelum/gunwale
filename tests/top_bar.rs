@@ -46,6 +46,7 @@ fn run(scenario: &str) {
         ("common.js", include_str!("../ui/shared/common.js")),
         ("newtab.js", include_str!("../ui/shared/newtab.js")),
         ("ntp.js", include_str!("../ui/chrome/ntp.js")),
+        ("reorder.js", include_str!("../ui/chrome/reorder.js")),
         ("app.js", include_str!("../ui/chrome/app.js")),
         ("state", state),
         ("scenario", scenario),
@@ -1227,5 +1228,202 @@ fn the_switch_of_dark_sites_shows_the_choice_and_sends_it() {
         sent.length = 0;
         wait(600000);
         same(messages("toggleDarkSites").length, 0, "nothing repeats it later");
+    "#);
+}
+
+/// A strip with sizes. `parts`: "t1" a tab, "p1" a pinned one, "g10" the name of a group, and
+/// "t2:10" a tab of that group. Tabs are 200 long, pinned ones 40, names 60, with 2 between them.
+const SIZED: &str = r#"
+    var TABS = document.getElementById("tabs"), VERTICAL = false, parts = {};
+    function lay(spec, layout, more) {
+        VERTICAL = !!layout && layout !== "standard";
+        var tabs = [], groups = [];
+        spec.split(" ").forEach(function (p) {
+            var id = Number(p.slice(1).split(":")[0]), group = p.split(":")[1];
+            if (p[0] === "g") groups.push({ id: id, name: "g", color: "blue", collapsed: false });
+            else tabs.push({ id: id, url: "https://" + id + ".example/", title: p, pinned: p[0] === "p", groupId: group ? Number(group) : null });
+        });
+        (more && more.collapsed || []).forEach(function (id) { groups.forEach(function (g) { if (g.id === id) g.collapsed = true; }); });
+        mb.update({ tabs: tabs, activeId: more && more.active || tabs[0].id, url: tabs[0].url, security: "none", newTab: null,
+            appearance: Object.assign({ layout: layout || "standard" }, more && more.appearance), groups: groups,
+            pinnedTabGroups: [], bookmarksBar: [] });
+        var at = 4;
+        parts = {};
+        var names = spec.split(" "), t = 0, g = 0;
+        TABS.children.forEach(function (node) {
+            if (node.id === "tab-drop-line") return;
+            var name = names[t++];
+            var size = node.hidden ? 0 : name[0] === "g" ? 60 : name[0] === "p" ? 40 : 200;
+            var start = at;
+            if (!node.hidden) at += size + 2;
+            node.isConnected = true;
+            node.closest = function (q) { return q === ".tab" && name[0] !== "g" ? node : null; };
+            var along = [VERTICAL ? "offsetTop" : "offsetLeft", VERTICAL ? "offsetHeight" : "offsetWidth"];
+            var across = [VERTICAL ? "offsetLeft" : "offsetTop", VERTICAL ? "offsetWidth" : "offsetHeight"];
+            node[along[0]] = start; node[along[1]] = size; node[across[0]] = 4; node[across[1]] = 30;
+            node.getBoundingClientRect = function () {
+                var r = VERTICAL ? { left: 4, top: start, width: 30, height: size } : { left: start, top: 4, width: size, height: 30 };
+                r.right = r.left + r.width; r.bottom = r.top + r.height;
+                return r;
+            };
+            parts[name.split(":")[0]] = node;
+        });
+        TABS.getBoundingClientRect = function () {
+            return VERTICAL ? { left: 0, top: 0, right: 240, bottom: 800 } : { left: 0, top: 0, right: 1280, bottom: 38 };
+        };
+        document.getElementById("sidebar").getBoundingClientRect = TABS.getBoundingClientRect;
+        sent.length = 0;
+    }
+    function point(along, across) {
+        across = across === undefined ? 20 : across;
+        return { button: 0, buttons: 1, detail: 1, clientX: VERTICAL ? across : along, clientY: VERTICAL ? along : across };
+    }
+    // Take the tab in its middle, or `at` this far from its start.
+    var taken = 0;
+    function take(name, at) {
+        var node = parts[name];
+        taken = (VERTICAL ? node.offsetTop : node.offsetLeft) + (at === undefined ? (VERTICAL ? node.offsetHeight : node.offsetWidth) / 2 : at);
+        fire(TABS, "mousedown", Object.assign({ target: node }, point(taken)));
+    }
+    function drag(by, across) { fire(window, "mousemove", point(taken + by, across)); }
+    function drop(by, across) { drag(by, across); fire(window, "mouseup", point(taken + by, across)); }
+    function moved(name) { var m = /\((-?\d+)px\)/.exec(parts[name].style.transform || ""); return m ? Number(m[1]) : 0; }
+    function all() { return Object.keys(parts).map(moved); }
+    function moves() { return sent.filter(function (m) { return /^moveTab/.test(m.cmd); }); }
+"#;
+
+fn sized(scenario: &str) {
+    run(&format!("{SIZED}\n{scenario}"));
+}
+
+#[test]
+fn the_others_make_room_exactly_where_a_dragged_tab_would_land() {
+    for layout in ["standard", "sidebarLeft", "sidebarRight"] {
+        sized(&format!(
+            r#"
+            var L = "{layout}";
+            lay("t1 t2 t3", L); take("t1"); drag(90);
+            same(all(), [90, 0, 0], "not yet half of the next one");
+            drag(110);
+            same(all(), [110, -202, 0], "the next one steps into the place that was left");
+            drop(110);
+            same(moves(), [{{ cmd: "moveTab", id: 1, index: 1 }}], "and it lands in the gap");
+
+            lay("t1 t2 t3", L); take("t3"); drag(-110);
+            same(all(), [0, 202, -110], "backwards the same");
+            drop(-450);
+            same(moves(), [{{ cmd: "moveTab", id: 3, index: 0 }}], "far past the start is the start");
+            same(all(), [0, 0, 0], "nothing stays moved aside");
+
+            lay("t1 t2 t3", L); take("t1"); drag(700);
+            same(moved("t1"), 404, "it stays in the strip");
+            drop(700);
+            same(moves(), [{{ cmd: "moveTab", id: 1, index: 2 }}], "the end");
+
+            lay("t1 t2 t3", L); take("t2"); drag(60); drop(20);
+            same(moves(), [], "let go near its own place, it stays");
+            "#
+        ));
+    }
+}
+
+#[test]
+fn a_tab_begins_to_move_in_any_direction_and_escape_puts_all_back() {
+    sized(r#"
+        lay("t1 t2 t3"); take("t1");
+        drag(2, 22);
+        same(parts.t1.classList.contains("dragging"), false, "a shaky click");
+        drag(1, 27);
+        same(parts.t1.classList.contains("dragging"), true, "down counts as well as along");
+        drag(300);
+        same(all().slice(1), [-202, 0], "half over the next is enough");
+        fire(document, "keydown", { key: "Escape" });
+        same([all(), parts.t1.classList.contains("dragging"), moves()], [[0, 0, 0], false, []], "as before");
+    "#);
+}
+
+#[test]
+fn the_gap_never_overlaps_another_tab_wherever_the_pointer_is() {
+    sized(r#"
+        ["p1 p2 g10 t3:10 t4:10 t5 t6", "t1 t2 t3", "t1 g10 t2:10 t3:10 t4"].forEach(function (spec) {
+            lay(spec);
+            Object.keys(parts).filter(function (name) { return name[0] !== "g"; }).forEach(function (held) {
+                for (var by = -600; by <= 1200; by += 17) {
+                    lay(spec); take(held); drag(by > 0 && by < 6 ? 6 : by);
+                    if (!parts[held].classList.contains("dragging")) continue;
+                    var others = Object.keys(parts).filter(function (n) { return n !== held; }).map(function (n) {
+                        return [parts[n].offsetLeft + moved(n), parts[n].offsetLeft + moved(n) + parts[n].offsetWidth];
+                    }).sort(function (a, b) { return a[0] - b[0]; });
+                    var free = [], end = 4;
+                    others.forEach(function (r) {
+                        if (r[0] - end < -1) throw new Error(spec + " " + held + " " + by + ": two on one place");
+                        if (r[0] - end > 10) free.push(r[0] - end);
+                        end = r[1];
+                    });
+                    if (free.length > 1 || (free.length && Math.abs(free[0] - parts[held].offsetWidth) > 8))
+                        throw new Error(spec + " " + held + " " + by + ": gaps " + free);
+                    // Pinned tabs stay before the others.
+                    if (held[0] === "t" && parts.p2 && parts[held].offsetLeft + moved(held) < 0) throw new Error("out of the strip");
+                    drop(by > 0 && by < 6 ? 6 : by);
+                    moves().forEach(function (m) {
+                        var pinned = spec.indexOf("p2") >= 0 ? 2 : 0;
+                        if (m.index !== null && (held[0] === "p") !== (m.index < pinned)) throw new Error(held + " to " + m.index);
+                    });
+                }
+            });
+        });
+    "#);
+}
+
+#[test]
+fn groups_are_joined_and_left_where_the_gap_shows_it() {
+    sized(r#"
+        var spec = "t1 g10 t2:10 t3:10 t4";
+        // Places: t1 4, name 206, t2 268, t3 470, t4 672. With the group closed, t4 is at 268.
+        lay(spec); take("t1"); drag(132);
+        same([parts.g10.classList.contains("drop-target"), moved("g10")], [true, 0], "on the name: into the group");
+        drop(132);
+        same(moves(), [{ cmd: "moveTabToGroup", id: 1, groupId: 10, index: null }]);
+        lay(spec); take("t1"); drop(290);
+        same(moves(), [{ cmd: "moveTabToGroup", id: 1, groupId: 10, index: 1 }], "past a tab of the group: inside it");
+
+        lay(spec); take("t3"); drop(40);
+        same(moves(), [], "the last of a group, moved a little, stays in it");
+        lay(spec); take("t3"); drop(70);
+        same(moves(), [{ cmd: "moveTabToGroup", id: 3, groupId: null, index: 2 }], "pushed past its place, it leaves");
+
+        lay(spec, "standard", { collapsed: [10] }); take("t4"); drag(-100);
+        same(parts.g10.classList.contains("drop-target"), false, "beside a closed group");
+        drop(-132);
+        same(moves(), [{ cmd: "moveTabToGroup", id: 4, groupId: 10, index: null }], "on its name");
+        lay(spec, "standard", { collapsed: [10] }); take("t4"); drop(-160);
+        same(moves(), [{ cmd: "moveTab", id: 4, index: 1 }], "past its name: before it, tabs that it hides counted");
+    "#);
+}
+
+#[test]
+fn a_full_strip_scrolls_while_a_tab_is_held_at_its_end_and_only_then() {
+    sized(r#"
+        lay("t1 t2 t3 t4 t5 t6", "standard", { appearance: { allowDragSplit: true } });
+        TABS.getBoundingClientRect = function () { return { left: 0, top: 0, right: 500, bottom: 38 }; };
+        window.innerWidth = 500;
+        var scrolled = 0;
+        Object.defineProperty(TABS, "scrollLeft", { get: function () { return scrolled; },
+            set: function (v) { scrolled = Math.max(0, Math.min(v, 712)); } });
+        take("t1", 100); drag(200);
+        wait(500);
+        same(scrolled, 0, "the middle of the strip");
+        drag(385);
+        same(document.getElementById("split-drop-cue").hidden, true, "the end of the strip is no place to split the window");
+        wait(100);
+        same(scrolled > 0 && scrolled < 712, true, "it goes on by itself");
+        wait(3000);
+        same([scrolled, moved("t1")], [712, 1010], "to the last tab, which the dragged one reaches");
+        same(timers.filter(function (t) { return t.fn && t.at > now && t.at < now + 100; }).length, 0, "and no more frames");
+        drop(385);
+        same(moves(), [{ cmd: "moveTab", id: 1, index: 5 }]);
+        scrolled = 0; lay("t1 t2 t3"); take("t1"); drag(300); fire(document, "keydown", { key: "Escape" });
+        wait(1000);
+        same(scrolled, 0, "nothing scrolls after the drag");
     "#);
 }

@@ -447,6 +447,8 @@
         groupChipEls.delete(gid);
       }
     });
+    // What changed while a tab is held changes where the others stand.
+    if (drag && drag.moved && drag.lands === "stays" && !drag.outside && !drag.splitEdge) arrange(drag);
   }
 
   function revealActiveTab() {
@@ -1436,9 +1438,12 @@
     return dropLineEl;
   }
 
+  // Also puts the tabs that moved aside back where they belong.
   function clearDragIndicators() {
+    tabEls.forEach(function (el) { el.style.transform = ""; });
     groupChipEls.forEach(function (chip) {
       chip.classList.remove("drop-target");
+      chip.style.transform = "";
     });
     if (dropLineEl) {
       dropLineEl.hidden = true;
@@ -1573,6 +1578,9 @@
     if (afterItem) {
       if (dropGroupId === null && afterG !== null && beforeG !== afterG && afterChipRect) {
         lineCoord = (d.vertical ? afterChipRect.top : afterChipRect.left) - 2;
+      } else if (beforeItem && beforeG === afterG) {
+        // In the middle of the gap between the two.
+        lineCoord = (beforeItem.end + afterItem.start) / 2 - 1;
       } else {
         lineCoord = afterItem.start - 1;
       }
@@ -1609,9 +1617,107 @@
     return { index: targetIndex, dropChipGroupId: null, dropGroupId: dropGroupId };
   }
 
+  // The tabs and group names that the strip shows, as `MBReorder` takes them. They are where the
+  // layout has them: what one has moved aside doesn't count.
+  function stripItems(vertical) {
+    var known = new Map();
+    state.tabs.forEach(function (t) {
+      var el = tabEls.get(t.id);
+      var group = t.groupId != null ? t.groupId : null;
+      if (el) known.set(el, { id: t.id, pinned: !!t.pinned, chip: null, group: group, collapsed: false });
+    });
+    (state.groups || []).forEach(function (g) {
+      var chip = groupChipEls.get(g.id);
+      if (chip) known.set(chip, { id: null, pinned: false, chip: g.id, group: null, collapsed: !!g.collapsed });
+    });
+    var items = [];
+    Array.prototype.forEach.call(els.tabs.children, function (el) {
+      var item = known.get(el);
+      if (!item || el.hidden) return;
+      item.el = el;
+      item.start = vertical ? el.offsetTop : el.offsetLeft;
+      item.size = vertical ? el.offsetHeight : el.offsetWidth;
+      item.crossStart = vertical ? el.offsetLeft : el.offsetTop;
+      item.crossSize = vertical ? el.offsetWidth : el.offsetHeight;
+      items.push(item);
+    });
+    return items;
+  }
+
+  // A point of the window in the strip, along it and across it, however far it has scrolled.
+  function inStrip(vertical, x, y) {
+    var r = els.tabs.getBoundingClientRect();
+    var across = x - r.left + els.tabs.scrollLeft;
+    var down = y - r.top + els.tabs.scrollTop;
+    return vertical ? { along: down, across: across } : { along: across, across: down };
+  }
+
+  // The dragged tab under the pointer, and the others out of the way of where it would land.
+  function arrange(d) {
+    var items = stripItems(d.vertical);
+    var from = items.findIndex(function (item) { return item.id === d.id; });
+    if (from < 0) return null;
+    var now = inStrip(d.vertical, d.x, d.y);
+    var own = items[from], last = items[items.length - 1];
+    var delta = Math.max(items[0].start - own.start,
+      Math.min(now.along - d.grabAt, last.start + last.size - own.size - own.start));
+    var found = MBReorder.place(items, from, delta, now.along, now.across);
+    items.forEach(function (item, i) {
+      var by = Math.round(i === from ? delta : found.shifts[i]);
+      item.el.style.transform = by ? (d.vertical ? "translateY(" : "translateX(") + by + "px)" : "";
+      if (item.chip !== null) item.el.classList.toggle("drop-target", item.chip === found.onChip);
+    });
+    d.items = items;
+    d.from = from;
+    return found;
+  }
+
+  // Which place among the other tabs that is. Those of a closed group stand where its name does.
+  function indexOfSlot(d, slot) {
+    var places = new Map();
+    d.items.filter(function (_, i) { return i !== d.from; }).forEach(function (item, i) {
+      places.set(item.chip !== null ? "g" + item.chip : "t" + item.id, i);
+    });
+    return state.tabs.filter(function (t) {
+      var at = places.has("t" + t.id) ? places.get("t" + t.id) : places.get("g" + t.groupId);
+      return t.id !== d.id && at !== undefined && at < slot;
+    }).length;
+  }
+
+  // While a tab is held near an end of a strip that has more, the strip scrolls. A step for each
+  // frame, and no more frames once it can't go on or the pointer leaves.
+  var SCROLL_ZONE = 32;
+
+  function scrollSpeed(d) {
+    if (d.lands !== "stays" || d.outside || d.splitEdge) return 0;
+    var r = (d.vertical ? els.sidebarScroll : els.tabs).getBoundingClientRect();
+    var at = d.vertical ? d.y : d.x;
+    var start = d.vertical ? r.top : r.left, end = d.vertical ? r.bottom : r.right;
+    var deep = at < start + SCROLL_ZONE ? at - start - SCROLL_ZONE : Math.max(0, at - end + SCROLL_ZONE);
+    return Math.round(Math.max(-SCROLL_ZONE, Math.min(SCROLL_ZONE, deep)) / 2);
+  }
+
+  function scrollAtEdge(d) {
+    if (d.frame || !scrollSpeed(d)) return;
+    d.frame = requestAnimationFrame(function () {
+      d.frame = 0;
+      if (drag !== d) return;
+      var box = d.vertical ? els.sidebarScroll : els.tabs;
+      var side = d.vertical ? "scrollTop" : "scrollLeft";
+      var before = box[side];
+      box[side] = before + scrollSpeed(d);
+      if (box[side] === before) return;
+      arrange(d);
+      scrollAtEdge(d);
+    });
+  }
+
   // Whether the pointer is over the right edge of the page, where a tab goes into Split View.
   function atSplitEdge(d, x, y) {
     if (!state || !state.appearance || !state.appearance.allowDragSplit) return false;
+    // The strip itself is no part of the page: a tab is put in order up to its end.
+    var strip = (d.vertical ? els.sidebar : els.tabs).getBoundingClientRect();
+    if (x >= strip.left && x <= strip.right && y >= strip.top && y <= strip.bottom) return false;
     var inside = x >= window.innerWidth - 72 && x <= window.innerWidth && y >= 0 && y <= window.innerHeight;
     return inside && splitPartner(d) !== null;
   }
@@ -1651,9 +1757,11 @@
     var d = drag;
     drag = null;
     els.splitDropCue.hidden = true;
-    clearDragIndicators();
+    // First, so that nothing slides back.
     els.tabs.classList.remove("reordering");
+    clearDragIndicators();
     if (!d) return;
+    if (d.frame) cancelAnimationFrame(d.frame);
     showLanding(d, "stays");
     d.el.classList.remove("dragging");
     d.el.style.transform = "";
@@ -1732,6 +1840,13 @@
       dropGroupId: null,
       targetIndex: null,
       outside: false,
+      // Where the pointer is, and where in the strip it took the tab.
+      x: e.clientX,
+      y: e.clientY,
+      grabAt: inStrip(vertical, e.clientX, e.clientY).along,
+      items: [],
+      from: -1,
+      frame: 0,
       lands: "stays",
       // The first tab of a window has the corner of this strip.
       grabX: vertical ? e.clientX : strip.left + Math.min(e.clientX - box.left, 180),
@@ -1789,11 +1904,14 @@
       return;
     }
     if (!drag) return;
-    var dist = drag.vertical ? (e.clientY - drag.startY) : (e.clientX - drag.startX);
     // The button was let go where nobody told this page.
     if (!(e.buttons & 1) || !drag.el.isConnected) return cancelDrag();
+    drag.x = e.clientX;
+    drag.y = e.clientY;
     drag.outside = isOutside(drag, e.clientX, e.clientY);
-    if (!drag.moved && Math.abs(dist) < 6 && !drag.outside) return;
+    // In any direction: nobody draws a level line.
+    var gone = Math.max(Math.abs(e.clientX - drag.startX), Math.abs(e.clientY - drag.startY));
+    if (!drag.moved && gone < 5 && !drag.outside) return;
     if (!drag.moved) {
       drag.moved = true;
       drag.el.classList.add("dragging");
@@ -1808,19 +1926,18 @@
     if (drag.lands !== "stays") return;
     if (drag.outside) {
       // The only tab of its window, over that window: nothing would happen.
-      drag.el.style.transform = "";
       return clearDragIndicators();
     }
-    drag.el.style.transform = drag.vertical ? "translateY(" + dist + "px)" : "translateX(" + dist + "px)";
     var nearRight = atSplitEdge(drag, e.clientX, e.clientY);
     drag.splitEdge = nearRight ? "right" : null;
     els.splitDropCue.hidden = !nearRight;
     if (nearRight) {
       clearDragIndicators();
-      drag.dropChipGroupId = null;
-      drag.dropGroupId = null;
+      var by = (drag.vertical ? e.clientY - drag.startY : e.clientX - drag.startX) + "px)";
+      drag.el.style.transform = (drag.vertical ? "translateY(" : "translateX(") + by;
     } else {
-      updateDragDropTarget(drag, e.clientX, e.clientY);
+      arrange(drag);
+      scrollAtEdge(drag);
     }
   });
 
@@ -1864,36 +1981,41 @@
     d.outside = isOutside(d, e.clientX, e.clientY);
     var leaves = d.outside || d.lands !== "stays";
     tellDrag(d, leaves ? "drop" : "cancel");
-    var drop = leaves || d.splitEdge ? null : updateDragDropTarget(d, e.clientX, e.clientY);
+    d.x = e.clientX;
+    d.y = e.clientY;
+    var drop = leaves || d.splitEdge || !state || !Array.isArray(state.tabs) ? null : arrange(d);
+    var move = drop && moveOf(d, drop);
+    // The strip shows the new order at once, not the old one until the window answers.
+    if (move && drop.onChip === null) {
+      var next = d.items.filter(function (_, i) { return i !== d.from; })[drop.slot];
+      els.tabs.insertBefore(d.el, next ? next.el : null);
+    }
     endDrag();
-    if (leaves) return;
-    if (d.splitEdge) {
-      var partnerId = splitPartner(d);
-      var first = partnerId === d.prevActiveId;
-      MB.send({
-        cmd: "enterSplitView",
-        primary: first ? partnerId : d.id,
-        secondary: first ? d.id : partnerId,
-        orientation: "horizontal",
-      });
-      return;
-    }
-    if (!state || !Array.isArray(state.tabs) || !drop) return;
-    var draggedTab = null;
-    var order = [];
-    for (var ti = 0; ti < state.tabs.length; ti++) {
-      order.push(state.tabs[ti].id);
-      if (state.tabs[ti].id === d.id) draggedTab = state.tabs[ti];
-    }
-    var oldGroupId = (draggedTab && draggedTab.groupId != null) ? draggedTab.groupId : null;
-    if (!d.pinned && drop.dropChipGroupId != null) {
-      MB.send({ cmd: "moveTabToGroup", id: d.id, groupId: drop.dropChipGroupId, index: null });
-    } else if (!d.pinned && drop.dropGroupId !== oldGroupId) {
-      MB.send({ cmd: "moveTabToGroup", id: d.id, groupId: drop.dropGroupId, index: drop.index });
-    } else if (drop.index != null && order.indexOf(d.id) !== drop.index) {
-      MB.send({ cmd: "moveTab", id: d.id, index: drop.index });
-    }
+    if (move) return MB.send(move);
+    if (leaves || !d.splitEdge) return;
+    var partnerId = splitPartner(d);
+    var first = partnerId === d.prevActiveId;
+    MB.send({
+      cmd: "enterSplitView",
+      primary: first ? partnerId : d.id,
+      secondary: first ? d.id : partnerId,
+      orientation: "horizontal",
+    });
   });
+
+  // What letting go there changes, if anything.
+  function moveOf(d, drop) {
+    var order = state.tabs.map(function (t) { return t.id; });
+    var dragged = state.tabs[order.indexOf(d.id)];
+    if (!dragged) return null;
+    var group = dragged.groupId != null ? dragged.groupId : null;
+    if (!d.pinned && drop.onChip !== null) {
+      return drop.onChip === group ? null : { cmd: "moveTabToGroup", id: d.id, groupId: drop.onChip, index: null };
+    }
+    var index = indexOfSlot(d, drop.slot);
+    if (!d.pinned && drop.group !== group) return { cmd: "moveTabToGroup", id: d.id, groupId: drop.group, index: index };
+    return order.indexOf(d.id) !== index ? { cmd: "moveTab", id: d.id, index: index } : null;
+  }
 
   window.addEventListener("blur", function () {
     winDrag = null;
