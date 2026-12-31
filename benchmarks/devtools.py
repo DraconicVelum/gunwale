@@ -2,10 +2,14 @@
 
 import base64
 import json
+import sys
 import os
 import socket
 import struct
 import urllib.request
+
+# The console of Windows can't write every letter that a check names.
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 
 def open_pages(port):
