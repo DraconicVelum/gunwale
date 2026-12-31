@@ -22,7 +22,10 @@ from pathlib import Path
 
 from first_paint import Screen, user32, window_of
 
-STYLES = ("classic", "outline", "poster", "minimal")
+STYLES = (
+    "classic arctic blueprint carbon copper desert duotone forest glass midnight "
+    "minimal neon outline paper pixel poster royal sakura storm sunset"
+).split()
 
 
 def png(width, height, bits):
