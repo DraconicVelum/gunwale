@@ -147,6 +147,14 @@ jobs:
         shell: bash
         run: python benchmarks/settings_language.py target/debug/gunwale.exe
 
+      # What the engine itself gives an extension: badges, commands, side panel, New Tab.
+      - name: What the engine gives an extension
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        timeout-minutes: 8
+        shell: bash
+        run: python benchmarks/extensions_engine.py target/debug/gunwale.exe
+
       # A picture of the taskbar for each icon style, printed for a person to look at.
       - name: The icon of a style in the taskbar
         if: runner.os == 'Windows'

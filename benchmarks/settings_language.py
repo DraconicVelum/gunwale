@@ -9,18 +9,15 @@ to be the same and the font of the page too. A picture of the last state of each
 The page is driven through the debugging port of WebView2; other systems have none.
 """
 
-import base64
 import json
 import os
-import socket
-import struct
 import subprocess
 import sys
 import tempfile
 import time
-import urllib.request
 from pathlib import Path
 
+import devtools
 import leftovers
 from leftovers import WINDOWS, windows
 from time_machine import press_ctrl, write
@@ -48,82 +45,9 @@ def until(right, seconds=30):
     return None
 
 
-class Page:
-    """The protocol of the debugging port, over a WebSocket written by hand: nothing to install."""
-
-    def __init__(self, address):
-        host, path = address.removeprefix("ws://").split("/", 1)
-        name, port = host.split(":")
-        self.socket = socket.create_connection((name, int(port)), 30)
-        key = base64.b64encode(os.urandom(16)).decode()
-        self.socket.sendall(f"GET /{path} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                            f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n".encode())
-        answer = b""
-        while b"\r\n\r\n" not in answer:
-            answer += self.read(1)
-        assert b" 101 " in answer.split(b"\r\n")[0], answer
-        self.asked = 0
-
-    def read(self, count):
-        data = b""
-        while len(data) < count:
-            piece = self.socket.recv(count - len(data))
-            if not piece:
-                raise OSError("the debugging port closed")
-            data += piece
-        return data
-
-    def message(self):
-        text = b""
-        while True:
-            first, second = self.read(2)
-            length = second & 127
-            if length > 125:
-                length = struct.unpack(">H" if length == 126 else ">Q", self.read(2 if length == 126 else 8))[0]
-            payload = self.read(length)
-            if first & 15 in (0, 1):
-                text += payload
-                if first & 128:
-                    return json.loads(text)
-
-    def ask(self, method, **params):
-        self.asked += 1
-        body = json.dumps({"id": self.asked, "method": method, "params": params}).encode()
-        size = len(body)
-        head = b"\x81" + (bytes([128 | size]) if size < 126 else b"\xfe" + struct.pack(">H", size) if size < 65536
-                          else b"\xff" + struct.pack(">Q", size))
-        mask = os.urandom(4)
-        self.socket.sendall(head + mask + bytes(byte ^ mask[i % 4] for i, byte in enumerate(body)))
-        while True:
-            answer = self.message()
-            if answer.get("id") == self.asked:
-                return answer.get("result", {})
-
-    def run(self, script):
-        return self.ask("Runtime.evaluate", expression=script, returnByValue=True).get("result", {}).get("value")
-
-    def shown(self, selector):
-        """What the engine says that the field shows."""
-        root = self.ask("DOM.getDocument")["root"]["nodeId"]
-        node = self.ask("DOM.querySelector", nodeId=root, selector=selector)["nodeId"]
-        nodes = self.ask("Accessibility.getPartialAXTree", nodeId=node, fetchRelatives=False)["nodes"]
-        return nodes[0].get("value", {}).get("value")
-
-
-def open_pages():
-    """The pages that the debugging port names, or why it names none."""
-    try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/json", timeout=2) as answer:
-            return json.load(answer)
-    except OSError as error:
-        return str(error)
-
-
 def settings_target():
-    pages = open_pages()
-    if isinstance(pages, str):
-        return None
-    return next((p["webSocketDebuggerUrl"] for p in pages if "settings" in p.get("url", "")), None)
+    found = devtools.target(PORT, lambda p: "settings" in p.get("url", ""))
+    return found and found["webSocketDebuggerUrl"]
 
 
 def main():
@@ -145,12 +69,12 @@ def main():
         press_ctrl("l")
         write("gunwale://settings/#appearance")
         address = until(settings_target, 60)
-        found = open_pages()
+        found = devtools.open_pages(PORT)
         check("Settings answers on the debugging port", address,
               found if isinstance(found, str) else [p.get("url") for p in found])
         if not address:
             return
-        page = Page(address)
+        page = devtools.Page(address)
         font_field = 'select[data-bind="appearance.uiFont"]'
         check("the section is there", until(lambda: page.run(f"!!document.querySelector('{font_field}')"), 60))
 
