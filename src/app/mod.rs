@@ -5316,11 +5316,13 @@ impl Browser {
             "disabled": !is_web_page,
         }));
         if is_web_page && !self.is_private() {
-            items.push(serde_json::json!({
-                "label": i18n::t(lang, "contextMenu.saveSnapshot"),
-                "action": "saveSnapshot",
-                "shortcut": keys::label(Shortcut::SaveSnapshot, lang),
-            }));
+            if self.config.time_machine.enabled {
+                items.push(serde_json::json!({
+                    "label": i18n::t(lang, "contextMenu.saveSnapshot"),
+                    "action": "saveSnapshot",
+                    "shortcut": keys::label(Shortcut::SaveSnapshot, lang),
+                }));
+            }
             items.push(serde_json::json!({
                 "label": i18n::t(lang, "contextMenu.showSnapshots"),
                 "action": "showSnapshots",
@@ -6452,7 +6454,7 @@ impl Browser {
         if self.storage_policy.allows_session_write() {
             self.save_session(now);
         }
-        if self.config.time_machine.sessions {
+        if self.saves_sessions() {
             self.commit_session("", false);
         }
         if !comes_back && !self.is_private() {

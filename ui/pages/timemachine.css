@@ -37,6 +37,19 @@
   padding: 0 20px;
 }
 
+.tm-off {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin: 0;
+  padding: 8px 20px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
 /* ---------- Bar ---------- */
 .tm-bar {
   flex: none;

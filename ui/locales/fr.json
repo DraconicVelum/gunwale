@@ -1223,7 +1223,9 @@
       "unwatch": "Ne plus suivre",
       "watchedSites": "Sites suivis",
       "watchedSitesHint": "Enregistrés à chaque changement.",
-      "noWatched": "Aucun. Cliquez sur l’étoile à côté d’un site dans la machine."
+      "noWatched": "Aucun. Cliquez sur l’étoile à côté d’un site dans la machine.",
+      "enabled": "Conserver des copies des pages",
+      "enabledHint": "Activée, elle garde des copies locales des pages à lire sans connexion, ce qui prend de la place sur le disque. Désactivée, elle n’enregistre rien de nouveau. Ce qui est déjà enregistré reste jusqu’à ce que vous le supprimiez."
     }
   },
   "about": {
@@ -2089,7 +2091,11 @@
     "window": "Fenêtre {n}",
     "group": "Groupe",
     "pinnedTab": "Épinglé",
-    "splitTab": "Écran partagé"
+    "splitTab": "Écran partagé",
+    "off": "La machine à remonter le temps est désactivée : rien de nouveau n’est enregistré. Ce qui est ici reste jusqu’à ce que vous le supprimiez.",
+    "turnOn": "Activer dans les paramètres",
+    "emptyOff": "Rien d’enregistré, et la machine à remonter le temps est désactivée.",
+    "single": "C’est la seule capture de cette page."
   },
   "machine": {
     "saving": "Enregistrement…",
@@ -2106,7 +2112,9 @@
     "compareLast": "Comparer à la dernière",
     "open": "Ouvrir la machine",
     "view": "Voir",
-    "first": "première"
+    "first": "première",
+    "off": "La machine à remonter le temps est désactivée : rien de nouveau n’est enregistré.",
+    "turnOn": "Activer dans les paramètres"
   },
   "webApps": {
     "title": "Sites installés",

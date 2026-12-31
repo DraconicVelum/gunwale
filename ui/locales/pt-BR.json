@@ -1223,7 +1223,9 @@
       "unwatch": "Parar de monitorar",
       "watchedSites": "Domínios monitorados",
       "watchedSitesHint": "Salvos sempre que mudam.",
-      "noWatched": "Nenhum. Clique na estrela ao lado de um site na Máquina do Tempo."
+      "noWatched": "Nenhum. Clique na estrela ao lado de um site na Máquina do Tempo.",
+      "enabled": "Guardar cópias das páginas",
+      "enabledHint": "Ligada, ela guarda cópias locais das páginas para ler sem internet, o que usa espaço em disco. Desligada, não guarda nada novo. O que já foi salvo fica até você apagar."
     }
   },
   "about": {
@@ -2089,7 +2091,11 @@
     "window": "Janela {n}",
     "group": "Grupo",
     "pinnedTab": "Fixada",
-    "splitTab": "Visualização dividida"
+    "splitTab": "Visualização dividida",
+    "off": "A Máquina do Tempo está desligada, então nada novo é salvo. O que está aqui fica até você apagar.",
+    "turnOn": "Ligar nas Configurações",
+    "emptyOff": "Nada salvo, e a Máquina do Tempo está desligada.",
+    "single": "Este é o único snapshot desta página."
   },
   "machine": {
     "saving": "Salvando a página…",
@@ -2106,7 +2112,9 @@
     "compareLast": "Comparar com o último",
     "open": "Abrir a Máquina do Tempo",
     "view": "Ver",
-    "first": "primeiro"
+    "first": "primeiro",
+    "off": "A Máquina do Tempo está desligada, então nada novo é salvo.",
+    "turnOn": "Ligar nas Configurações"
   },
   "webApps": {
     "title": "Sites instalados",

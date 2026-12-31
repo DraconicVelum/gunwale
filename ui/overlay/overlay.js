@@ -1645,12 +1645,20 @@
     var state = content.state || "";
     var saved = content.saved || null;
     var refused = state.indexOf("refused") === 0;
+    var off = state === "off";
+    function turnOn() {
+      return button(off && content.brief ? "btn ghost" : "btn primary", MB.t("machine.turnOn"), function () {
+        MB.send({ cmd: "openPage", page: "settings", section: "timemachine" });
+        close();
+      });
+    }
 
     if (content.brief) {
       var line = el("div", "machine-line");
       line.dataset.state = state;
       line.append(icon(state === "saved" || state === "same" ? "check" : state === "saving" ? "rewind" : "warning"),
         el("span", "", MB.t("machine." + (state || "saving"))));
+      if (off) line.appendChild(turnOn());
       if (saved) {
         line.appendChild(button("btn ghost", MB.t("machine.view"), function () {
           askMachine({ what: "show", id: saved.id, compare: false });
@@ -1662,7 +1670,7 @@
     }
 
     var body = el("div", "body");
-    if (content.host) {
+    if (content.host && !off) {
       var save = button("btn primary", MB.t(state === "saving" ? "machine.saving" : "machine.saveNow"), function () { askMachine({ what: "saveTab" }); });
       save.disabled = state === "saving" || refused;
       save.dataset.keep = "save";
@@ -1673,6 +1681,7 @@
       note.setAttribute("role", "status");
       body.appendChild(note);
     }
+    if (off) body.appendChild(turnOn());
     if (last.length) {
       body.appendChild(el("h3", "section-title", MB.t("machine.last")));
       var list = el("div", "snapshots");
@@ -1692,7 +1701,7 @@
       }));
     } else if (content.host && !state) {
       body.appendChild(el("p", "note", MB.t("machine.none")));
-    } else if (!content.host) {
+    } else if (!content.host && !off) {
       body.appendChild(el("p", "note", MB.t("machine.refusedNotWeb")));
     }
     panel.append(head(icon("rewind"), MB.t("machine.panelTitle")), body);

@@ -183,13 +183,18 @@
     document.querySelectorAll('input[name="view"]').forEach(function (i) { i.checked = i.value === S.view; });
     document.querySelectorAll('input[name="mode"]').forEach(function (i) { i.checked = i.value === S.prefs.mode; });
     ["views", "find", "modes", "to-settings"].forEach(function (id) { $(id).hidden = S.isPrivate; });
+    // Turned off, what was saved is all here, and nothing offers to save more.
+    var off = !S.prefs.enabled;
+    $("modes").hidden = S.isPrivate || off;
+    $("off").hidden = S.isPrivate || !off;
+    tools.now = off ? null : compareNow;
     showUsage();
   }
 
   function showView() {
     var isEmpty = S.isPrivate || (S.view === "pages" && !S.query && S.domains && !S.domains.length);
     $("empty").hidden = !isEmpty;
-    $("empty").textContent = t(S.isPrivate ? "private" : S.prefs.mode === "manual" ? "emptyManual" : "empty");
+    $("empty").textContent = t(S.isPrivate ? "private" : !S.prefs.enabled ? "emptyOff" : S.prefs.mode === "manual" ? "emptyManual" : "empty");
     $("results").hidden = isEmpty || !S.query;
     $("pages-view").hidden = isEmpty || Boolean(S.query) || S.view !== "pages" || !S.domains;
     $("sessions-view").hidden = isEmpty || Boolean(S.query) || S.view !== "sessions";
@@ -567,6 +572,7 @@
   function showPreview(stage, s) {
     var note = el("div", "tm-note");
     var now = L.button("btn", t("compareToday"), function () { compareNow(s.id, now); });
+    now.hidden = !S.prefs.enabled;
     note.append(
       el("p", null, t("previewNote", { when: when(s.takenAt) })),
       L.button("btn", t("openNow"), function () { open(s.url); }),
@@ -874,7 +880,7 @@
         loadSessions();
       });
     });
-    box.append(form, el("p", "tm-about", t(S.prefs.sessions ? "sessionsNote" : "sessionsOff")));
+    if (S.prefs.enabled) box.append(form, el("p", "tm-about", t(S.prefs.sessions ? "sessionsNote" : "sessionsOff")));
     if (had) input.focus();
 
     if (!sessions.list || !sessions.list.length) {
@@ -1042,7 +1048,7 @@
     i.addEventListener("change", function () { ask("mode", { mode: i.value }); });
   });
   L.bindSearch($("filter"), showDomains);
-  if (pages.settings) $("to-settings").href = pages.settings + "#timemachine";
+  if (pages.settings) $("to-settings").href = $("turn-on").href = pages.settings + "#timemachine";
 
   // `#snapshot=12`, `#compare=12`, `#url=https%3A%2F%2F…`, `#sessions`
   function route() {
@@ -1086,6 +1092,7 @@
       delete waiting[msg.n];
       if (done) done(msg.ok ? msg.data : null);
     } else if (msg.type === "state") {
+      var was = S.prefs.enabled;
       S.prefs = msg.prefs;
       S.isPrivate = msg.isPrivate;
       showBar();
@@ -1094,6 +1101,8 @@
         showDomains();
         showHead();
       }
+      // The buttons that save are part of what is on the screen.
+      if (ready && was !== S.prefs.enabled) load();
       if (ready) return;
       ready = true;
       load();

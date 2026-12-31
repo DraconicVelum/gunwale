@@ -179,7 +179,8 @@ pub fn summary(now: &Config, scripts: &[UserScriptRule], import: &Import) -> Val
         weaker.push("updates.channel");
     }
     let machine = (&now.time_machine, &import.config.time_machine);
-    if (machine.1.mode as u8) < machine.0.mode as u8
+    if (machine.1.enabled && !machine.0.enabled)
+        || (machine.1.mode as u8) < machine.0.mode as u8
         || machine.0.never.iter().any(|site| !machine.1.never.contains(site))
         || machine.1.watched.iter().any(|site| !machine.0.watched.contains(site))
     {
@@ -339,6 +340,7 @@ mod tests {
             [notes, weaker].concat().join(" ")
         };
         assert_eq!(seen(&|_| ()), "");
+        assert_eq!(seen(&|c| c.time_machine.enabled = true), "timeMachine", "a file that turns it on says so");
         assert_eq!(seen(&|c| c.time_machine.never.clear()), "timeMachine");
         assert_eq!(seen(&|c| c.time_machine.watched.push("bank.example".into())), "timeMachine");
         assert_eq!(seen(&|c| c.time_machine.never.push("more.example".into())), "", "more care needs no word");

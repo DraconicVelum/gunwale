@@ -839,21 +839,25 @@
       <section class="section" id="timemachine" hidden><template>
         <header><h2 data-i18n="timeMachine.title"></h2><p data-i18n="settings.machine.about"></p></header>
 
+        <div class="card" data-private="no">
+          <label class="setting" data-switch="timeMachine.enabled" data-label="settings.machine.enabled" data-hint="settings.machine.enabledHint" data-search="settings.words.machine"></label>
+        </div>
+
         <div class="group" data-title="settings.machine.mode">
           <div class="card" data-private="no">
-            <div role="radiogroup">
+            <div role="radiogroup" data-requires="timeMachine.enabled">
               <label class="choice" data-choice="timeMachine.mode=smart" data-label="settings.machine.smart" data-hint="settings.machine.smartHint" data-search="settings.words.machine"></label>
               <label class="choice" data-choice="timeMachine.mode=watched" data-label="settings.machine.watched" data-hint="settings.machine.watchedHint"></label>
               <label class="choice" data-choice="timeMachine.mode=manual" data-label="settings.machine.manual" data-hint="settings.machine.manualHint"></label>
             </div>
-            <div class="setting" data-select="timeMachine.cooldownMinutes" data-number data-label="settings.machine.cooldown" data-hint="settings.machine.cooldownHint" data-options="15=settings.machine.every15 60=settings.machine.every60 180=settings.machine.every180 720=settings.machine.every720 1440=settings.machine.every1440"></div>
-            <label class="setting" data-switch="timeMachine.sessions" data-label="settings.machine.sessions" data-hint="settings.machine.sessionsHint"></label>
+            <div class="setting" data-select="timeMachine.cooldownMinutes" data-number data-requires="timeMachine.enabled" data-label="settings.machine.cooldown" data-hint="settings.machine.cooldownHint" data-options="15=settings.machine.every15 60=settings.machine.every60 180=settings.machine.every180 720=settings.machine.every720 1440=settings.machine.every1440"></div>
+            <label class="setting" data-switch="timeMachine.sessions" data-requires="timeMachine.enabled" data-label="settings.machine.sessions" data-hint="settings.machine.sessionsHint"></label>
           </div>
         </div>
 
         <div class="group" data-title="settings.machine.space">
           <div class="card" data-private="no">
-            <div class="setting" data-select="timeMachine.limitMb" data-number data-label="settings.machine.limit" data-hint="settings.machine.limitHint" data-options="100=settings.machine.mb100 250=settings.machine.mb250 500=settings.machine.mb500 1024=settings.machine.gb1 2048=settings.machine.gb2" data-search="settings.words.machine"></div>
+            <div class="setting" data-select="timeMachine.limitMb" data-number data-requires="timeMachine.enabled" data-label="settings.machine.limit" data-hint="settings.machine.limitHint" data-options="100=settings.machine.mb100 250=settings.machine.mb250 500=settings.machine.mb500 1024=settings.machine.gb1 2048=settings.machine.gb2" data-search="settings.words.machine"></div>
             <div class="setting" data-label="settings.machine.used">
               <div class="hint" id="machine-used" role="status"></div>
               <span class="progress machine-bar" aria-hidden="true"><span id="machine-bar"></span></span>

@@ -1223,7 +1223,9 @@
       "unwatch": "Stop watching",
       "watchedSites": "Watched sites",
       "watchedSitesHint": "Saved each time they change.",
-      "noWatched": "None. Click the star next to a site in the Time Machine."
+      "noWatched": "None. Click the star next to a site in the Time Machine.",
+      "enabled": "Keep copies of pages",
+      "enabledHint": "On, it keeps local copies of pages to read without a connection, which uses disk space. Off, it saves nothing new. What is already saved stays until you delete it."
     }
   },
   "about": {
@@ -2089,7 +2091,11 @@
     "window": "Window {n}",
     "group": "Group",
     "pinnedTab": "Pinned",
-    "splitTab": "Split View"
+    "splitTab": "Split View",
+    "off": "The Time Machine is off, so nothing new is saved. What is here stays until you delete it.",
+    "turnOn": "Turn on in Settings",
+    "emptyOff": "Nothing saved, and the Time Machine is off.",
+    "single": "This is the only snapshot of this page."
   },
   "machine": {
     "saving": "Saving the page…",
@@ -2106,7 +2112,9 @@
     "compareLast": "Compare with the last one",
     "open": "Open the Time Machine",
     "view": "View",
-    "first": "first"
+    "first": "first",
+    "off": "The Time Machine is off, so nothing new is saved.",
+    "turnOn": "Turn on in Settings"
   },
   "webApps": {
     "title": "Installed sites",
