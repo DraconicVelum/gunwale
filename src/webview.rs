@@ -528,6 +528,7 @@ impl Views {
         switches: EngineSwitches,
         is_private: bool,
         maximized: bool,
+        bounds: Option<crate::config::WindowBounds>,
         theme_colors: WindowThemeColors,
         title: &str,
         language: &str,
@@ -545,6 +546,29 @@ impl Views {
             .with_min_inner_size(tao::dpi::LogicalSize::new(560.0, 360.0))
             .with_theme(Some(if theme_colors.dark { Theme::Dark } else { Theme::Light }))
             .with_background_color(bg_rgba);
+        let mut restore = None;
+        if let Some(bounds) = bounds {
+            let monitor = target.available_monitors().find(|monitor| {
+                let origin = monitor.position();
+                let size = monitor.size();
+                let x = i64::from(bounds.x) + i64::from(bounds.width) / 2;
+                let y = i64::from(bounds.y) + i64::from(bounds.height) / 2;
+                x >= i64::from(origin.x) && x < i64::from(origin.x) + i64::from(size.width)
+                    && y >= i64::from(origin.y) && y < i64::from(origin.y) + i64::from(size.height)
+            });
+            if let Some(monitor) = monitor {
+                let origin = monitor.position();
+                let size = monitor.size();
+                let width = bounds.width.min(size.width);
+                let height = bounds.height.min(size.height);
+                if width >= 560 && height >= 360 {
+                    let x = bounds.x.clamp(origin.x, origin.x.saturating_add((size.width - width) as i32));
+                    let y = bounds.y.clamp(origin.y, origin.y.saturating_add((size.height - height) as i32));
+                    wb = wb.with_position(PhysicalPosition::new(x, y)).with_inner_size(PhysicalSize::new(width, height));
+                    restore = Some((x, y, width, height));
+                }
+            }
+        }
         wb = platform::configure_window_builder(wb);
         if let Some(icon) = window_icon() {
             wb = wb.with_window_icon(Some(icon));
@@ -562,6 +586,10 @@ impl Views {
             );
         }
         // After the hooks, which follow the state of the window, and before anything is drawn.
+        #[cfg(windows)]
+        if let Some((x, y, width, height)) = restore {
+            platform::restore_bounds(&window, x, y, width, height);
+        }
         if maximized {
             window.set_maximized(true);
         }

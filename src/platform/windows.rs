@@ -905,6 +905,16 @@ pub fn set_titlebar_metrics(window: &Window, metrics: TitlebarMetrics) {
     });
 }
 
+/// The frameless hooks change the client area on creation. Apply the saved
+/// outer rectangle after they are installed, so successive launches don't grow.
+pub fn restore_bounds(window: &Window, x: i32, y: i32, width: u32, height: u32) {
+    // SAFETY: the live top-level HWND belongs to the calling thread.
+    unsafe {
+        let _ = SetWindowPos(HWND(window.hwnd() as _), None, x, y, width as i32, height as i32,
+            SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    }
+}
+
 pub fn minimize_window(window: &Window) {
     window.set_minimized(true);
 }

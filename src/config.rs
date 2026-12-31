@@ -1518,9 +1518,20 @@ pub struct SessionSplit {
     pub orientation: SplitOrientation,
 }
 
+/// The normal window rectangle in physical pixels, independent of the tabs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowBounds {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Session {
+    #[serde(deserialize_with = "known", skip_serializing_if = "Option::is_none")]
+    pub bounds: Option<WindowBounds>,
     #[serde(deserialize_with = "each_known")]
     pub tabs: Vec<SessionTab>,
     #[serde(deserialize_with = "known")]
@@ -2523,6 +2534,7 @@ mod tests {
         let path = dir.path().join(SESSION_FILE);
         let s = Session {
             split: Some(SessionSplit { primary: 0, secondary: 1, ratio: 0.4, orientation: SplitOrientation::Vertical }),
+            bounds: Some(WindowBounds { x: -1450, y: 120, width: 1200, height: 800 }),
             tabs: vec![
                 SessionTab {
                     url: "https://a.com/".into(),

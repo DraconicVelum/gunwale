@@ -76,7 +76,7 @@ impl Profile {
     ) -> Result<Browser, ViewError> {
         let mut session: Session = config::load_json_or_default(&self.paths.session_file());
         if !config.performance.restore_tabs && !session.restart {
-            session = Session::default();
+            session = Session { bounds: session.bounds, maximized: session.maximized, ..Session::default() };
         }
         // The engine runs already when the window of a site is open.
         let only_websites_left = beside.is_some() || self.forget_own_pages(&config);
