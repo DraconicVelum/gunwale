@@ -145,6 +145,7 @@
   var newTabShown = null; // the tab whose New Tab page is on screen
   var newTabLeaves = null; // timer: it is on its way out
   var lastActivePanel = null;
+  var contextMenuOpen = false;
   var lastChromeH = null;
   var lastFullscreen = null;
   var splitDrag = false;
@@ -159,6 +160,9 @@
   var metricsTimer = null;
   var barKey = "";
   var barItems = [];
+  var barHasMenu = false;
+  var barDrag = null;
+  var suppressBarClick = false;
   var barMore = null; // the button for what doesn't fit on the bookmarks bar
   var barFit = 0;
   var resizeTimer = null;
@@ -817,15 +821,21 @@
     var show = mode ? (mode === "always" || (mode === "newTab" && !!state.newTab)) : !!a.showBookmarksBar;
     if (state.isPrivate) show = false;
     els.bookmarksBar.hidden = !show;
-    if (!show) return;
+    if (!show) {
+      finishBarDrag();
+      barHasMenu = false;
+      return;
+    }
     var pinnedGroups = Array.isArray(state.pinnedTabGroups) ? state.pinnedTabGroups : [];
     var key = JSON.stringify({ bm: state.bookmarksBar, all: state.bookmarksTotal, pg: pinnedGroups });
     if (key === barKey) return;
+    finishBarDrag();
     barKey = key;
     var bar = els.bookmarksBar;
     bar.textContent = "";
     barItems = [];
     barMore = null;
+    if (!state.bookmarksBar.length) barHasMenu = false;
     if (!pinnedGroups.length && !state.bookmarksBar.length) {
       var empty = document.createElement("span");
       empty.className = "bm-empty";
@@ -863,7 +873,7 @@
       btn.type = "button";
       var icon;
       if (b.folder) {
-        icon = MB.folderIcon(b.folder);
+        icon = MB.folderIcon(b.color);
         btn.title = b.title;
         btn.dataset.folder = b.folder;
         btn.setAttribute("aria-haspopup", "menu");
@@ -895,7 +905,7 @@
 
   // What doesn't fit goes to the menu of the last button. All sizes are read before anything changes.
   function fitBookmarks() {
-    if (!barMore || els.bookmarksBar.hidden) return;
+    if (!barMore || els.bookmarksBar.hidden || barDrag) return;
     barItems.forEach(function (b) { b.hidden = false; });
     barMore.hidden = false;
     var limit = barMore.offsetLeft;
@@ -904,14 +914,220 @@
     barFit = all ? ends.length : ends.filter(function (end) { return end <= limit; }).length;
     barItems.forEach(function (b, i) { b.hidden = i >= barFit; });
     barMore.hidden = all;
+    // Prepare the hidden view as soon as the bar needs a dropdown. Waiting
+    // until the click can make Windows show its startup cursor for WebView2.
+    var hasMenu = !all || barItems.some(function (item) { return item.dataset.folder; });
+    if (hasMenu && !barHasMenu && !state.newTab) prepareOverlay();
+    barHasMenu = hasMenu;
   }
   new ResizeObserver(fitBookmarks).observe(els.bookmarksBar);
+  // A fast click may arrive before the usual hover delay, especially after
+  // the view has been released while idle.
+  els.bookmarksBar.addEventListener("mouseenter", function () {
+    if (barHasMenu && !state.newTab) prepareOverlay();
+  });
+
+  function bookmarkIdentity(button) {
+    return button.dataset.folder ? {folder: Number(button.dataset.folder)} : {bookmark: button.dataset.url};
+  }
+
+  function dragGeometry() {
+    return {
+      bar: els.bookmarksBar.getBoundingClientRect(),
+      boxes: barItems.slice(0, barFit).map(function (b) { return b.getBoundingClientRect(); }),
+      more: barMore.hidden ? null : barMore.getBoundingClientRect(),
+      direction: getComputedStyle(els.bookmarksBar).direction === "rtl" ? -1 : 1
+    };
+  }
+
+  // Read the unshifted geometry once. Moving the neighbours during a drag
+  // must never change the hit boxes used to choose the insertion point.
+  els.bookmarksBar.addEventListener("pointerdown", function (e) {
+    suppressBarClick = false;
+    if (e.button !== 0 || !e.isPrimary || barDrag) return;
+    var button = e.target.closest(".bm");
+    if (!button || button === barMore) return;
+    var index = barItems.indexOf(button);
+    if (index < 0) return;
+    barDrag = Object.assign(dragGeometry(), {
+      button: button, id: e.pointerId, index: index, x: e.clientX, y: e.clientY,
+      item: bookmarkIdentity(button)
+    });
+    button.setPointerCapture(e.pointerId);
+  });
+
+  els.bookmarksBar.addEventListener("dragstart", function (e) {
+    if (barDrag) e.preventDefault(); // a favicon must not start a separate image drag
+  });
+
+  function previewBarDrop(d, x, y) {
+    var boxes = d.boxes;
+    var from = d.index;
+    var direction = d.direction;
+    var rtl = direction < 0;
+    var local = direction * x;
+    var inside = y >= d.bar.top && y <= d.bar.bottom && x >= d.bar.left && x <= d.bar.right;
+    var slot = 0;
+    var folder = null;
+    var end = false;
+    if (inside) {
+      end = d.more && x >= d.more.left && x <= d.more.right;
+      while (slot < boxes.length && local > direction * (boxes[slot].left + boxes[slot].width / 2)) slot++;
+      var hit = boxes.findIndex(function (box) { return x >= box.left && x <= box.right; });
+      if (hit >= 0 && hit !== from && barItems[hit].dataset.folder) {
+        var box = boxes[hit];
+        if (Math.abs(x - box.left - box.width / 2) <= box.width * 0.24) folder = barItems[hit];
+      }
+    }
+    var moving = inside && !folder && (from < 0 || end || (slot !== from && slot !== from + 1));
+    d.target = folder ? {into: Number(folder.dataset.folder)}
+      : moving ? (end || !barItems[slot] ? "end" : {before: bookmarkIdentity(barItems[slot])}) : null;
+    if (d.button) {
+      d.button.style.transform = "translateX(" + (x - d.x) + "px)";
+      d.button.classList.toggle("bm-invalid", !inside);
+    }
+    if (d.folder !== folder) {
+      if (d.folder) d.folder.classList.remove("bm-drop-target");
+      if (folder) folder.classList.add("bm-drop-target");
+      d.folder = folder;
+      clearTimeout(d.hoverTimer);
+      if (folder && d.item.folder !== Number(folder.dataset.folder)) {
+        d.hoverTimer = setTimeout(function () {
+          if (barDrag !== d || d.folder !== folder) return;
+          d.opened = true;
+          openBookmarksMenu(folder, "drag");
+        }, 1000);
+      }
+    }
+    barMore.classList.toggle("bm-drop-target", !!end);
+    var gap = from < 0 ? 56 : boxes[from].width + 2;
+    for (var i = 0; i < boxes.length; i++) {
+      if (i === from) continue;
+      var shift = 0;
+      if (moving && !end && i >= slot && (from < 0 || i < from)) shift = gap;
+      else if (moving && from >= 0 && i > from && i < slot) shift = -gap;
+      barItems[i].style.transform = shift ? "translateX(" + (direction * shift) + "px)" : "";
+    }
+    d.line.hidden = !moving || !!end;
+    if (!d.line.hidden) {
+      var edge = !boxes.length ? (rtl ? d.more.right : d.more.left)
+        : slot < boxes.length ? (rtl ? boxes[slot].right : boxes[slot].left)
+        : (rtl ? boxes[slot - 1].left : boxes[slot - 1].right);
+      if (from >= 0 && slot > from) edge -= direction * gap;
+      d.line.style.left = (edge - d.bar.left) + "px";
+    }
+  }
+
+  function showBarPreview(d) {
+    d.line = document.createElement("span");
+    d.line.className = "bm-drop-line";
+    els.bookmarksBar.appendChild(d.line);
+    els.bookmarksBar.classList.add("bm-reordering");
+  }
+
+  // The dropdown may be a separate WebView. Keep all geometry and drop
+  // decisions in the toolbar, including for entries inside subfolders.
+  function overflowDrag(item, x, y, phase) {
+    if (phase === "cancel") {
+      if (barDrag && !barDrag.button) finishBarDrag();
+      return;
+    }
+    if (!contextMenuOpen || !barMore) return;
+    if (!barDrag) {
+      barDrag = Object.assign(dragGeometry(), {index: -1, item: item});
+      showBarPreview(barDrag);
+    }
+    if (barDrag.button) return;
+    previewBarDrop(barDrag, x, y);
+    if (phase === "drop") finishBarDrag({type: "pointerup", clientX: x, clientY: y});
+  }
+
+  els.bookmarksBar.addEventListener("pointermove", function (e) {
+    var d = barDrag;
+    if (!d || e.pointerId !== d.id) return;
+    if (!d.line) {
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) return;
+      suppressBarClick = true;
+      if (contextMenuOpen) MB.send({cmd: "dismissContextMenu"});
+      showBarPreview(d);
+      d.button.classList.add("bm-dragging");
+    }
+    e.preventDefault();
+    previewBarDrop(d, e.clientX, e.clientY);
+    if (d.opened) {
+      if (state.newTab) window.mbBarMenu.dragMenu(d.item,e.clientX,e.clientY,"move");
+      else MB.send({cmd:"previewBookmarkDrop",item:d.item,x:e.clientX,y:e.clientY,phase:"move"});
+    }
+  });
+
+  function finishBarDrag(event) {
+    var d = barDrag;
+    if (!d || (event && event.pointerId !== d.id)) return;
+    barDrag = null;
+    if (d.button && d.button.hasPointerCapture(d.id)) d.button.releasePointerCapture(d.id);
+    if (!d.line) return;
+    clearTimeout(d.hoverTimer);
+    if (event && event.type === "pointerup" && d.button) previewBarDrop(d, event.clientX, event.clientY);
+    if (d.opened && d.button) {
+      var phase = event && event.type === "pointerup" && !d.target ? "drop" : "cancel";
+      if (state.newTab) {
+        if (!window.mbBarMenu.dragMenu(d.item, event ? event.clientX : 0, event ? event.clientY : 0, phase) && !d.target && phase === "cancel") {
+          MB.send({cmd:"dismissContextMenu"});
+        }
+      } else {
+        MB.send({cmd:"previewBookmarkDrop",item:d.item,x:event ? event.clientX : 0,y:event ? event.clientY : 0,phase:phase});
+      }
+    }
+    d.line.remove();
+    els.bookmarksBar.classList.remove("bm-reordering");
+    if (d.button) d.button.classList.remove("bm-dragging", "bm-invalid");
+    barMore.classList.remove("bm-drop-target");
+    if (d.folder) d.folder.classList.remove("bm-drop-target");
+    barItems.forEach(function (b) { b.style.transform = ""; });
+    if (event && event.type === "pointerup" && d.target) {
+      MB.send({cmd: "reorderBookmarksBar", item: d.item, target: d.target});
+    }
+  }
+
+  ["pointerup", "pointercancel", "lostpointercapture"].forEach(function (name) {
+    els.bookmarksBar.addEventListener(name, finishBarDrag);
+  });
+  window.addEventListener("blur", function () { finishBarDrag(); });
+  window.addEventListener("resize", function () { finishBarDrag(); });
+  window.addEventListener("keydown", function (e) {
+    if (barDrag && e.key === "Escape") {
+      finishBarDrag();
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  }, true);
+  els.bookmarksBar.addEventListener("click", function (e) {
+    if (!suppressBarClick || !e.detail) return;
+    suppressBarClick = false;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }, true);
 
   function openBookmarksMenu(b, act) {
     var r = b.getBoundingClientRect();
     var folder = b === barMore ? null : Number(b.dataset.folder);
     MB.send({ cmd: "bookmarksMenu", folder: folder, from: folder ? 0 : barFit, act: act, x: r.left, y: r.bottom });
   }
+
+  els.bookmarksBar.addEventListener("pointerover", function (e) {
+    if (!contextMenuOpen || barDrag || e.buttons || e.pointerType !== "mouse") return;
+    var folder = e.target.closest(".bm[data-folder]");
+    if (!folder || folder.contains(e.relatedTarget)) return;
+    openBookmarksMenu(folder, "switch");
+  });
+
+  // A press on an unfocusable surface, such as the New Tab wallpaper,
+  // need not blur the overlay. Keep the original click for the page.
+  document.addEventListener("pointerdown", function (e) {
+    if (!contextMenuOpen || e.target.closest("#bar-popup")) return;
+    if (e.button === 0 && e.target.closest("#bookmarks-bar .bm[data-folder], #bookmarks-bar .bm-more")) return;
+    MB.send({ cmd: "dismissContextMenu" });
+  }, true);
 
   els.bookmarksBar.addEventListener("click", function (e) {
     var gp = e.target.closest(".bm-group-pill");
@@ -2151,6 +2367,11 @@
       selected = -1;
     },
     quietTips: quietTips,
+    overflowDrag: overflowDrag,
+    contextMenu: function (open) {
+      contextMenuOpen = open;
+      if (!open && barDrag && !barDrag.button) finishBarDrag();
+    },
     openPanel: function (name) {
       openPanel(name, PANEL_BUTTONS[name]);
     },

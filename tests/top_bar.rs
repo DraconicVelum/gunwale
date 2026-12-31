@@ -105,6 +105,10 @@ fn bookmarks_that_do_not_fit_stay_in_reach() {
         same(open(3), [true, true, true, false], "all fit, up to the edge");
         lay(290);
         same(open(4), [true, true, false, true], "the last one goes to the menu");
+        same(messages("prepareOverlay").length, 1, "prepare a folder before the click");
+        fire(bar, "mouseenter");
+        same(messages("prepareOverlay").length, 2, "prepare immediately after the view may have rested");
+        same(messages("bookmarksMenu").length, 0, "hover does not open a folder");
         var rest = click(3, "click");
         same([rest.cmd, rest.folder, rest.from, rest.act], ["bookmarksMenu", null, 2, "list"], "from the first hidden one");
         var folder = click(0, "click");
@@ -114,6 +118,60 @@ fn bookmarks_that_do_not_fit_stay_in_reach() {
         same(click(1, "click").input, "https://a.test/", "a bookmark still opens its page");
         lay(1000);
         same(open(50), [true, true, true, true], "bookmarks that Rust left out are in the menu too");
+    "#);
+}
+
+#[test]
+fn dragging_a_bookmark_previews_the_gap_and_commits_only_on_drop() {
+    run(r#"
+        document.getElementById("bookmarks-bar").replaceChildren();
+        show(1, "https://a.example/", {
+            appearance: {layout:"standard", bookmarksBarMode:"always"},
+            bookmarksBar: [{title:"A",url:"https://a.example/"},{title:"Work",folder:7,url:""},{title:"B",url:"https://b.example/"}],
+            bookmarksTotal: 3
+        });
+        var bar = document.getElementById("bookmarks-bar"), first = bar.children[0];
+        first.closest = function () {return first;};
+        first.hasPointerCapture = function () {return false;};
+        bar.getBoundingClientRect = function () {return {left:0,right:400,top:0,bottom:30};};
+        bar.children.forEach(function (b,i) {
+            b.getBoundingClientRect = function () {return {left:i*100,right:i*100+98,width:98};};
+        });
+        function pointer(type,x,y) {
+            fire(bar,type,{target:first,button:0,isPrimary:true,pointerId:1,clientX:x,clientY:y});
+        }
+        pointer("pointerdown",30,10); pointer("pointermove",190,10);
+        same(bar.children[1].style.transform,"translateX(-100px)","neighbour previews the space");
+        same(messages("reorderBookmarksBar").length,0,"preview only");
+        pointer("pointerup",190,10);
+        same(messages("reorderBookmarksBar")[0].target,{before:{bookmark:"https://b.example/"}},"between folder and link");
+        pointer("pointerdown",30,10); pointer("pointermove",150,10); pointer("pointercancel",150,10);
+        same(messages("reorderBookmarksBar").length,1,"cancelled");
+        pointer("pointerdown",30,10); pointer("pointermove",150,10); pointer("pointerup",150,10);
+        same(messages("reorderBookmarksBar")[1].target,{into:7},"folder centre");
+        mb.contextMenu(true);
+        bar.children[3].hidden=false;
+        mb.overflowDrag({folder:9},10,12,"move");
+        same(messages("reorderBookmarksBar").length,2,"overflow preview only");
+        mb.overflowDrag({folder:9},10,12,"drop");
+        same(messages("reorderBookmarksBar")[2].target,{before:{bookmark:"https://a.example/"}},"overflow to front");
+    "#);
+}
+
+#[test]
+fn an_outside_press_dismisses_context_menus_even_without_a_focus_change() {
+    run(r#"
+        show(1, "");
+        var background = document.getElementById("ntp-bg");
+        fire(background, "pointerdown", {button: 0});
+        same(messages("dismissContextMenu").length, 0, "no menu");
+        mb.contextMenu(true);
+        var press = fire(background, "pointerdown", {button: 0});
+        same(messages("dismissContextMenu").length, 1, "an empty area dismisses the menu");
+        same(press.stopped, false, "let the page handle the press too");
+        mb.contextMenu(false);
+        fire(QUERY, "pointerdown", {button: 0});
+        same(messages("dismissContextMenu").length, 1, "already closed");
     "#);
 }
 

@@ -11,14 +11,17 @@
   var L = window.MBList;
   var el = L.el;
   var root = document.documentElement;
-  var panel = document.getElementById("panel");
+  var inline = document.getElementById("bar-popup");
+  var panel = inline || document.getElementById("panel");
 
   var current = null; // content of the panel on screen
   var refs = null; // nodes and state owned by that panel
   var timer = 0; // the panel's only timer (typing pause, submenu dwell, toast)
   var openedAt = 0; // guards against the WebView2 focus-handoff blur
-  var width = 320; // last width sent by Rust
+  var width = inline ? 280 : 320; // last width sent by Rust
   var lastHeight = 0;
+  // Detached menu rows retain decoded icons. Rust invalidates them on data changes.
+  var barMenus = new Map();
 
   // ------------------------------------------------------------------
   // Icons: one path each, on a 16px grid
@@ -185,7 +188,7 @@
   function colorDot(color) {
     var dot = el("span", "dot");
     var key = String(color || "").toLowerCase();
-    dot.style.background = /^#[0-9a-f]{3,8}$/.test(key)
+    dot.style.background = key === "theme" ? "var(--accent)" : /^#[0-9a-f]{3,8}$/.test(key)
       ? key
       : "var(--group-" + (GROUP_COLORS.indexOf(key) >= 0 ? key : "gray") + ")";
     return dot;
@@ -205,9 +208,22 @@
     if (favicon && MB.isInternal(favicon)) {
       var img = new Image();
       img.alt = "";
-      img.decoding = "async";
-      img.addEventListener("load", function () { wrap.replaceChildren(img); }, { once: true });
-      img.src = favicon;
+      // A hidden WebView can defer decode() until it is visible. Its load
+      // event is sufficient with synchronous decoding on the first paint.
+      img.decoding = inline ? "async" : "sync";
+      if (inline && img.decode) {
+        img.src = favicon;
+        wrap.ready = img.decode();
+      } else {
+        wrap.ready = new Promise(function (resolve, reject) {
+          img.addEventListener("load", resolve, {once:true});
+          img.addEventListener("error", reject, {once:true});
+          img.src = favicon;
+        });
+      }
+      wrap.ready = wrap.ready.then(function () {
+        if (wrap.ready) wrap.replaceChildren(img);
+      }, function () {}).then(function () { wrap.ready = null; });
     }
     return wrap;
   }
@@ -220,9 +236,10 @@
   }
 
   // Explicit close (Escape, a button): the keyboard goes back to the page.
-  function close() {
+  function close(focus) {
     current = null; // the blur that follows must not act on this panel
-    MB.send({ cmd: "closeOverlay", focus: true });
+    if (inline) MB.send({ cmd: "dismissContextMenu" });
+    else MB.send({ cmd: "closeOverlay", focus: focus !== false });
   }
 
   // `section`: the part of Settings that the row is about.
@@ -245,11 +262,71 @@
   // ------------------------------------------------------------------
 
   function panelHeight() {
+    // A clipped menu still has to report its full height, including when it
+    // expands inside the initial one-pixel WebView or a previously open menu.
+    if (current && current.panel === "contextMenu") {
+      var extra = rowPopup ? rowPopup.node.getBoundingClientRect().bottom : 0;
+      return Math.max(panel.scrollHeight, Math.ceil(extra));
+    }
     return Math.ceil(panel.getBoundingClientRect().height - 0.01);
   }
 
+  // WebView2 can lose the native scrollbar grab when it reuses a hidden
+  // window. Keep native wheel/keyboard scrolling and capture the thumb here.
+  var track = el("div", "menu-scrollbar");
+  var thumb = el("div", "menu-thumb");
+  track.appendChild(thumb);
+  track.setAttribute("aria-hidden", "true");
+  var grab = null;
+
+  function updateMenuScroll() {
+    if (!current || current.panel !== "contextMenu" || current.preparing) return;
+    var height = panel.clientHeight;
+    var range = panel.scrollHeight - height;
+    if (range <= 0 || !height) {
+      track.remove();
+      return;
+    }
+    var box = panel.getBoundingClientRect();
+    var length = Math.min(height, Math.max(24, height * height / panel.scrollHeight));
+    track.style.top = box.top + "px";
+    track.style.left = (box.right - 10) + "px";
+    track.style.height = height + "px";
+    thumb.style.height = length + "px";
+    thumb.style.transform = "translateY(" + (height - length) * panel.scrollTop / range + "px)";
+    if (!track.parentNode) panel.appendChild(track);
+  }
+
+  function scrollToPointer(e) {
+    var box = track.getBoundingClientRect();
+    var travel = box.height - thumb.getBoundingClientRect().height;
+    if (travel > 0) panel.scrollTop = (e.clientY - box.top - grab.offset) *
+      (panel.scrollHeight - panel.clientHeight) / travel;
+  }
+
+  track.addEventListener("pointerdown", function (e) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    var box = thumb.getBoundingClientRect();
+    grab = {id:e.pointerId, offset:e.target === thumb ? e.clientY - box.top : box.height / 2};
+    track.setPointerCapture(e.pointerId);
+    scrollToPointer(e);
+  });
+  track.addEventListener("pointermove", function (e) {
+    if (grab && grab.id === e.pointerId) scrollToPointer(e);
+  });
+  // A fast drag can deliver its last position only on release.
+  track.addEventListener("pointerup", function (e) {
+    if (grab && grab.id === e.pointerId) scrollToPointer(e);
+    grab = null;
+  });
+  track.addEventListener("lostpointercapture", function () { grab = null; });
+  panel.addEventListener("scroll", updateMenuScroll);
+
   function report() {
-    if (!current) return;
+    updateMenuScroll();
+    if (!current || inline || current.preparing) return;
     var h = panelHeight();
     if (h > 0 && h !== lastHeight) {
       lastHeight = h;
@@ -261,6 +338,10 @@
 
   // A window too short for the panel gets a scrollable view, not a cut one.
   window.addEventListener("resize", function () {
+    if (inline || (current && current.panel === "contextMenu")) {
+      updateMenuScroll();
+      return;
+    }
     root.classList.toggle("is-clipped", !!current && window.innerHeight + 1 < panelHeight());
   });
 
@@ -1103,7 +1184,7 @@
   };
 
   function menuIcon(item) {
-    if (item.folder) return MB.folderIcon(item.folder);
+    if (item.folder) return MB.folderIcon(item.color);
     if (item.action === "openBookmark") return siteIcon(item.favicon, monogram(item.label, item.url));
     var slot = el("span", "menu-icon");
     var name = ICONS[item.icon] ? item.icon : ACTION_ICONS[item.action];
@@ -1142,6 +1223,7 @@
         row.classList.add("is-site");
         row.title = item.label + "\n" + item.url;
       }
+      if (item.folder != null && item.submenu) row.title = item.label;
       row.append(menuIcon(item), el("span", "menu-label", menuLabel(item)));
       if (item.submenu) {
         row.setAttribute("aria-haspopup", "menu");
@@ -1162,7 +1244,20 @@
   function renderContextMenu(content) {
     panel.setAttribute("role", "menu");
     refs = { entries: [], focus: null, subs: [], acted: false };
+    if (content.resetBar) barMenus.clear();
+    if (content.barKey && content.items) barMenus.delete(content.barKey);
+    var cached = content.barKey && barMenus.get(content.barKey);
+    if (cached) {
+      refs.cache = cached;
+      refs.entries = cached.entries;
+      panel.appendChild(cached.rows);
+      return;
+    }
     refs.entries = buildMenu(panel, Array.isArray(content.items) ? content.items : [], null);
+    if (content.barKey) {
+      refs.cache = { entries: refs.entries, rows: document.createDocumentFragment() };
+      barMenus.set(content.barKey, refs.cache);
+    }
   }
 
   // Every row on screen, top to bottom, open submenus included.
@@ -1175,7 +1270,7 @@
   }
 
   function entryAt(target) {
-    var row = target.closest && target.closest(".menu-item");
+    var row = target && target.closest && target.closest(".menu-item");
     return row ? row.entry : null;
   }
 
@@ -1201,50 +1296,70 @@
     focusEntry(list[next], true);
   }
 
-  // How many submenus the row is in, which is also the place in `refs.subs` of the one it opens.
-  function depthOf(entry) {
-    return entry.parent ? depthOf(entry.parent) + 1 : 0;
-  }
-
   function isOpen(entry) {
-    var sub = refs.subs[depthOf(entry)];
-    return !!sub && sub.parent === entry;
+    return refs.subs.some(function (sub) { return sub.parent === entry; });
   }
 
-  // Close the open submenus from `depth` on, the innermost first.
-  function closeSubmenus(depth) {
-    while (refs.subs.length > depth) {
-      var sub = refs.subs.pop();
+  function closeSubmenu(entry) {
+    for (var i = refs.subs.length - 1; i >= 0; i--) {
+      var sub = refs.subs[i];
+      var parent = sub.parent;
+      while (parent && parent !== entry) parent = parent.parent;
+      if (!parent) continue;
       if (refs.focus && refs.focus.parent === sub.parent) focusEntry(sub.parent);
+      if (sub.parent.sub && !sub.entries.length) sub.parent.sub = null;
       sub.node.remove();
       sub.parent.row.setAttribute("aria-expanded", "false");
+      refs.subs.splice(i, 1);
     }
+    report();
   }
 
-  // One step back: the submenu of the focused row, or the one that the row is in.
   function foldMenu() {
-    var depth = refs.focus ? depthOf(refs.focus) : refs.subs.length;
-    closeSubmenus(refs.focus && isOpen(refs.focus) ? depth : Math.max(depth - 1, 0));
+    var entry = refs.focus;
+    if (entry && isOpen(entry)) closeSubmenu(entry);
+    else if (entry && entry.parent) closeSubmenu(entry.parent);
+    else if (refs.subs.length) closeSubmenu(refs.subs[refs.subs.length - 1].parent);
   }
 
-  // Submenus unfold in place, under their row.
-  function openSubmenu(entry, byHover) {
-    var depth = depthOf(entry);
-    if (!isOpen(entry)) {
-      closeSubmenus(depth);
-      var node = el("div", "submenu");
+  function openSubmenu(entry) {
+    if (isOpen(entry)) return;
+    var sub = entry.sub;
+    if (!sub) {
+      var node = el("div", "submenu mb-menu-enter");
       node.setAttribute("role", "menu");
       node.setAttribute("aria-label", entry.item.label || "");
-      refs.subs.push({ node: node, parent: entry, entries: buildMenu(node, entry.item.submenu, entry) });
-      entry.row.after(node);
-      entry.row.setAttribute("aria-expanded", "true");
+      sub = { node: node, parent: entry, entries: [] };
+      if (refs.cache && entry.item.folder != null) {
+        entry.sub = sub;
+        MB.send({ cmd: "bookmarkChildren", id: entry.item.folder });
+      } else {
+        sub.entries = buildMenu(node, entry.item.submenu, entry);
+      }
     }
-    refs.subs[depth].byHover = byHover;
+    sub.enter = false;
+    refs.subs.push(sub);
+    if (sub.entries.length) prepareRows(sub.entries, function () {
+      if (isMenuOpen() && refs.subs.includes(sub)) revealSubmenu(sub);
+    });
+  }
+
+  function revealSubmenu(sub) {
+    sub.parent.row.after(sub.node);
+    sub.parent.row.setAttribute("aria-expanded", "true");
+    if (sub.enter && refs.focus === sub.parent) focusFirst(sub);
+    report();
   }
 
   function enterSubmenu(entry) {
-    openSubmenu(entry, false);
-    var first = refs.subs[depthOf(entry)].entries.find(function (e) { return !e.item.disabled; });
+    openSubmenu(entry);
+    var sub = refs.subs.find(function (s) { return s.parent === entry; });
+    sub.enter = true;
+    focusFirst(sub);
+  }
+
+  function focusFirst(sub) {
+    var first = sub.entries.find(function (e) { return !e.item.disabled; });
     if (first) focusEntry(first, true);
   }
 
@@ -1252,6 +1367,15 @@
     var item = entry.item;
     if (item.disabled || !item.action) return;
     refs.acted = true;
+    if (item.rowAction != null) {
+      MB.send({cmd:"bookmarkRowAction", index:item.rowAction});
+      return;
+    }
+    if (inline && behind) {
+      close(false);
+      MB.send({ cmd: "openLink", url: item.url, shift: false });
+      return;
+    }
     if (item.action === "openBookmark" && !behind) {
       MB.send({ cmd: "navigate", input: item.url });
       return;
@@ -1270,18 +1394,157 @@
     return current && refs && current.panel === "contextMenu";
   }
 
+  // Keep the underlying menu, its expanded folders and its scroll position.
+  var rowPopup = null;
+  function dismissRowMenu() {
+    if (!rowPopup) return;
+    rowPopup.node.remove();
+    refs = rowPopup.parent;
+    rowPopup = null;
+    report();
+  }
+
+  function rowMenu(items, x, y) {
+    if (!isMenuOpen() || !current.barKey) return;
+    dismissRowMenu();
+    var node = el("div", "row-popup mb-menu-enter");
+    node.setAttribute("role","menu");
+    rowPopup = {node:node, parent:refs};
+    refs = {entries:buildMenu(node, items, null), focus:null, subs:[], acted:false};
+    panel.appendChild(node);
+    var max = inline ? window.innerHeight - 8 : Number(current.availableHeight || window.innerHeight);
+    node.style.maxHeight = Math.max(40, max - (inline ? 8 : 0)) + "px";
+    var height = node.getBoundingClientRect().height;
+
+    node.style.left = (inline ? Math.min(x,window.innerWidth - width - 8) : 0) + "px";
+    node.style.top = Math.max(inline ? 8 : 0, Math.min(y, max - height)) + "px";
+    report();
+  }
+
+  panel.addEventListener("pointerdown", function (e) {
+    if (rowPopup && !rowPopup.node.contains(e.target)) dismissRowMenu();
+  }, true);
+
+  var menuDrop = null;
+  var hoverFolder = null;
+  var hoverTimer = 0;
+  var dropMarker = el("div", "menu-drop-marker");
+
+  function clearMenuDrop() {
+    clearTimeout(hoverTimer);
+    hoverFolder = null;
+    if (menuDrop && menuDrop.row) menuDrop.row.classList.remove("menu-drop-folder");
+    menuDrop = null;
+    dropMarker.remove();
+  }
+
+  function menuDrag(item, x, y, phase) {
+    if (!isMenuOpen() || !current.barKey || rowPopup || current.preparing) return false;
+    var box = panel.getBoundingClientRect();
+    if (phase === "cancel" || x < box.left || x > box.right || y < box.top || y > box.bottom) {
+      clearMenuDrop();
+      if (phase === "drop" && current.dragging) close(false);
+      return false;
+    }
+    var entry = entryAt(document.elementFromPoint(x, y));
+    if (!entry || entry.item.disabled) {
+      var rows = menuEntries();
+      entry = rows.find(function (row) { return row.row.getBoundingClientRect().bottom >= y; }) || rows[rows.length-1];
+    }
+    if (!entry) return false;
+    var row = entry.row;
+    var rect = row.getBoundingClientRect();
+    var folder = entry.item.folder;
+    var key = folder != null ? {folder:folder} : {bookmark:entry.item.url};
+    var same = item.folder != null ? item.folder === folder : item.bookmark === entry.item.url;
+    var parent = entry.parent;
+    while (parent && !same) {
+      same = item.folder != null && item.folder === parent.item.folder;
+      parent = parent.parent;
+    }
+    var into = folder != null && Math.abs(y - rect.top - rect.height / 2) < rect.height * .28;
+    var before = y < rect.top + rect.height / 2;
+    var target = same ? null : into ? {into:folder}
+      : entry.item.disabled ? {into: entry.parent ? entry.parent.item.folder : Number(current.barKey.split(":").pop())}
+      : before ? {before:key} : {after:key};
+    if (menuDrop && menuDrop.row !== row) menuDrop.row.classList.remove("menu-drop-folder");
+    menuDrop = {row:row,target:target};
+    row.classList.toggle("menu-drop-folder", !!target && into);
+    if (!target || into || entry.item.disabled) dropMarker.remove();
+    else {
+      dropMarker.style.left = rect.left + "px";
+      dropMarker.style.width = rect.width + "px";
+      dropMarker.style.top = (before ? rect.top : rect.bottom) + "px";
+      if (!dropMarker.parentNode) panel.appendChild(dropMarker);
+    }
+    var hover = folder != null && target && !isOpen(entry) ? entry : null;
+    if (hoverFolder !== hover) {
+      clearTimeout(hoverTimer);
+      hoverFolder = hover;
+      if (hover) hoverTimer = setTimeout(function () {
+        if (isMenuOpen() && hoverFolder === hover) openSubmenu(hover);
+      }, 1000);
+    }
+    if (phase === "drop") {
+      clearMenuDrop();
+      if (target) MB.send({cmd:"reorderBookmarksBar",item:item,target:target});
+      else if (current.dragging) close(false);
+    }
+    return true;
+  }
+
+  // A folder or link can be dragged from any level of a bookmark dropdown.
+  // The coordinates are local to the view that hosts the menu.
+  var overflowPress = null;
+  function sendOverflowDrag(d, e, phase) {
+    if (menuDrag(d.item, e.clientX, e.clientY, phase)) phase = "cancel";
+    if (inline) window.mb.overflowDrag(d.item, e.clientX, e.clientY, phase);
+    else MB.send({cmd:"overflowDrag", item:d.item, x:e.clientX, y:e.clientY, phase:phase});
+  }
+
+  panel.addEventListener("pointerdown", function (e) {
+    if (!isMenuOpen() || rowPopup || !current.barKey || e.button !== 0 || !e.isPrimary) return;
+    var entry = entryAt(e.target);
+    if (!entry || entry.item.disabled || (entry.item.folder == null && entry.item.action !== "openBookmark")) return;
+    refs.dragged = false;
+    overflowPress = {
+      row: entry.row, id: e.pointerId, x: e.clientX, y: e.clientY,
+      item: entry.item.folder != null ? {folder:entry.item.folder} : {bookmark:entry.item.url}
+    };
+    entry.row.setPointerCapture(e.pointerId);
+  });
+  panel.addEventListener("dragstart", function (e) { if (overflowPress) e.preventDefault(); });
+  panel.addEventListener("pointermove", function (e) {
+    var d = overflowPress;
+    if (!d || d.id !== e.pointerId) return;
+    if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) return;
+    if (!d.moved) panel.setPointerCapture(e.pointerId);
+    d.moved = refs.dragged = true;
+    d.row.classList.add("menu-dragging");
+    e.preventDefault();
+    sendOverflowDrag(d, e, "move");
+  });
+  ["pointerup", "pointercancel", "lostpointercapture"].forEach(function (name) {
+    panel.addEventListener(name, function (e) {
+      var d = overflowPress;
+      if (!d || d.id !== e.pointerId || (name === "lostpointercapture" && d.moved && e.target === d.row)) return;
+      overflowPress = null;
+      if (d.row.hasPointerCapture(d.id)) d.row.releasePointerCapture(d.id);
+      if (!d.moved) return;
+      d.row.classList.remove("menu-dragging");
+      sendOverflowDrag(d, e, name === "pointerup" ? "drop" : "cancel");
+    });
+  });
+
   // mousemove, not mouseover: rows that slide under a still pointer while the
   // keyboard is in use must not take the highlight.
   panel.addEventListener("mousemove", function (e) {
-    if (!isMenuOpen()) return;
+    if (!isMenuOpen() || overflowPress && overflowPress.moved) return;
     var entry = entryAt(e.target);
     if (entry && entry.item.disabled) entry = null;
     if (entry === refs.focus) return;
     clearTimeout(timer);
     focusEntry(entry || null);
-    // Resting on a submenu row opens it. It never closes on its own: that
-    // would move the rows below while the pointer is on its way to them.
-    if (entry && entry.item.submenu) later(function () { openSubmenu(entry, true); }, 180);
   });
 
   panel.addEventListener("mouseleave", function () {
@@ -1292,14 +1555,30 @@
 
   panel.addEventListener("click", function (e) {
     if (!isMenuOpen()) return;
+    if (refs.dragged && e.detail) {
+      refs.dragged = false;
+      e.preventDefault();
+      return;
+    }
     var entry = entryAt(e.target);
     if (!entry || entry.item.disabled) return;
     clearTimeout(timer);
     if (!entry.item.submenu) runEntry(entry, entry.item.action === "openBookmark" && (MB.isMac ? e.metaKey : e.ctrlKey));
-    else if (isOpen(entry) && !refs.subs[depthOf(entry)].byHover) closeSubmenus(depthOf(entry));
-    else openSubmenu(entry, false);
+    else if (isOpen(entry)) closeSubmenu(entry);
+    else openSubmenu(entry);
   });
 
+  panel.addEventListener("contextmenu", function (e) {
+    var entry = isMenuOpen() && entryAt(e.target);
+    if (!entry || !current.barKey || rowPopup || entry.item.disabled) return;
+    e.preventDefault();
+    if (entry.item.folder != null) {
+      MB.send({cmd:"bookmarksMenu",folder:entry.item.folder,act:"menu",x:e.clientX,y:e.clientY});
+    } else if (entry.item.action === "openBookmark") {
+      MB.send({cmd: inline ? "toolbarContextMenu" : "bookmarkRowMenu",
+        bookmark:entry.item.url, x:e.clientX, y:e.clientY});
+    }
+  });
   panel.addEventListener("auxclick", function (e) {
     var entry = isMenuOpen() && e.button === 1 && entryAt(e.target);
     if (entry && entry.item.action === "openBookmark") runEntry(entry, true);
@@ -1328,11 +1607,39 @@
         break;
       case "Escape":
         if (refs.subs.length) foldMenu();
+        else if (rowPopup) dismissRowMenu();
         else close();
         break;
       default: return false;
     }
     return true;
+  }
+
+  // Only the toolbar's bookmark menus run in the New Tab document. Do not
+  // install the separate overlay's keyboard, resize or focus handlers there.
+  if (inline) {
+    inline.tabIndex = -1;
+    window.mbBarMenu = {
+      show: function (content, x, y) {
+        render(content);
+        inline.style.left = Math.max(8, Math.min(x, window.innerWidth - width - 8)) + "px";
+        inline.style.top = y + "px";
+        inline.style.maxHeight = Math.max(40, window.innerHeight - y - 8) + "px";
+        updateMenuScroll();
+      },
+      bookmarkChildren: bookmarkChildren,
+      rowMenu: rowMenu,
+      dragMenu: menuDrag,
+      hide: hide
+    };
+    window.addEventListener("keydown", function (e) {
+      if (isMenuOpen() && menuKey(e)) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    }, true);
+    window.addEventListener("blur", function () { if (isMenuOpen()) close(false); });
+    return;
   }
 
   // ------------------------------------------------------------------
@@ -1684,32 +1991,92 @@
   }
 
   // Drop the panel's DOM, timer, state and inline styles.
-  function reset() {
+  function reset(keepDrag) {
+    dismissRowMenu();
+    clearMenuDrop();
+    grab = null;
+    track.remove();
+    if (overflowPress && !keepDrag) {
+      overflowPress.row.classList.remove("menu-dragging");
+      if (overflowPress.moved) sendOverflowDrag(overflowPress, {clientX:0,clientY:0}, "cancel");
+      overflowPress = null;
+    }
     clearTimeout(timer);
     timer = 0;
+    if (panel.getAnimations) panel.getAnimations({subtree:true}).forEach(function (animation) { animation.cancel(); });
+    if (refs && refs.cache) {
+      if (refs.focus) refs.focus.row.classList.remove("selected");
+      panel.querySelectorAll(".submenu").forEach(function (node) { node.remove(); });
+      refs.subs.forEach(function (sub) {
+        if (!sub.entries.length) sub.parent.sub = null;
+        sub.parent.row.setAttribute("aria-expanded", "false");
+      });
+      while (panel.firstChild) refs.cache.rows.appendChild(panel.firstChild);
+    }
     refs = null;
     lastHeight = 0;
     panel.textContent = "";
     ["class", "style", "role", "data-panel", "data-state"].forEach(function (a) { panel.removeAttribute(a); });
-    root.classList.remove("is-clipped");
+    if (!inline) {
+      root.classList.remove("is-clipped");
+      document.body.scrollTop = 0;
+    }
+  }
+
+  // Wait for local icons before revealing the rows. Failed decodes retain the monogram.
+  function prepareRows(entries, reveal) {
+    var waiting = entries.map(function (entry) { return entry.row.firstElementChild; })
+      .filter(function (icon) { return icon && icon.ready; });
+    if (!waiting.length) { reveal(); return; }
+    // A stalled image must never hold a menu open or change a row after the fade.
+    var timeout = setTimeout(function () {
+      waiting.forEach(function (icon) { icon.ready = null; });
+      timeout = 0;
+      reveal();
+    }, 120);
+    Promise.all(waiting.map(function (icon) { return icon.ready; })).then(function () {
+      if (!timeout) return;
+      clearTimeout(timeout);
+      reveal();
+    });
   }
 
   function render(content) {
-    var kind = PANELS[content.panel];
+    var kind = inline ? {render: renderContextMenu} : PANELS[content.panel];
     if (!kind) return;
-    var opening = !current || current.panel !== content.panel;
+    var opening = !current || current.panel !== content.panel || content.panel === "contextMenu";
     var active = document.activeElement;
     var keep = !opening && active && active.dataset.keep;
     if (opening) openedAt = Date.now();
 
-    reset();
+    reset(content.dragging);
     current = content;
     if (content.width > 0) width = content.width;
-    panel.style.width = width + "px";
+    if (!inline) panel.style.width = width + "px";
     panel.dataset.panel = content.panel;
     kind.render(content);
+    if (content.barKey) {
+      content.preparing = true;
+      panel.hidden = true;
+      prepareRows(refs.entries, function () {
+        if (current !== content) return;
+        content.preparing = false;
+        panel.hidden = false;
+        // A hidden WebView keeps its last scroll position until it has
+        // layout again. Reset after attaching the cached rows, before paint.
+        panel.scrollTop = 0;
+        panel.classList.add("mb-menu-enter");
+        if (inline && !content.dragging) panel.focus({preventScroll:true});
+        report();
+      });
+      return;
+    }
     panel.hidden = false;
-    if (opening && kind.fade) panel.classList.add("mb-fade-enter");
+    if (content.panel === "contextMenu") {
+      panel.scrollTop = 0;
+      panel.classList.add("mb-menu-enter");
+    }
+    else if (opening && kind.fade) panel.classList.add("mb-fade-enter");
     if (keep) {
       var same = panel.querySelector('[data-keep="' + keep + '"]');
       if (same) same.focus();
@@ -1743,11 +2110,22 @@
 
   window.addEventListener("blur", function () {
     if (!current || CLOSE_ON_BLUR.indexOf(current.panel) < 0) return;
-    // Ignore transient WebView2 focus-handoff blur events right after opening.
-    if (Date.now() - openedAt < 300) return;
+    // WebView2 can briefly lose focus while a menu is being placed. Check
+    // again after the handoff so an early click on a web page still closes it.
+    var elapsed = Date.now() - openedAt;
+    if (elapsed < 340) {
+      if (current.panel === "contextMenu") {
+        var menu = current;
+        setTimeout(function () {
+          if (current === menu && !document.hasFocus() && !refs.acted) close(false);
+        }, 340 - elapsed);
+      }
+      return;
+    }
     if (refs && refs.acted) return; // Rust closes the menu after running the action
     if (current.panel === "bookmark" && refs) MB.send({ cmd: "saveBookmark", url: current.url, title: refs.input.value });
-    MB.send({ cmd: "closeOverlay", focus: false }); // Rust answers with ov.hide()
+    if (current.panel === "contextMenu") close(false);
+    else MB.send({ cmd: "closeOverlay", focus: false }); // Rust answers with ov.hide()
   });
 
   // Arrow keys and Enter for the panels that own them. True = handled.
@@ -1796,6 +2174,10 @@
     else close();
   }, true);
 
+  document.addEventListener("pointerdown", function (e) {
+    if (isMenuOpen() && !panel.contains(e.target)) close(false);
+  }, true);
+
   document.addEventListener("contextmenu", function (e) {
     if (e.target.tagName !== "INPUT" || e.target.type === "checkbox") e.preventDefault();
   });
@@ -1809,7 +2191,27 @@
     return true;
   }
 
+  function bookmarkChildren(id, items) {
+    if (!isMenuOpen() || !refs.cache) return;
+    var sub = refs.subs.find(function (s) { return s.parent.item.folder === id; });
+    if (!sub || sub.entries.length) return;
+    sub.entries = buildMenu(sub.node, items, sub.parent);
+    prepareRows(sub.entries, function () {
+      if (isMenuOpen() && refs.subs.includes(sub)) revealSubmenu(sub);
+    });
+  }
+
+  function hide() {
+    current = null;
+    openedAt = 0;
+    panel.hidden = true;
+    reset();
+  }
+
   window.ov = {
+    bookmarkChildren: bookmarkChildren,
+    rowMenu: rowMenu,
+    dragMenu: menuDrag,
     show: function (content) {
       if (!content || typeof content !== "object") return;
       if (content.appearance) MB.applyAppearance(content.appearance);
@@ -1828,12 +2230,7 @@
       if (content.panel === "bookmark") return; // never overwrite typing
       if (!patch(content)) render(content);
     },
-    hide: function () {
-      current = null;
-      openedAt = 0;
-      panel.hidden = true;
-      reset();
-    },
+    hide: hide,
     setLocale: function (strings, meta) {
       MB.setLocale(strings, meta);
       if (!current || !refs) return;

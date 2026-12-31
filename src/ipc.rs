@@ -273,6 +273,26 @@ pub enum IpcMessage {
         x: f64,
         y: f64,
     },
+    /// An outside press in the browser chrome, including the New Tab background.
+    DismissContextMenu,
+    ReorderBookmarksBar {
+        item: crate::bookmarks_bar::BarItem,
+        target: crate::bookmarks_bar::BarTarget,
+    },
+    /// Context menu for a link inside the separate bookmark dropdown.
+    BookmarkRowMenu { bookmark: String, x: f64, y: f64 },
+    BookmarkRowAction { index: usize },
+    /// The toolbar keeps pointer capture while a folder opens under a drag.
+    PreviewBookmarkDrop { item: crate::bookmarks_bar::BarItem, x: f64, y: f64, phase: String },
+    /// Pointer coordinates relative to the bookmark popup on a web page.
+    OverflowDrag {
+        item: crate::bookmarks_bar::BarItem,
+        x: f64,
+        y: f64,
+        phase: String,
+    },
+    /// Request the immediate contents of an expanded bookmark folder.
+    BookmarkChildren { id: i64 },
     ContextMenuAction {
         action: String,
         #[serde(default)]
@@ -787,6 +807,7 @@ pub enum IpcMessage {
         #[serde(default)]
         query: String,
     },
+    BookmarkFolderMenu { id: i64, x: f64, y: f64 },
     GetBookmarkFolders,
     CreateBookmarkFolder {
         name: String,
@@ -905,6 +926,9 @@ pub enum FolderAct {
     List,
     /// Show what can be done with it.
     Menu,
+    Drag,
+    /// Replace an already open toolbar folder on pointer entry.
+    Switch,
     OpenAll,
 }
 
@@ -998,6 +1022,10 @@ impl IpcMessage {
                 | Self::GetUserscripts
                 | Self::GetHistory { .. }
                 | Self::GetBookmarks { .. }
+                | Self::BookmarkFolderMenu { .. }
+                | Self::BookmarkChildren { .. }
+                | Self::OverflowDrag { .. }
+                | Self::PreviewBookmarkDrop { .. }
                 | Self::GetBookmarkFolders
                 | Self::GetLatestImportBatch
                 | Self::GetDownloads
@@ -1101,6 +1129,13 @@ impl IpcMessage {
             | Self::NewTabContextMenu { .. }
             | Self::ToolbarContextMenu { .. }
             | Self::BookmarksMenu { .. }
+            | Self::DismissContextMenu
+            | Self::ReorderBookmarksBar { .. }
+            | Self::OverflowDrag { .. }
+            | Self::PreviewBookmarkDrop { .. }
+            | Self::BookmarkRowMenu { .. }
+            | Self::BookmarkRowAction { .. }
+            | Self::BookmarkChildren { .. }
             | Self::ContextMenuAction { .. }
             | Self::NewPrivateWindow
             | Self::WindowMinimize
@@ -1166,6 +1201,7 @@ impl IpcMessage {
             | Self::GetPowerStatus
             | Self::GetHistory { .. }
             | Self::GetBookmarks { .. }
+            | Self::BookmarkFolderMenu { .. }
             | Self::GetBookmarkFolders
             | Self::GetDownloads
             | Self::GetUserscripts
@@ -1299,6 +1335,11 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
                 | M::NewTabContextMenu { .. }
                 | M::ToolbarContextMenu { .. }
                 | M::BookmarksMenu { .. }
+                | M::DismissContextMenu
+                | M::ReorderBookmarksBar { .. }
+                | M::PreviewBookmarkDrop { .. }
+                | M::BookmarkRowAction { .. }
+                | M::BookmarkChildren { .. }
                 | M::TabAction { .. }
                 | M::Back
                 | M::Forward
@@ -1386,6 +1427,12 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
                 | M::ActivateTab { .. }
                 | M::CloseTab { .. }
                 | M::ReopenClosedAt { .. }
+                | M::BookmarksMenu { act: FolderAct::Menu, folder: Some(_), .. }
+                | M::OverflowDrag { .. }
+                | M::ReorderBookmarksBar { .. }
+                | M::BookmarkRowMenu { .. }
+                | M::BookmarkRowAction { .. }
+                | M::BookmarkChildren { .. }
                 | M::ContextMenuAction { .. }
                 | M::PasswordPromptAction { .. }
                 | M::CloseWindowNow { .. }
@@ -1457,6 +1504,7 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
             msg,
             M::GetState
                 | M::GetBookmarks { .. }
+                | M::BookmarkFolderMenu { .. }
                 | M::GetBookmarkFolders
                 | M::CreateBookmarkFolder { .. }
                 | M::RenameBookmarkFolder { .. }
@@ -1925,6 +1973,19 @@ mod tests {
             assert!(authorize(Capability::Settings, msg, None).is_ok());
             assert_eq!(authorize(Capability::Chrome, msg, None), Err(Denied::NotAllowed));
             assert_eq!(authorize(Capability::Overlay, msg, None), Err(Denied::NotAllowed));
+        }
+    }
+
+    #[test]
+    fn only_privileged_menu_views_can_request_children() {
+        let dismiss = r#"{"cmd":"dismissContextMenu"}"#;
+        let children = r#"{"cmd":"bookmarkChildren","id":7}"#;
+        assert!(authorize(Capability::Chrome, dismiss, None).is_ok());
+        assert!(authorize(Capability::Overlay, children, None).is_ok());
+        assert_eq!(authorize(Capability::Overlay, dismiss, None), Err(Denied::NotAllowed));
+        assert!(authorize(Capability::Chrome, children, None).is_ok());
+        for message in [dismiss, children] {
+            assert_eq!(authorize(Capability::Web, message, None), Err(Denied::NotAllowed));
         }
     }
 

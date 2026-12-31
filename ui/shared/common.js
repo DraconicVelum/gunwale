@@ -510,12 +510,12 @@
     reader.readAsText(file);
   }
 
-  // A folder of bookmarks. Its colour comes from its id: always the same, and neighbours differ.
+  // Follow the active theme unless the user chose a color for this folder.
   var FOLDER_COLORS = ["blue", "orange", "green", "purple", "yellow", "pink", "teal", "red"];
-  function folderIcon(id) {
+  function folderIcon(color) {
     var span = document.createElement("span");
     span.className = "folder-icon";
-    span.style.setProperty("color", "var(--group-" + FOLDER_COLORS[id % FOLDER_COLORS.length] + ")");
+    span.style.color = FOLDER_COLORS.includes(color) || color === "gray" ? "var(--group-" + color + ")" : "var(--accent)";
     span.innerHTML =
       '<svg viewBox="0 0 16 16" aria-hidden="true">' +
       '<path opacity=".55" d="M1.5 4.1c0-.9.7-1.6 1.6-1.6h2.8c.5 0 .9.2 1.2.5l1 1h4.8c.9 0 1.6.7 1.6 1.6V9h-13Z"/>' +

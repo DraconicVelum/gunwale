@@ -2,6 +2,24 @@
 //! kept: a menu is made when somebody opens it.
 
 use crate::storage::{Bookmark, BookmarkFolder};
+use serde::{Deserialize, Serialize};
+
+/// Stable identities let a drop survive intervening edits in another window.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BarItem {
+    Folder(i64),
+    Bookmark(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BarTarget {
+    Before(BarItem),
+    After(BarItem),
+    End,
+    Into(i64),
+}
 
 #[derive(Debug, PartialEq)]
 pub enum Entry<'a> {
@@ -9,17 +27,50 @@ pub enum Entry<'a> {
     Bookmark(&'a Bookmark),
 }
 
-/// Everything on the bar: folders, then the bookmarks without one. The bar of another browser came
+impl Entry<'_> {
+    pub fn matches(&self, item: &BarItem) -> bool {
+        match (self, item) {
+            (Self::Folder(f), BarItem::Folder(id)) => f.id == *id,
+            (Self::Bookmark(b), BarItem::Bookmark(url)) => b.url == *url,
+            _ => false,
+        }
+    }
+
+    pub fn parent(&self) -> Option<i64> {
+        match self {
+            Self::Folder(f) => f.parent_id,
+            Self::Bookmark(b) => b.folder_id,
+        }
+    }
+
+    pub fn bar_position(&self) -> Option<i64> {
+        match self {
+            Self::Folder(f) => f.bar_position,
+            Self::Bookmark(b) => b.bar_position,
+        }
+    }
+}
+
+/// The default order is folders, then the bookmarks without one. The bar of another browser came
 /// as a folder: what is in it is on the bar, and not the folder.
 pub fn on_bar<'a>(folders: &'a [BookmarkFolder], bookmarks: &'a [Bookmark]) -> impl Iterator<Item = Entry<'a>> {
     let mut parents: Vec<_> = folders.iter().filter(|f| is_bar(f)).map(|f| Some(f.id)).collect();
     parents.push(None);
-    entries(folders, bookmarks, parents)
+    ordered(entries(folders, bookmarks, parents))
+}
+
+fn ordered<'a>(entries: impl Iterator<Item = Entry<'a>>) -> std::vec::IntoIter<Entry<'a>> {
+    let mut bar: Vec<_> = entries.collect();
+    // Stable sorting preserves the original order of legacy and newly added entries.
+    if bar.iter().any(|entry| entry.bar_position().is_some()) {
+        bar.sort_by_key(|entry| entry.bar_position().unwrap_or(i64::MAX));
+    }
+    bar.into_iter()
 }
 
 /// What is right inside the folder `id`.
 pub fn inside<'a>(folders: &'a [BookmarkFolder], bookmarks: &'a [Bookmark], id: i64) -> impl Iterator<Item = Entry<'a>> {
-    entries(folders, bookmarks, vec![Some(id)])
+    ordered(entries(folders, bookmarks, vec![Some(id)]))
 }
 
 /// Each folder with the ones around it in its name ("Work / Rust"), in the order of the tree.
@@ -36,7 +87,7 @@ pub fn paths(folders: &[BookmarkFolder]) -> Vec<(i64, String)> {
     out
 }
 
-fn is_bar(folder: &BookmarkFolder) -> bool {
+pub(crate) fn is_bar(folder: &BookmarkFolder) -> bool {
     folder.is_toolbar && folder.imported && folder.parent_id.is_none()
 }
 
@@ -58,11 +109,11 @@ mod tests {
     use super::*;
 
     fn folder(id: i64, name: &str, parent_id: Option<i64>, is_toolbar: bool, imported: bool) -> BookmarkFolder {
-        BookmarkFolder { id, name: name.into(), parent_id, position: id, is_toolbar, imported }
+        BookmarkFolder { id, name: name.into(), parent_id, position: id, is_toolbar, imported, bar_position: None }
     }
 
     fn bookmark(title: &str, folder_id: Option<i64>) -> Bookmark {
-        Bookmark { url: format!("https://{title}.test/"), title: title.into(), added_at: 0, favicon: None, folder_id }
+        Bookmark { url: format!("https://{title}.test/"), title: title.into(), added_at: 0, favicon: None, folder_id, bar_position: None }
     }
 
     fn names<'a>(entries: impl Iterator<Item = Entry<'a>>) -> Vec<&'a str> {

@@ -95,6 +95,8 @@ struct BarItem<'a> {
     url: &'a str,
     #[serde(skip_serializing_if = "Option::is_none")]
     folder: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    color: Option<&'static str>,
     favicon: Option<String>,
 }
 
@@ -255,9 +257,9 @@ impl Browser {
                 .by_ref()
                 .take(BAR_ITEMS)
                 .map(|entry| match entry {
-                    Entry::Folder(f) => BarItem { title: &f.name, url: "", folder: Some(f.id), favicon: None },
+                    Entry::Folder(f) => BarItem { title: &f.name, url: "", folder: Some(f.id), color: self.folder_color(f.id), favicon: None },
                     Entry::Bookmark(b) => {
-                        BarItem { title: &b.title, url: &b.url, folder: None, favicon: self.bookmark_icon(b) }
+                        BarItem { title: &b.title, url: &b.url, folder: None, color: None, favicon: self.bookmark_icon(b) }
                     }
                 })
                 .collect();

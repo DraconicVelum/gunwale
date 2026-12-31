@@ -73,7 +73,7 @@
     for (var i = 0; i < a.length; i++) {
       if (
         a[i].id !== b[i].id ||
-        a[i].name !== b[i].name ||
+        a[i].name !== b[i].name || a[i].color !== b[i].color ||
         (a[i].parentId || null) !== (b[i].parentId || null) ||
         !!a[i].isToolbar !== !!b[i].isToolbar ||
         a[i].position !== b[i].position
@@ -156,7 +156,7 @@
     return items.filter(function (b) { return b.folderId === activeFolder; });
   }
 
-  function folderRow(id, label, icon, count, depth) {
+  function folderRow(id, label, icon, count, depth, color) {
     var active = activeFolder === id && !text;
     var rowEl = el("div", "folder-row" + (active ? " active" : ""));
     var btn = L.button("folder-btn" + (depth ? " folder-indent-" + depth : ""), null, function () {
@@ -165,7 +165,7 @@
       render();
     });
     if (active) btn.setAttribute("aria-current", "true");
-    btn.appendChild(typeof id === "number" ? MB.folderIcon(id) : L.icon(icon));
+    btn.appendChild(typeof id === "number" ? MB.folderIcon(color) : L.icon(icon));
     btn.appendChild(el("span", "folder-label", label));
     btn.appendChild(el("span", "folder-count", String(count || 0)));
     rowEl.appendChild(btn);
@@ -258,7 +258,11 @@
         out.appendChild(buildFolderEditRow(f));
         return;
       }
-      var rowEl = folderRow(f.id, f.name, "folder", counts.byId[f.id], entry.depth);
+      var rowEl = folderRow(f.id, f.name, "folder", counts.byId[f.id], entry.depth, f.color);
+      rowEl.addEventListener("contextmenu", function (e) {
+        e.preventDefault();
+        MB.send({cmd:"bookmarkFolderMenu", id:f.id, x:e.clientX, y:e.clientY});
+      });
       var actions = el("div", "folder-row-actions");
       actions.appendChild(L.iconButton("edit", "bookmarks.renameFolder", function () {
         closeEditors();

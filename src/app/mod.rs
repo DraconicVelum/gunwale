@@ -1200,8 +1200,7 @@ impl Browser {
         browser.start_lists();
         if !is_private {
             browser.query(QueryTarget::Startup, Query::ZoomLevels);
-            browser.query(QueryTarget::BookmarkCache, Query::Bookmarks { text: String::new() });
-            browser.query(QueryTarget::BookmarkCache, Query::BookmarkFolders);
+            browser.query(QueryTarget::BookmarkCache, Query::BookmarkSnapshot);
             browser.query(QueryTarget::BookmarkCache, Query::LatestImportBatch);
             let origins: Vec<String> = {
                 let mut set: HashSet<String> =
@@ -2902,6 +2901,9 @@ impl Browser {
                 tab.favicon = Some(key.clone());
             }
         }
+        if self.favicon_keys.get(&origin) != Some(&key) {
+            self.overlay.invalidate_bar();
+        }
         self.favicon_keys.insert(origin, key);
         self.chrome_dirty = true;
     }
@@ -4129,7 +4131,43 @@ impl Browser {
             IpcMessage::NewTabContextMenu { x, y } => self.show_new_tab_menu(x, y),
             IpcMessage::ToolbarContextMenu { bookmark: Some(url), x, y, .. } => self.show_bookmark_menu(url, x, y),
             IpcMessage::ToolbarContextMenu { button, x, y, .. } => self.show_toolbar_menu(button.as_deref(), x, y),
-            IpcMessage::BookmarksMenu { folder, from, act, x, y } => self.on_bookmarks_menu(folder, from, act, x, y),
+            IpcMessage::DismissContextMenu => self.dismiss_context_menu(),
+            IpcMessage::ReorderBookmarksBar { item, target } => {
+                if self.is_normal() && (source == Source::Chrome || self.overlay.is_bookmark_dropdown()) {
+                    self.dismiss_context_menu();
+                    self.storage.send(Job::ReorderBar { item, target });
+                }
+            }
+            IpcMessage::BookmarkRowAction { index } => {
+                if self.overlay.is_bookmark_dropdown()
+                    && let Some(row) = self.overlay.row_actions.get(index).cloned()
+                    && let Some(action) = row["action"].as_str()
+                {
+                    self.handle_context_menu_action(action, None, None,
+                        row["value"].as_str().map(str::to_owned), row["url"].as_str().map(str::to_owned));
+                }
+            }
+            IpcMessage::BookmarkRowMenu { bookmark, x, y } => {
+                if self.overlay.is_bookmark_dropdown() && x.is_finite() && y.is_finite() {
+                    let (x, y) = self.menu_position(x, y);
+                    self.show_bookmark_menu(bookmark, x, y);
+                }
+            }
+            IpcMessage::PreviewBookmarkDrop { item, x, y, phase } => {
+                if phase == "cancel" && self.overlay.is_bookmark_dropdown() {
+                    self.dismiss_context_menu();
+                } else {
+                    self.preview_bookmark_drop(item, x, y, &phase);
+                }
+            }
+            IpcMessage::OverflowDrag { item, x, y, phase } => self.overflow_drag(item, x, y, &phase),
+            IpcMessage::BookmarkChildren { id } => self.bookmark_children(id, source == Source::Chrome),
+            IpcMessage::BookmarksMenu { folder, from, act, x, y } => {
+                let (x, y) = if cap == Capability::Overlay {
+                    self.menu_position(x, y)
+                } else { (x, y) };
+                self.on_bookmarks_menu(folder, from, act, x, y);
+            }
             IpcMessage::ContextMenuAction { action, tab_id, group_id, value, url } => {
                 self.handle_context_menu_action(&action, tab_id, group_id, value, url);
             }
@@ -4578,6 +4616,12 @@ impl Browser {
                     } else {
                         self.query(QueryTarget::Page(id, cap), Query::Bookmarks { text: query });
                     }
+                }
+            }
+            IpcMessage::BookmarkFolderMenu { id, x, y } => {
+                if let Some(tab) = source_tab {
+                    let (left, top) = self.views.tab_origin(tab, self.layout());
+                    self.on_bookmarks_menu(Some(id), 0, crate::ipc::FolderAct::Menu, left + x, top + y);
                 }
             }
             IpcMessage::GetBookmarkFolders => {
@@ -5186,6 +5230,23 @@ impl Browser {
                     self.move_bookmark_to_folder(&u, value.and_then(|id| id.parse().ok()));
                 }
             }
+            "folderColor" => {
+                if let Some((id, choice)) = value.as_deref().and_then(|v| v.split_once(':'))
+                    && let Ok(id) = id.parse::<i64>()
+                    && self.is_normal() && self.bookmark_folders.iter().any(|f| f.id == id)
+                {
+                    let mut next = self.config.clone();
+                    if choice == "theme" {
+                        next.folder_colors.remove(&id);
+                    } else if let Some(color) = TabGroupColor::parse(choice) {
+                        next.folder_colors.insert(id, color);
+                    } else { return; }
+                    self.apply_config(next);
+                    for tab in self.tabs_showing(InternalPage::Bookmarks) {
+                        self.get_bookmark_folders(tab, Capability::Bookmarks);
+                    }
+                }
+            }
             "openFolder" => {
                 if let Some(id) = value.and_then(|id| id.parse().ok()) {
                     self.open_folder(id);
@@ -5687,6 +5748,9 @@ impl Browser {
         let fonts_changed = fonts(&next.appearance) != fonts(&self.config.appearance);
         let picture = |prefs: &NewTabPrefs| (prefs.has_wallpaper, prefs.image_blur);
         let picture_changed = picture(&next.new_tab) != picture(&self.config.new_tab);
+        if next.language != self.config.language || next.folder_colors != self.config.folder_colors {
+            self.overlay.invalidate_bar();
+        }
         self.config = next;
         if lists_choice_changed {
             self.other_lists();
@@ -5893,6 +5957,7 @@ impl Browser {
         let (dropped, next) = self.views.drop_idle_overlay(now, may_rest);
         if dropped {
             self.overlay.ready = false;
+            self.overlay.invalidate_bar();
         }
         if let Some(next) = next {
             push_deadline(next);

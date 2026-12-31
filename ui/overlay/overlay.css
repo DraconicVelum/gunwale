@@ -22,9 +22,22 @@ body::after {
   pointer-events: none;
 }
 
+body:has(#panel[data-panel="contextMenu"])::after {
+  border-radius: var(--radius-sm);
+}
+
 /* "No borders" still needs an edge: a white panel can sit on a white page. */
 :root[data-borders="none"] body::after {
   border-color: rgba(var(--border-rgb), 0.12);
+}
+
+/* The menu owns its scrollbar, including when a reopened view keeps its
+   previous size. The scrollbar is part of the menu's hit area. */
+#panel[data-panel="contextMenu"] {
+  border-radius: var(--radius-sm);
+  max-height: 100vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 :root.is-clipped body {
@@ -388,40 +401,6 @@ select.field option {
   padding: 4px;
 }
 
-.row {
-  width: 100%;
-  min-height: 32px;
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-primary);
-  font-size: var(--text-md);
-  text-align: left;
-}
-
-.row:hover {
-  background: var(--bg-hover);
-}
-
-.row.selected,
-.row:active {
-  background: var(--bg-active);
-}
-
-.row:disabled {
-  opacity: 0.45;
-  pointer-events: none;
-}
-
-.row > .icon {
-  color: var(--text-secondary);
-}
-
 .row-title,
 .row-detail {
   min-width: 0;
@@ -433,38 +412,6 @@ select.field option {
 .row-detail {
   color: var(--text-secondary);
   font-size: var(--text-sm);
-}
-
-.site-icon {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  display: grid;
-  place-items: center;
-  color: var(--text-secondary);
-}
-
-.site-icon img {
-  width: 16px;
-  height: 16px;
-  object-fit: contain;
-}
-
-.mono {
-  width: 16px;
-  height: 16px;
-  border-radius: var(--radius-xs);
-  background: hsl(var(--hue, 220) 18% 26%);
-  color: #eef1f6;
-  font-size: 10px;
-  font-weight: var(--weight-semibold);
-  line-height: 16px;
-  text-align: center;
-}
-
-:root[data-polarity="light"] .mono {
-  background: hsl(var(--hue, 220) 32% 88%);
-  color: hsl(var(--hue, 220) 42% 28%);
 }
 
 /* Suggestions: the address follows the title. */
@@ -918,91 +865,6 @@ select.field option {
 .hc-memory.is-text {
   color: var(--text-secondary);
   font-family: inherit;
-}
-
-/* ---------- Context menus ---------- */
-
-/* One highlight for pointer and keyboard, driven by overlay.js. */
-.menu-item:hover {
-  background: transparent;
-}
-
-.menu-item.selected,
-.menu-item.selected:active {
-  background: var(--bg-active);
-}
-
-.menu-item:focus-visible {
-  box-shadow: none;
-}
-
-.menu-item[aria-disabled="true"] {
-  opacity: 0.45;
-}
-
-.menu-item.is-danger,
-.menu-item.is-danger .menu-icon {
-  color: var(--danger);
-}
-
-.menu-icon {
-  width: 16px;
-  height: 16px;
-  flex: none;
-  display: grid;
-  place-items: center;
-  color: var(--text-secondary);
-}
-
-.menu-label {
-  flex: 1;
-  min-width: 0;
-  padding: 7px 0;
-  line-height: 18px;
-  overflow-wrap: anywhere;
-}
-
-/* A page can have a very long name; the tooltip has all of it. */
-.is-site .menu-label {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.menu-shortcut {
-  flex: none;
-  margin-left: 6px;
-  color: var(--text-tertiary);
-  font-size: var(--text-sm);
-}
-
-.menu-item[aria-disabled="true"] .menu-shortcut {
-  color: inherit;
-}
-
-.menu-item > .icon {
-  margin-right: -2px;
-}
-
-.menu-item[aria-expanded="true"] > .icon {
-  transform: rotate(90deg);
-}
-
-.menu-sep {
-  height: 1px;
-  flex: none;
-  margin: 4px 10px;
-  background: var(--border-subtle);
-}
-
-.submenu {
-  display: flex;
-  flex-direction: column;
-  padding-left: 26px;
-}
-
-.submenu .submenu {
-  padding-left: 14px;
 }
 
 /* ---------- Login popups ---------- */

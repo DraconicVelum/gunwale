@@ -1277,6 +1277,7 @@ pub struct QuickLink {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Config {
+    pub folder_colors: std::collections::BTreeMap<i64, crate::tabs::TabGroupColor>,
     pub version: u32,
     pub language: String,
     pub home_page: String,
@@ -1309,6 +1310,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            folder_colors: Default::default(),
             version: CONFIG_VERSION,
             language: "en".to_string(),
             home_page: branding::internal_url("newtab"),

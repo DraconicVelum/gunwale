@@ -2815,7 +2815,7 @@ mod tests {
     #[test]
     fn an_exported_bookmark_has_no_password() {
         let url = "https://me:secret@a.test/x".to_string();
-        let mark = Bookmark { url, title: "A".into(), added_at: 0, favicon: None, folder_id: None };
+        let mark = Bookmark { url, title: "A".into(), added_at: 0, favicon: None, folder_id: None, bar_position: None };
         let html = export_netscape_html_with_folders(&[mark], &[]);
         assert!(html.contains("https://a.test/x") && !html.contains("secret"), "{html}");
     }
@@ -2829,6 +2829,7 @@ mod tests {
                 added_at: 1_704_067_200,
                 favicon: None,
                 folder_id: None,
+                bar_position: None,
             },
             Bookmark {
                 url: "https://rust-lang.org/".into(),
@@ -2836,6 +2837,7 @@ mod tests {
                 added_at: 1_700_000_000,
                 favicon: None,
                 folder_id: None,
+                bar_position: None,
             },
         ];
 
@@ -3250,8 +3252,8 @@ mod tests {
     #[test]
     fn netscape_html_nested_folder_round_trip() {
         let folders = vec![
-            BookmarkFolder { id: 1, name: "Bar & Tools".into(), parent_id: None, position: 1, is_toolbar: true, imported: false },
-            BookmarkFolder { id: 2, name: "Sub".into(), parent_id: Some(1), position: 1, is_toolbar: false, imported: false },
+            BookmarkFolder { id: 1, name: "Bar & Tools".into(), parent_id: None, position: 1, is_toolbar: true, imported: false, bar_position: None },
+            BookmarkFolder { id: 2, name: "Sub".into(), parent_id: Some(1), position: 1, is_toolbar: false, imported: false, bar_position: None },
         ];
         let bms = vec![
             Bookmark {
@@ -3260,6 +3262,7 @@ mod tests {
                 added_at: 100,
                 favicon: None,
                 folder_id: None,
+                bar_position: None,
             },
             Bookmark {
                 url: "https://sub.example/".into(),
@@ -3267,6 +3270,7 @@ mod tests {
                 added_at: 200,
                 favicon: None,
                 folder_id: Some(2),
+                bar_position: None,
             },
         ];
 
