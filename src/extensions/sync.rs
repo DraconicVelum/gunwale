@@ -128,9 +128,10 @@ impl EngineSync {
 
     /// The person's choice has not reached the engine, although nothing is on its way any more. One that is off
     /// counts as running for as long as the engine has not said otherwise: it may never have answered. So does
-    /// a removed one with the same id that is still there.
+    /// a removed one with the same id that is still there, unless the engine says that it is off.
     pub fn is_stuck(&self, e: &Extension) -> bool {
-        let may_run = e.runs || self.is_removing(&e.id);
+        let is_said_off = self.runs.get(&e.id) == Some(&false);
+        let may_run = e.runs || (self.is_removing(&e.id) && !is_said_off);
         let is_as_wanted = if e.enabled { self.runs.get(&e.id) != Some(&false) } else { !may_run };
         self.engine && self.open.is_none() && !is_as_wanted
     }
@@ -869,6 +870,39 @@ mod tests {
         assert!(!sync.on_step(step, true, now).is_over);
         assert!(!sync.on_list(Some(vec![(IDS[0].into(), false)]), now).is_over);
         assert!(sync.on_saved(true, now).is_over && !is_stuck(&sync), "now it is off");
+    }
+
+    #[test]
+    fn one_that_the_engine_calls_off_is_off_also_while_a_removed_one_is_still_there() {
+        let now = Instant::now();
+        let mut store = ExtensionStore::default();
+        store.put(package(IDS[0], 1));
+        let e = store.get_mut(IDS[0]).unwrap();
+        (e.enabled, e.in_engine, e.loaded) = (false, true, Some(e.version.clone()));
+        store.put(package(IDS[1], 1)); // the engine runs for this one
+        let mut sync = EngineSync::new(store);
+        // It is removed and comes again, off, and the engine never manages to forget the first.
+        sync.remove(IDS[0]);
+        sync.put(package(IDS[0], 2));
+        sync.enable(IDS[0], false);
+        let is_stuck = |sync: &EngineSync| sync.is_stuck(sync.store.get(IDS[0]).unwrap());
+        for (known, expected) in [(None, true), (Some(true), true), (Some(false), false)] {
+            let mut todo = sync.start(1, now);
+            while let Some((_, question)) = todo.ask.take() {
+                todo = match question {
+                    Question::Saved => sync.on_saved(true, now),
+                    Question::List => {
+                        sync.on_list(known.map(|on| vec![(IDS[0].into(), on), (IDS[1].into(), true)]), now)
+                    }
+                    Question::Step(step) => {
+                        let ok = !matches!(step, EngineStep::Remove { .. });
+                        sync.on_step(step, ok, now)
+                    }
+                };
+            }
+            assert!(todo.is_over && sync.is_removing(IDS[0]));
+            assert_eq!(is_stuck(&sync), expected, "the engine says {known:?}");
+        }
     }
 
     #[test]
