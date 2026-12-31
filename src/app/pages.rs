@@ -471,7 +471,8 @@ impl Browser {
             Answer::Bookmarked { .. } => {}
             Answer::Downloads(records) => {
                 self.stored_downloads = records;
-                        match target {
+                if self.tools_drawer.as_deref() == Some("downloads") { self.chrome_dirty = true; }
+                match target {
                     Some(QueryTarget::Page(tab, cap)) => self.send_downloads_page(tab, cap),
                     Some(QueryTarget::DownloadsPopover)
                         if self.overlay.panel == Some(super::overlay::PanelKind::Downloads) =>
