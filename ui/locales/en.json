@@ -1142,7 +1142,9 @@
       "takenText": "It is the shortcut for “{command}”. Use it for “{other}” instead?",
       "take": "Use it here",
       "restoreAll": "Restore default shortcuts",
-      "restoreAllText": "The shortcuts that you changed go back to the usual ones."
+      "restoreAllText": "The shortcuts that you changed go back to the usual ones.",
+      "extensions": "Extensions",
+      "activate": "Open the extension"
     },
     "customization": {
       "title": "Your customization",
@@ -2226,8 +2228,7 @@
     },
     "lacks": {
       "scripts": "Scripts that you add to it: none of them runs",
-      "sidePanel": "Its panel at the side of the window",
-      "keys": "Its keyboard shortcuts"
+      "sidePanel": "Its panel at the side of the window"
     }
   },
   "launch": {

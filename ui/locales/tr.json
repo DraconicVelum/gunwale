@@ -1142,7 +1142,9 @@
       "takenText": "“{command}” komutunun kısayolu. Bunun yerine “{other}” için kullanılsın mı?",
       "take": "Burada kullan",
       "restoreAll": "Varsayılan kısayolları geri yükle",
-      "restoreAllText": "Değiştirdiğiniz kısayollar alışılmış hallerine döner."
+      "restoreAllText": "Değiştirdiğiniz kısayollar alışılmış hallerine döner.",
+      "extensions": "Uzantılar",
+      "activate": "Uzantıyı aç"
     },
     "customization": {
       "title": "Özelleştirmeniz",
@@ -2226,8 +2228,7 @@
     },
     "lacks": {
       "scripts": "Ona eklediğiniz betikler: hiçbiri çalışmaz",
-      "sidePanel": "Pencerenin yanındaki paneli",
-      "keys": "Klavye kısayolları"
+      "sidePanel": "Pencerenin yanındaki paneli"
     }
   },
   "launch": {

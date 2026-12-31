@@ -1551,7 +1551,11 @@
       Object.keys(changes).forEach(function (other) {
         if (keys && changes[other] === keys) delete changes[other];
       });
-      if (keys === state.shortcuts[id].usual) delete changes[id];
+      // The keys that an extension asks for come after all others: taking them from one has to be written.
+      var taken = state.shortcuts[id].extension && Object.keys(state.shortcuts).some(function (other) {
+        return other !== id && state.shortcuts[other].keys.indexOf(keys) !== -1;
+      });
+      if (keys === state.shortcuts[id].usual && !taken) delete changes[id];
       else changes[id] = keys;
       save();
     }
@@ -1591,7 +1595,9 @@
       }
     }
 
-    document.querySelectorAll("#shortcut-list [data-command]").forEach(function (node) {
+    document.querySelectorAll("#shortcut-list [data-command]").forEach(setUp);
+
+    function setUp(node) {
       var id = node.dataset.command;
       var text = node.querySelector(".text");
       var row = rows[id] = { name: text.querySelector(".label"), hint: el("div", "hint") };
@@ -1611,7 +1617,34 @@
       row.button.addEventListener("keydown", onKey);
       row.button.addEventListener("blur", stop);
       [row.restore, row.remove, row.button].forEach(function (b) { tools.appendChild(b); });
-    });
+    }
+
+    // The commands of the extensions come and go with them.
+    function renderExtensions() {
+      var group = $("extension-shortcuts");
+      if (!group) return;
+      var card = group.querySelector(".card");
+      var ids = Object.keys(state.shortcuts).filter(function (id) { return state.shortcuts[id].extension; });
+      card.querySelectorAll("[data-command]").forEach(function (node) {
+        if (ids.indexOf(node.dataset.command) !== -1) return;
+        delete rows[node.dataset.command];
+        node.remove();
+      });
+      ids.forEach(function (id, n) {
+        if (!rows[id]) {
+          var node = el("div", "setting"), text = el("div", "text"), name = el("div", "label");
+          node.dataset.command = id;
+          name.id = "extension-command-" + n + "-" + card.childElementCount;
+          text.appendChild(name);
+          node.appendChild(text);
+          card.appendChild(node);
+          setUp(node);
+        }
+        var now = state.shortcuts[id];
+        setText(rows[id].name, now.extension + ": " + (now.name || MB.t("settings.shortcuts.activate")));
+      });
+      group.hidden = !ids.length;
+    }
 
     function renderRow(id) {
       var row = rows[id];
@@ -1649,6 +1682,7 @@
     return {
       stop: stop,
       render: function () {
+        renderExtensions();
         Object.keys(rows).forEach(renderRow);
         $("shortcuts-restore").disabled = !Object.keys(config.shortcuts).length;
       },

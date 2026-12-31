@@ -1142,7 +1142,9 @@
       "takenText": "C’est le raccourci de « {command} ». L’utiliser plutôt pour « {other} » ?",
       "take": "L’utiliser ici",
       "restoreAll": "Rétablir les raccourcis par défaut",
-      "restoreAllText": "Les raccourcis que vous avez modifiés redeviennent ceux d’origine."
+      "restoreAllText": "Les raccourcis que vous avez modifiés redeviennent ceux d’origine.",
+      "extensions": "Extensions",
+      "activate": "Ouvrir l’extension"
     },
     "customization": {
       "title": "Votre personnalisation",
@@ -2226,8 +2228,7 @@
     },
     "lacks": {
       "scripts": "Les scripts que vous y ajoutez : aucun ne s’exécute",
-      "sidePanel": "Son panneau sur le côté de la fenêtre",
-      "keys": "Ses raccourcis clavier"
+      "sidePanel": "Son panneau sur le côté de la fenêtre"
     }
   },
   "launch": {

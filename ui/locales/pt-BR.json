@@ -1142,7 +1142,9 @@
       "takenText": "É o atalho de “{command}”. Usar em “{other}” no lugar?",
       "take": "Usar aqui",
       "restoreAll": "Restaurar atalhos padrão",
-      "restoreAllText": "Os atalhos que você mudou voltam a ser os de sempre."
+      "restoreAllText": "Os atalhos que você mudou voltam a ser os de sempre.",
+      "extensions": "Extensões",
+      "activate": "Abrir a extensão"
     },
     "customization": {
       "title": "Sua personalização",
@@ -2226,8 +2228,7 @@
     },
     "lacks": {
       "scripts": "Scripts que você adiciona a ela: nenhum é executado",
-      "sidePanel": "O painel dela na lateral da janela",
-      "keys": "Os atalhos de teclado dela"
+      "sidePanel": "O painel dela na lateral da janela"
     }
   },
   "launch": {

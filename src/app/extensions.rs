@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use super::overlay::PanelKind;
 use super::windows::News;
 use super::{Browser, Placement, UserEvent, is_web, page_cap, unix_now};
+use crate::keys;
 use crate::config::save_json;
 use crate::extensions::install::{self, Failure, Origin, Place, Ready};
 use crate::extensions::manifest::{self, Right, explain};
@@ -112,7 +113,7 @@ pub enum ExtensionNews {
 
 impl Browser {
     /// Whether this window has to do with extensions at all.
-    fn may_extend(&self) -> bool {
+    pub(super) fn may_extend(&self) -> bool {
         platform::EXTENSIONS && self.is_normal()
     }
 
@@ -153,6 +154,7 @@ impl Browser {
 
     /// The list is another one: whatever shows it follows.
     pub(super) fn show_extensions_again(&mut self) {
+        self.tell_extension_keys();
         let is_over = |url: &str| id_of_address(url).is_some() && self.extension_page(url).is_none();
         let over: Vec<TabId> = self.tabs.tabs().iter().filter(|t| is_over(&t.url)).map(|t| t.id).collect();
         over.into_iter().for_each(|tab| self.close_tab(tab));
@@ -659,6 +661,37 @@ impl Browser {
         }
         self.chrome_dirty = true;
         self.website_opens();
+    }
+
+    /// The keys of a command of an extension were pressed: `ext:<id>:<command>`.
+    pub(super) fn on_extension_key(&mut self, name: &str) {
+        let command = name.strip_prefix("ext:").and_then(|rest| rest.split_once(':'));
+        let Some((id, command)) = command.filter(|_| self.may_extend() && self.engine_switches.extensions) else {
+            return;
+        };
+        if command == manifest::BUTTON {
+            return self.use_extension(id);
+        }
+        // A page of ours tells the extension, and goes.
+        let Some(Some((url, first, script))) = self.extension(id, |e| {
+            let mark = &e.now.mark;
+            let first = format!("self[{}]({})", json!(mark), json!(command));
+            let script = page_script(mark, Some(true));
+            e.enabled.then(|| (e.address(&format!("{mark}.html")), first, script))
+        }) else {
+            return;
+        };
+        self.close_extension();
+        self.extensions.size = (0.0, 0.0);
+        self.extensions.first = Some(first);
+        if let Err(e) = self.views.open_panel(id, &url, script) {
+            tracing::error!("a command did not reach its extension: {e}");
+        }
+    }
+
+    /// The keys of the extensions follow their list.
+    pub(super) fn tell_extension_keys(&self) {
+        keys::use_extensions(self.windows.borrow().extensions.all.commands());
     }
 
     /// Returns whether one was open.

@@ -212,6 +212,36 @@ pub fn explain<'a>(rights: impl IntoIterator<Item = &'a Right>) -> Vec<Line> {
     lines
 }
 
+/// A command of a manifest that keys can give.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Command {
+    pub name: String,
+    pub description: String,
+    /// The keys that it asks for, as Chrome writes them, or none.
+    pub keys: String,
+}
+
+/// The one for its button. The versions of Chrome before the third manifest call it otherwise.
+pub const BUTTON: &str = "_execute_action";
+
+const MOST_COMMANDS: usize = 20;
+
+fn commands(folder: &Path, manifest: &Value, language: &str) -> Vec<Command> {
+    let text = |value: &Value| value.as_str().and_then(|text| text_of(folder, manifest, text, language));
+    let listed = manifest["commands"].as_object().into_iter().flatten().filter(|(name, _)| name.len() <= 100);
+    let command = |(name, value): (&String, &Value)| {
+        let keys = &value["suggested_key"];
+        let button = matches!(name.as_str(), "_execute_browser_action" | "_execute_page_action");
+        Command {
+            name: if button { BUTTON.to_string() } else { name.clone() },
+            description: text(&value["description"]).map(|d| clean_name(&d)).unwrap_or_default(),
+            keys: keys["windows"].as_str().or(keys["default"].as_str()).filter(|k| k.len() <= 40).unwrap_or_default().into(),
+        }
+    };
+    listed.take(MOST_COMMANDS).map(command).collect()
+}
+
 /// What the browser keeps of a manifest.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Details {
@@ -227,6 +257,8 @@ pub struct Details {
     pub asks_site: bool,
     /// Its page for new tabs. The engine never opens it by itself: the person chooses that in Settings.
     pub new_tab: String,
+    /// Its commands for keys. The engine runs none of them by itself.
+    pub commands: Vec<Command>,
     /// What WebView2 can't do for it ([`lacks`]).
     pub lacks: Vec<String>,
 }
@@ -239,7 +271,6 @@ fn lacks(manifest: &Value) -> Vec<String> {
     let missing = [
         ("scripts", asks("userScripts")),
         ("sidePanel", asks("sidePanel") || manifest["side_panel"].is_object()),
-        ("keys", manifest["commands"].as_object().is_some_and(|keys| !keys.is_empty())),
     ];
     missing.into_iter().filter(|(_, is)| *is).map(|(name, _)| name.to_string()).collect()
 }
@@ -452,6 +483,7 @@ pub fn prepare(folder: &Path, key: &[u8], mark: &str, language: &str) -> Result<
         icon: icon_of(folder, &manifest, action).unwrap_or_default(),
         asks_site,
         new_tab: page(&manifest["chrome_url_overrides"]["newtab"]),
+        commands: commands(folder, &manifest, language),
         lacks: lacks(&manifest),
     };
     if details.name.is_empty() {
@@ -727,7 +759,7 @@ mod tests {
             "optional_permissions": ["userScripts"], "side_panel": { "default_path": "p.html" },
             "chrome_url_overrides": { "newtab": "n.html" }, "commands": { "open": {} },
         });
-        assert_eq!(lacks(&all), ["scripts", "sidePanel", "keys"]);
+        assert_eq!(lacks(&all), ["scripts", "sidePanel"]);
         // A background that nobody asks for is no New Tab page.
         assert_eq!(lacks(&json!({ "chrome_url_overrides": { "history": "h.html" } })), Vec::<String>::new());
     }

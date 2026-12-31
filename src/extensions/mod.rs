@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
+use crate::keys::ExtensionKeys;
 use crate::config::{Paths, each_known, known, load_json_or_default};
 use crate::protocol;
 
@@ -82,6 +83,9 @@ pub struct Version {
     /// Its page for new tabs, or empty.
     #[serde(deserialize_with = "known")]
     pub new_tab: String,
+    /// Its commands for keys.
+    #[serde(deserialize_with = "known")]
+    pub commands: Vec<manifest::Command>,
     /// What it wants to do and the engine can't: the names are in `extensions.lacks.*`.
     #[serde(deserialize_with = "known")]
     pub lacks: Vec<String>,
@@ -92,8 +96,8 @@ pub struct Version {
 
 impl Version {
     pub fn new(mark: String, bytes: u64, details: Details) -> Self {
-        let Details { name, version, rights, popup, options, icon, asks_site, new_tab, lacks } = details;
-        Self { mark, version, name, rights, popup, options, icon, asks_site, new_tab, lacks, bytes }
+        let Details { name, version, rights, popup, options, icon, asks_site, new_tab, commands, lacks } = details;
+        Self { mark, version, name, rights, popup, options, icon, asks_site, new_tab, commands, lacks, bytes }
     }
 
     fn is_whole(&self) -> bool {
@@ -250,6 +254,20 @@ impl Extensions {
             e.new_tab = if e.id == id { on } else { e.new_tab && !on };
         }
         true
+    }
+
+    /// The commands of those that are on, for the keys.
+    pub fn commands(&self) -> Vec<ExtensionKeys> {
+        let on = self.list.iter().filter(|e| e.enabled);
+        on.flat_map(|e| {
+            e.now.commands.iter().map(|command| ExtensionKeys {
+                name: format!("ext:{}:{}", e.id, command.name),
+                label: command.description.clone(),
+                extension: e.now.name.clone(),
+                suggested: command.keys.clone(),
+            })
+        })
+        .collect()
     }
 
     /// The page for new tabs that the person chose, while its extension is on.

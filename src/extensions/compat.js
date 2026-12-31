@@ -56,13 +56,15 @@
       windows = Promise.resolve(note.windows);
       var action = c.action || c.browserAction || c.pageAction;
       if (note.click && action) action.onClicked.dispatch(note.windows.front);
+      if (note.command && c.commands) c.commands.onCommand.dispatch(note.command, note.windows.front);
     });
   }
 
-  // The browser calls it in `{mark}.html`: the button of an extension without a panel was used.
-  function click() {
+  // The browser calls it in `{mark}.html`: the button of an extension without a panel was used, or the keys
+  // of one of its commands. The engine runs none of those by itself.
+  function click(command) {
     windows.then(function (both) {
-      tell({ windows: both, click: true }).then(function () { self.close(); });
+      tell({ windows: both, click: !command, command: command }).then(function () { self.close(); });
     });
   }
 

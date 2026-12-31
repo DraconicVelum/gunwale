@@ -1165,6 +1165,9 @@ impl Browser {
                 let runs = platform::EXTENSIONS && !is_private;
                 let all = if runs { Extensions::load(&paths) } else { Extensions::default() };
                 let switches = EngineSwitches { extensions: all.need_engine(), ..config.engine_switches() };
+                if runs {
+                    keys::use_extensions(all.commands());
+                }
                 (switches, windows::Open::with(extensions::Shared::new(all)))
             }
         };
@@ -1697,6 +1700,7 @@ impl Browser {
     }
 
     pub fn on_window_focused(&mut self) {
+        keys::extensions_here(self.may_extend());
         // A view that is not drawn takes no focus.
         self.views.rest_while_minimized();
         self.refresh_profile();
@@ -3235,6 +3239,7 @@ impl Browser {
                     match pressed {
                         Pressed::Command(command) => self.shortcut(command),
                         Pressed::Recorded(combo) => self.on_keys_recorded(combo),
+                        Pressed::Extension(name) => self.on_extension_key(&name),
                     }
                 }
                 WindowEventSignal::MaximizedChanged(max) => {
