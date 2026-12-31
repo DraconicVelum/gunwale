@@ -713,31 +713,27 @@
       lightTheme: themeGrid($("light-themes"), "lightTheme", MB.THEMES.light),
     };
 
-    // The icon: each style large and small, as it looks on a light and on a dark taskbar.
+    // The icon: one picture for each style, and below it the chosen one as the system's bar shows it.
+    function pictureFor(style, pixels) {
+      var need = pixels * (window.devicePixelRatio || 1);
+      return MB.shipPicture(style, [32, 48, 64].find(function (side) { return side >= need; }) || 256);
+    }
     var icons = MB.meta.icons.map(function (style) {
-      var card = button("theme-card", null, function () {
+      var card = button("icon-card", null, function () {
         if (!config || config.appearance.icon === style) return;
         config.appearance.icon = style;
         shortcutsSaid = "";
         apply();
         save();
       });
-      var preview = el("span", "theme-preview icon-preview");
-      ["light", "dark"].forEach(function (ground) {
-        var half = el("span", ground);
-        [[40, 64], [16, window.devicePixelRatio > 1 ? 32 : 16]].forEach(function (size) {
-          var img = el("img");
-          img.alt = "";
-          img.width = img.height = size[0];
-          img.src = MB.shipPicture(style, size[1]);
-          half.appendChild(img);
-        });
-        preview.appendChild(half);
-      });
+      var img = el("img");
+      img.alt = "";
+      img.width = img.height = 48;
+      img.src = pictureFor(style, 48);
       card.dataset.icon = style;
       card.setAttribute("role", "radio");
-      card.appendChild(preview);
-      card.appendChild(label("span", "theme-name", "settings.appearance.icons." + style));
+      card.appendChild(img);
+      card.appendChild(label("span", "icon-name", "settings.appearance.icons." + style));
       $("icon-styles").appendChild(card);
       return card;
     });
@@ -766,6 +762,11 @@
         var on = card.dataset.icon === config.appearance.icon;
         card.classList.toggle("selected", on);
         card.setAttribute("aria-checked", on ? "true" : "false");
+      });
+      // The pictures of the taskbar are the ones of 32 px shown at 24, as the system does it.
+      var bar = pictureFor(config.appearance.icon, 32);
+      document.querySelectorAll("#icon-bar img").forEach(function (img) {
+        if (img.getAttribute("src") !== bar) img.src = bar;
       });
       if (!shortcutsRow) return;
       var hint = MB.meta.platform === "windows" ? "iconShortcutsWindows" : "iconShortcutsLinux";

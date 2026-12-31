@@ -422,6 +422,8 @@
       "inlineCompletion": "Compléter les adresses pendant la saisie",
       "inlineCompletionHint": "Avec les pages de votre historique et de vos favoris.",
       "btnTimeMachine": "Machine à remonter le temps",
+      "iconPreview": "Aperçu",
+      "iconPreviewHint": "À la taille de la barre du système, sur une claire et sur une sombre.",
       "iconStyle": "Style",
       "iconNote": "Change aussitôt dans le navigateur et ses fenêtres.",
       "iconShortcuts": "Raccourcis",

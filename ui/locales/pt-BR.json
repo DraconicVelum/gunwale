@@ -422,6 +422,8 @@
       "inlineCompletion": "Completar endereços enquanto você digita",
       "inlineCompletionHint": "Com páginas do seu histórico e dos seus favoritos.",
       "btnTimeMachine": "Máquina do Tempo",
+      "iconPreview": "Prévia",
+      "iconPreviewHint": "No tamanho da barra do sistema, sobre uma clara e uma escura.",
       "iconStyle": "Estilo",
       "iconNote": "Muda na hora dentro do navegador e nas janelas dele.",
       "iconShortcuts": "Atalhos",

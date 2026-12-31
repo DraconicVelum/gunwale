@@ -422,6 +422,8 @@
       "inlineCompletion": "Дополнять адреса при вводе",
       "inlineCompletionHint": "Страницами из истории и закладок.",
       "btnTimeMachine": "Машина времени",
+      "iconPreview": "Предпросмотр",
+      "iconPreviewHint": "В размере системной панели, на светлой и на тёмной.",
       "iconStyle": "Стиль",
       "iconNote": "Меняется сразу в браузере и в его окнах.",
       "iconShortcuts": "Ярлыки",

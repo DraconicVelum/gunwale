@@ -422,6 +422,8 @@
       "inlineCompletion": "Complete addresses while you type",
       "inlineCompletionHint": "With pages from your history and bookmarks.",
       "btnTimeMachine": "Time Machine",
+      "iconPreview": "Preview",
+      "iconPreviewHint": "At the size of the system’s bar, on a light and on a dark one.",
       "iconStyle": "Style",
       "iconNote": "Changes at once in the browser and in its windows.",
       "iconShortcuts": "Shortcuts",
