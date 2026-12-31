@@ -9,8 +9,9 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
-/// Up to 32 px the small drawing: the large one turns into a smudge there.
-const SIZES: [(usize, bool); 6] = [(16, true), (24, true), (32, true), (48, false), (64, false), (256, false)];
+/// All of them from the one drawing of the style: a second one for the small sizes was another ship, and the
+/// taskbar showed that one.
+const SIZES: [usize; 6] = [16, 24, 32, 48, 64, 256];
 
 const SOURCES: &str = "assets/icons/styles";
 
@@ -23,10 +24,10 @@ pub fn build() {
     std::thread::scope(|all| {
         for file in fs::read_dir(SOURCES).expect("the drawings are there").flatten() {
             let name = file.file_name().to_string_lossy().into_owned();
-            let Some(style) = name.strip_suffix(".svg").filter(|name| !name.ends_with("-small")).map(str::to_string) else { continue };
-            let (large, small) = (read(&name), read(&format!("{style}-small.svg")));
+            let Some(style) = name.strip_suffix(".svg") else { continue };
+            let drawing = read(&name);
             let out = out.join(format!("{style}.ico"));
-            all.spawn(move || fs::write(&out, ico(&large, &small)).expect("the build folder can be written"));
+            all.spawn(move || fs::write(&out, ico(&drawing)).expect("the build folder can be written"));
         }
     });
 }
@@ -34,9 +35,8 @@ pub fn build() {
 type Point = (f32, f32);
 type Rgba = [f32; 4];
 
-pub fn ico(large: &str, small: &str) -> Vec<u8> {
-    let pictures: Vec<(usize, Vec<u8>)> =
-        SIZES.iter().map(|&(size, tiny)| (size, png(&draw(if tiny { small } else { large }, size), size))).collect();
+pub fn ico(svg: &str) -> Vec<u8> {
+    let pictures: Vec<(usize, Vec<u8>)> = SIZES.iter().map(|&size| (size, png(&draw(svg, size), size))).collect();
     let mut file = vec![0, 0, 1, 0, u8::try_from(pictures.len()).expect("few sizes"), 0];
     let mut at = 6 + 16 * pictures.len();
     for (size, png) in &pictures {

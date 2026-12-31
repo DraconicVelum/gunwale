@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs><clipPath id="c"><path d="M15 3L49 3C55.63 3 61 8.37 61 15L61 49C61 55.63 55.63 61 49 61L15 61C8.37 61 3 55.63 3 49L3 15C3 8.37 8.37 3 15 3Z"/></clipPath></defs>
   <path d="M15 1L49 1C56.73 1 63 7.27 63 15L63 49C63 56.73 56.73 63 49 63L15 63C7.27 63 1 56.73 1 49L1 15C1 7.27 7.27 1 15 1Z" fill="#173f2c"/>
-  <path d="M15 2L49 2C56.18 2 62 7.82 62 15L62 49C62 56.18 56.18 62 49 62L15 62C7.82 62 2 56.18 2 49L2 15C2 7.82 7.82 2 15 2Z" fill="none" stroke="#6fa07f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M15 2L49 2C56.18 2 62 7.82 62 15L62 49C62 56.18 56.18 62 49 62L15 62C7.82 62 2 56.18 2 49L2 15C2 7.82 7.82 2 15 2Z" fill="none" stroke="#6fa07f" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
   <path d="M10 20L15.75 30.35L12.88 30.35L18.62 39.55L15.18 39.55L21.5 49.9L-1.5 49.9L4.83 39.55L1.38 39.55L7.12 30.35L4.25 30.35Z" fill="#2a6a49" clip-path="url(#c)"/>
   <path d="M54 14L61 26.6L57.5 26.6L64.5 37.8L60.3 37.8L68 50.4L40 50.4L47.7 37.8L43.5 37.8L50.5 26.6L47 26.6Z" fill="#2a6a49" clip-path="url(#c)"/>
   <path d="M44 24L48.5 32.1L46.25 32.1L50.75 39.3L48.05 39.3L53 47.4L35 47.4L39.95 39.3L37.25 39.3L41.75 32.1L39.5 32.1Z" fill="#22593d" clip-path="url(#c)"/>

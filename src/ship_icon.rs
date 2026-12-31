@@ -156,6 +156,33 @@ mod tests {
         assert_eq!(serde_json::from_value::<ShipIcon>("holographic".into()).unwrap(), ShipIcon::Classic);
     }
 
+    /// The taskbar showed a second, simpler ship: every size has to be the same drawing made smaller.
+    #[test]
+    fn a_small_picture_is_the_large_one_made_smaller() {
+        for &style in ShipIcon::ALL {
+            let large = over(&style.picture(256).unwrap(), LIGHT);
+            for side in [16usize, 32] {
+                let small = over(&style.picture(side as u32).unwrap(), LIGHT);
+                let block = 256 / side;
+                let apart: f32 = small
+                    .iter()
+                    .enumerate()
+                    .map(|(i, seen)| {
+                        let (x, y) = (i % side * block, i / side * block);
+                        let part = |k: usize| {
+                            let all = (y..y + block).flat_map(|row| &large[row * 256 + x..row * 256 + x + block]);
+                            all.map(|c| c[k]).sum::<f32>() / (block * block) as f32
+                        };
+                        (0..3).map(|k| (part(k) - seen[k]).abs()).sum::<f32>() / 3.0
+                    })
+                    .sum::<f32>()
+                    / (side * side) as f32;
+                // In steps of 255. The second drawings were 19 to 69 away, the sharp edges of one are under 12.
+                assert!(apart < 15.0, "{style:?} at {side} px is another drawing: {apart}");
+            }
+        }
+    }
+
     #[test]
     fn no_style_gets_lost_on_a_light_or_dark_ground() {
         for &style in ShipIcon::ALL {

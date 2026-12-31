@@ -29,4 +29,5 @@
   <path d="M20.56 38.48C29.63 38.19 38.27 34.88 46.48 28.98" fill="none" stroke="#17181a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
   <path d="M17.39 41.79C27.04 41.94 36.83 39.2 45.04 33.58" fill="none" stroke="#17181a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
   <path d="M13.28 47.48C16.59 49.21 19.9 49.21 23.07 47.34C26.24 45.61 29.41 45.61 32.43 47.34C35.6 49.21 38.77 49.21 41.79 47.34C44.53 45.75 47.55 45.75 50.72 47.34" fill="none" stroke="#e5533d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M16.2 3.2L47.8 3.2L60.8 16.2L60.8 47.8L47.8 60.8L16.2 60.8L3.2 47.8L3.2 16.2Z" fill="none" stroke="#9aa0a6" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
