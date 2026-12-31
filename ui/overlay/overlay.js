@@ -2057,16 +2057,14 @@
       ask({
         glyph: extensionIcon(r.icon),
         title: t(r.isUpdate ? "reviewUpdate" : "reviewAdd", { name: r.name }),
-        content: [
-          isOwn && el("p", "note warn", t("own")),
-          can ? t(r.isUpdate ? "canMore" : "can", { version: r.version }) : t("canNothing"),
-          can && rightsList(r.may),
-          r.lacks.length > 0 && el("p", "note", t("lack")),
-          r.lacks.length > 0 && rightsList(r.lacks.map(function (what) { return { text: what, names: [] }; }), "lacks"),
-        ],
+        // What doesn't work here comes before the list: that one says what it asks for, and an
+        // extension that installs and opens would be taken for one that works.
+        content: [isOwn && el("p", "note warn", t("own"))]
+          .concat(r.lacks.map(function (what) { return el("p", "note warn", t("warns." + what)); }))
+          .concat(can ? t(r.isUpdate ? "canMore" : "can", { version: r.version }) : t("canNothing"), can && rightsList(r.may)),
         answers: [
           { label: t(r.isUpdate ? "keep" : "cancel"), kind: isOwn || can ? "primary" : "", run: function () { act("decline", r.id, r.mark); } },
-          { label: t(r.isUpdate ? "allow" : "accept"), kind: isOwn || can ? "" : "primary", run: function () { act("accept", r.id, r.mark); } },
+          { label: t(r.isUpdate ? "allow" : r.lacks.length ? "acceptAnyway" : "accept"), kind: isOwn || can ? "" : "primary", run: function () { act("accept", r.id, r.mark); } },
         ],
       });
       return;
@@ -2116,10 +2114,10 @@
   }
 
   // What it may do, a sentence each, with the names that belong to it.
-  function rightsList(lines, kind) {
+  function rightsList(lines) {
     var list = el("ul", "rights");
     lines.forEach(function (line) {
-      var item = el("li", "", MB.t("extensions." + (kind || "may") + "." + line.text));
+      var item = el("li", "", MB.t("extensions.may." + line.text));
       if (line.names.length) {
         var names = line.names.join(", ") + (line.more ? " " + MB.plural("extensions.namesMore", line.more) : "");
         item.appendChild(el("span", "names", names));

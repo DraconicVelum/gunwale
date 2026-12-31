@@ -253,3 +253,26 @@ fn a_pin_says_how_it_stands_and_changes_in_its_place() {
         );
     }
 }
+
+#[test]
+fn what_an_extension_cannot_do_is_said_before_what_it_may() {
+    for (language, _) in gunwale::i18n::available_languages() {
+        run_in(
+            language,
+            r#"var review = { id: "x", mark: "m", name: "Monkey", version: "1", icon: "", isUpdate: false,
+                              may: [{ text: "userScripts", names: [] }], lacks: ["scripts"], source: "chrome" };
+               show({ panel: "extensions", width: 340, items: [], review: review });
+               var body = PANEL.children[1], first = body.children[0];
+               same(first.className, "note warn", "a warning comes first: " + text(body));
+               same(first.textContent, MB.t("extensions.warns.scripts"));
+               same(first.textContent.indexOf("extensions."), -1, first.textContent);
+               same(PANEL.getAttribute("aria-describedby").split(" ")[0], first.id, "a screen reader hears it first");
+               function labels() { return PANEL.querySelectorAll("button").map(function (b) { return b.textContent; }); }
+               same(labels().join("|"), MB.t("extensions.cancel") + "|" + MB.t("extensions.acceptAnyway"));
+               review.lacks = [];
+               show({ panel: "extensions", width: 340, items: [], review: review });
+               same(PANEL.querySelectorAll("p").filter(function (p) { return p.className === "note warn"; }).length, 0, text(PANEL));
+               same(labels().join("|"), MB.t("extensions.cancel") + "|" + MB.t("extensions.accept"));"#,
+        );
+    }
+}
