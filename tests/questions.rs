@@ -336,3 +336,17 @@ fn what_can_be_done_with_a_bookmark_unfolds_in_the_open_list() {
            fire(PANEL, "click", { target: rows()[2], button: 0 });
            same(asked(), [["deleteBookmarkFolder", "2"]], "the second one deletes");"#);
 }
+
+/// A list that scrolls: Chromium would scroll with the middle button there, and the click never came.
+#[test]
+fn the_middle_button_opens_a_bookmark_of_a_menu_and_never_scrolls() {
+    run(r#"Element.prototype.closest = function (q) { return q === ".menu-item" && this.entry ? this : null; };
+           show({ panel: "contextMenu", items: [
+             { label: "One", page: "https://one.example/" }, { label: "Copy", action: "copyLink" }] });
+           var rows = PANEL.querySelectorAll(".menu-item");
+           function press(row, button) { return fire(PANEL, "mousedown", { target: row, button: button }).prevented; }
+           same([press(rows[0], 1), press(rows[0], 0), press(rows[1], 1)], [true, false, false], "only for a bookmark");
+           fire(PANEL, "auxclick", { target: rows[0], button: 1 });
+           same(messages("contextMenuAction").map(function (m) { return [m.action, m.url]; }),
+             [["openLinkNewTab", "https://one.example/"]], "a tab of its own");"#);
+}

@@ -1462,6 +1462,12 @@
     else openSubmenu(entry, false);
   });
 
+  // In a list that scrolls, Chromium begins to scroll with the pointer here and never sends the click.
+  panel.addEventListener("mousedown", function (e) {
+    var entry = isMenuOpen() && e.button === 1 && entryAt(e.target);
+    if (entry && entry.item.page) e.preventDefault();
+  });
+
   panel.addEventListener("auxclick", function (e) {
     var entry = isMenuOpen() && e.button === 1 && entryAt(e.target);
     if (entry && entry.item.page) runEntry(entry, e);
