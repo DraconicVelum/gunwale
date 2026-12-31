@@ -142,6 +142,25 @@ pub struct Extension {
     pub granted: Vec<Right>,
 }
 
+/// The number on the button of an extension. The engine keeps it and draws none.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Badge {
+    /// Four letters at most, as Chrome shows them. Empty: none.
+    pub text: String,
+    /// The colour behind it, or nothing for that of the browser.
+    pub color: Option<[u8; 3]>,
+}
+
+impl Badge {
+    fn of(told: &serde_json::Value) -> Option<Self> {
+        let text = told["t"].as_str()?.chars().filter(|c| !c.is_control()).take(4).collect();
+        let part = |at: usize| told["c"][at].as_u64().and_then(|n| u8::try_from(n).ok());
+        // A colour that was never set has no opacity.
+        let color = (|| Some(([part(0)?, part(1)?, part(2)?], part(3)?)))().filter(|(_, opacity)| *opacity > 0);
+        Some(Self { text, color: color.map(|(color, _)| color) })
+    }
+}
+
 /// What an extension asks of the browser itself, through `compat.js`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Asked {
@@ -153,6 +172,8 @@ pub enum Asked {
     Back(Vec<Right>),
     /// To be removed.
     Leave { number: String },
+    /// The number of its button is another one.
+    Badge(Badge),
 }
 
 /// What the person refused since the start: an extension can ask again without end.
@@ -447,6 +468,7 @@ impl Extensions {
             '+' | '-' if extension.may_open(rest) => Asked::Tab { address: rest.to_string(), front: what == '+' },
             '?' => request().and_then(|r| Some(Asked::Rights { number: number(&r)?, rights: rights(&r)? }))?,
             '!' => Asked::Back(request().as_ref().and_then(rights)?),
+            '*' => Asked::Badge(request().as_ref().and_then(Badge::of)?),
             'x' => Asked::Leave { number: request().as_ref().and_then(number)? },
             _ => return None,
         };
@@ -811,6 +833,14 @@ mod tests {
         assert_eq!(ask(&mark, &format!("!{request}")), Some(Asked::Back(privacy)));
         assert_eq!(ask(&mark, r#"x{"n":"b2"}"#), Some(Asked::Leave { number: "b2".into() }));
         assert_eq!(ask(&version(2, &[]).mark, &format!("?{request}")), None);
+        let badge = |what: &str| match ask(&mark, what) {
+            Some(Asked::Badge(badge)) => Some((badge.text, badge.color)),
+            _ => None,
+        };
+        assert_eq!(badge(r#"*{"t":"12","c":[255,0,0,255]}"#), Some(("12".into(), Some([255, 0, 0]))));
+        assert_eq!(badge(r#"*{"t":"123456\n","c":[0,0,0,0]}"#), Some(("1234".into(), None)));
+        assert_eq!(badge(r#"*{"t":"","c":[]}"#), Some((String::new(), None)));
+        assert_eq!(badge(r#"*{"c":[]}"#), None);
         // The number goes into a script. Nothing asked for is no question, and neither is all at once.
         let many = json_of_rights(MOST_RIGHTS + 1);
         for odd in [r#"?{"permissions":["privacy"],"n":"\")//"}"#, r#"?{"permissions":["privacy"]}"#, r#"?{"n":"a"}"#, "?", "?x", "x{}", "x", "ü", &many] {

@@ -1188,10 +1188,32 @@ button.pill:hover {
   color: var(--accent-text);
 }
 
+.extension-btn {
+  position: relative;
+}
+
 .extension-btn img {
   width: 16px;
   height: 16px;
   object-fit: contain;
+}
+
+/* The number that an extension puts on its button. */
+.extension-btn .badge {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 11px;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 /* A dot: this page has snapshots, or an extension asks for more. */

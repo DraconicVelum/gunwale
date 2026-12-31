@@ -13,7 +13,7 @@ use crate::keys;
 use crate::config::save_json;
 use crate::extensions::install::{self, Failure, Origin, Place, Ready};
 use crate::extensions::manifest::{self, Right, explain};
-use crate::extensions::{package, Asked, Extension, Extensions, Refusals, Source, Step, id_of_address, leftover, page_script};
+use crate::extensions::{Badge, package, Asked, Extension, Extensions, Refusals, Source, Step, id_of_address, leftover, page_script};
 use crate::ipc::{ExtensionAct, StoreAct};
 use crate::prompts::{Ask, OfExtension, Question, hold};
 use crate::protocol::InternalPage;
@@ -45,6 +45,8 @@ pub(super) struct Shared {
     /// Our part of each was compared with that of this version of the browser.
     is_current: bool,
     refusals: Refusals,
+    /// The number on the button of each, while the browser runs.
+    badges: HashMap<String, Badge>,
     /// Packages that are unpacked now, or wait for the answer of the person.
     unpacked: usize,
 }
@@ -765,6 +767,18 @@ impl Browser {
         };
         let (target, front) = match asked {
             Some((_, Asked::Tab { address, front })) => (address, front),
+            Some((id, Asked::Badge(badge))) => {
+                let changed = self.with_extensions(|shared| {
+                    let none = badge.text.is_empty();
+                    let before = if none { shared.badges.remove(&id) } else { shared.badges.insert(id, badge.clone()) };
+                    before != (!none).then_some(badge)
+                });
+                if changed {
+                    self.chrome_dirty = true;
+                    self.tell_windows(News::Badges);
+                }
+                return;
+            }
             Some((id, Asked::Back(rights))) => {
                 self.take_back(&id, |right| rights.contains(right));
                 return;
@@ -777,7 +791,7 @@ impl Browser {
                 let (number, rights) = match asked {
                     Asked::Rights { number, rights } => (number, rights),
                     Asked::Leave { number } => (number, Vec::new()),
-                    Asked::Tab { .. } | Asked::Back(_) => return,
+                    Asked::Tab { .. } | Asked::Back(_) | Asked::Badge(_) => return,
                 };
                 let own = opener.filter(|_| owner == Some(&id));
                 if let Some(tab) = own.or(self.tabs.active_id()) {
@@ -929,12 +943,15 @@ impl Browser {
         let list = &shared.all.list;
         (on_screen || !list.is_empty()).then(|| {
             let pinned = list.iter().filter(|e| e.pinned && e.enabled);
+            let badge = |id: &str| shared.badges.get(id).map(|b| json!({ "text": b.text, "color": b.color }));
             json!({
                 "any": !list.is_empty(),
                 "canAdd": on_screen,
                 "asks": list.iter().any(|e| e.asks),
                 "open": open,
-                "pinned": pinned.map(|e| json!({ "id": e.id, "name": e.now.name, "icon": e.now.icon })).collect::<Vec<_>>(),
+                "pinned": pinned
+                    .map(|e| json!({ "id": e.id, "name": e.now.name, "icon": e.now.icon, "badge": badge(&e.id) }))
+                    .collect::<Vec<_>>(),
             })
         })
     }

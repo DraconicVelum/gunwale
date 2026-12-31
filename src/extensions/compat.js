@@ -117,6 +117,44 @@
   replace(c.management, "uninstall", function (id) { return id === own ? ask("x", {}).then(function () {}) : refuse(others); });
   replace(c.management, "setEnabled", function () { return refuse(others); });
 
+  // The number on the button. The engine keeps it and draws none: the browser is told what the button of the
+  // page in front has, at most a few times a second, and only once the extension has set one.
+  var action = c.action || c.browserAction;
+  if (action && action.getBadgeText) {
+    var sent = "", soon = 0, watching = false;
+    var read = action.getBadgeText.bind(action), colorOf = action.getBadgeBackgroundColor.bind(action);
+    var report = function () {
+      soon = 0;
+      query({ active: true, lastFocusedWindow: true }).then(function (tabs) {
+        var tab = tabs[0];
+        // A page of its own, such as its panel, says nothing about the page behind.
+        if (!tab || (tab.url && tab.url.indexOf(c.runtime.getURL("")) === 0)) return;
+        return Promise.all([read({ tabId: tab.id }), colorOf({ tabId: tab.id })]).then(function (found) {
+          // The count of blocked requests that the engine makes itself is not given out.
+          var text = found[0].indexOf("<<") === 0 ? "" : found[0].slice(0, 4);
+          var note = JSON.stringify({ t: text, c: text ? found[1] : [] });
+          if (note === sent) return;
+          sent = note;
+          send("*" + note);
+        });
+      }).catch(function () {});
+    };
+    var later = function () {
+      if (!soon) soon = setTimeout(report, 200);
+      // Another tab may have another number.
+      if (!watching && c.windows.onFocusChanged) {
+        watching = true;
+        c.windows.onFocusChanged.addListener(function () { later(); });
+      }
+    };
+    ["setBadgeText", "setBadgeBackgroundColor"].forEach(function (name) {
+      var set = action[name] && action[name].bind(action);
+      replace(action, name, function (info) {
+        return set(info).then(function (answer) { later(); return answer; });
+      });
+    });
+  }
+
   replace(c.tabs, "query", function (info) {
     var asks = Object.assign({}, info);
     // For the engine every page is in a window of the type "popup".

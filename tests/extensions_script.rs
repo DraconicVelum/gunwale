@@ -11,6 +11,7 @@ const MARK: &str = "0123456789abcdef0123456789abcdef";
 /// the page behind it window 7, another page window 5.
 const CHROME: &str = r#"
     var self = this, navigator = {}, name = "", sent = [], made = [], listeners = [], clicks = [], created = [], removed = [];
+    var badges = {}, focusing = [], commands = [], waits = [];
     var setTimeout = function () {}, clearTimeout = function () {};
     function URL(address) { this.href = address; }
     var pages = [{ id: 50, windowId: 5 }, { id: 70, windowId: 7 }, { id: 90, windowId: 9 }], focused = 7;
@@ -43,9 +44,17 @@ const CHROME: &str = r#"
         windows: {
             WINDOW_ID_CURRENT: -2, create: function () {},
             getLastFocused: function () { return Promise.resolve({ id: focused }); },
+            onFocusChanged: event(focusing),
         },
         extension: { getViews: function () { return []; } },
-        action: { onClicked: event([]) },
+        action: {
+            onClicked: event([]),
+            setBadgeText: function (info) { badges[info.tabId || 0] = info.text; return Promise.resolve(); },
+            getBadgeText: function (info) { return Promise.resolve(info.tabId in badges ? badges[info.tabId] : badges[0] || ""); },
+            setBadgeBackgroundColor: function () { return Promise.resolve(); },
+            getBadgeBackgroundColor: function () { return Promise.resolve([1, 2, 3, 255]); },
+        },
+        commands: { onCommand: { dispatch: function (name, tab) { commands.push(name + ":" + tab.id); } } },
         permissions: {
             contains: function (info) { return Promise.resolve(info.permissions.join() === "tabs"); },
             request: function () { throw "the engine asks in a window of its own"; },
@@ -263,4 +272,47 @@ fn a_store_hears_only_of_the_extension_on_its_page() {
         "says('here', OTHER, false, true)",
     ];
     assert_eq!(in_a_store(EDGE, false, &steps), r#"["list:","list:","list:",1,true,false,"installable","disabled"]"#);
+}
+
+/// The number on the button: told once it is set, and again only when another one is on the screen.
+#[test]
+fn the_number_on_the_button_is_told_to_the_browser() {
+    // The timer of the report.
+    let timer = "setTimeout = function (work) { waits.push(work); return waits.length; };";
+    let script = page_script(MARK, None).replace("window.name", "self.name");
+    let context = Context::new();
+    let run = |code: &str| {
+        let _ = context.evaluate(code);
+        if let Some(e) = context.exception() {
+            panic!("{}: {code}", e.message().unwrap_or_default());
+        }
+    };
+    [CHROME, timer, &script].iter().for_each(|code| run(code));
+    let report = "waits.splice(0).forEach(function (work) { work(); })";
+    let told = "got = made.map(function (a) { return decodeURIComponent(a.split('#')[1]); }); made.length = 0;";
+    let after = |code: &str| {
+        run(code);
+        run(report);
+        run("0");
+        run(told);
+        context.evaluate("JSON.stringify(got)").map(|v| v.to_string()).unwrap_or_default()
+    };
+    // Nothing is watched and nothing is sent until a number is set.
+    assert_eq!(after("got = [focusing.length]"), "[]");
+    assert_eq!(after("chrome.action.setBadgeText({ text: '5' }); chrome.action.setBadgeText({ text: '12345' });"),
+        r#"["*{\"t\":\"1234\",\"c\":[1,2,3,255]}"]"#);
+    assert_eq!(after("chrome.action.setBadgeText({ text: '12345' });"), "[]", "the same again");
+    assert_eq!(after("chrome.action.setBadgeText({ text: '9', tabId: 50 }); focused = 5; focusing[0](5);"),
+        r#"["*{\"t\":\"9\",\"c\":[1,2,3,255]}"]"#, "the number of the tab in front");
+    assert_eq!(after("chrome.action.setBadgeText({ text: '', tabId: 50 });"), r#"["*{\"t\":\"\",\"c\":[]}"]"#);
+}
+
+#[test]
+fn a_command_of_the_keys_reaches_the_background_part() {
+    let note = format!("listeners[0]({{ '{MARK}': {{ command: 'say', windows: {{ own: 9, front: pages[1] }} }} }})");
+    assert_eq!(run(false, &[&note, "got = commands.concat(clicks)"]), r#"["say:70"]"#);
+    let panel = format!("self['{MARK}']('say'); 0");
+    let said = format!("got = sent.filter(function (m) {{ return m['{MARK}'].command; }}).map(function (m) {{ return [m['{MARK}'].command, m['{MARK}'].click]; }})");
+    let out = run(true, &[&panel, &said]);
+    assert_eq!(out, r#"[["say",false]]"#);
 }

@@ -653,7 +653,8 @@
     els.extensions.classList.toggle("asks", !!ext.asks);
     var label = MB.t(ext.asks ? "chrome.extensionsAsk" : "chrome.extensions");
     if (setTip(els.extensions, label)) els.extensions.setAttribute("aria-label", label);
-    var key = JSON.stringify(pinned);
+    // A number on a button changes often: the buttons stay.
+    var key = JSON.stringify(pinned, function (name, value) { return name === "badge" ? undefined : value; });
     if (key !== pinnedExtensions) {
       pinnedExtensions = key;
       els.railRight.querySelectorAll(".extension-btn").forEach(function (b) { b.remove(); });
@@ -661,6 +662,8 @@
     }
     els.railRight.querySelectorAll(".extension-btn").forEach(function (b) {
       b.classList.toggle("panel-open", b.dataset.id === ext.open);
+      var e = pinned.filter(function (p) { return p.id === b.dataset.id; })[0];
+      if (e) showBadge(b, e);
     });
   }
 
@@ -681,6 +684,28 @@
     }
     b.addEventListener("click", function () { MB.send({ cmd: "extension", act: "use", id: e.id }); });
     return b;
+  }
+
+  // The number that an extension puts on its button.
+  function showBadge(b, e) {
+    var badge = b.querySelector(".badge");
+    var text = e.badge ? e.badge.text : "";
+    if (!text) {
+      if (badge) {
+        badge.remove();
+        b.setAttribute("aria-label", e.name);
+      }
+      return;
+    }
+    if (!badge) {
+      badge = b.appendChild(document.createElement("span"));
+      badge.className = "badge";
+    }
+    var color = e.badge.color ? "rgb(" + e.badge.color.join(",") + ")" : "";
+    if (badge.textContent === text && badge.style.background === color) return;
+    badge.textContent = text;
+    badge.style.background = color;
+    b.setAttribute("aria-label", e.name + " " + text);
   }
 
   // ------------------------------------------------------------------

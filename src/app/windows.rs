@@ -114,6 +114,8 @@ pub enum News {
     Settings(Box<Config>),
     Scripts(Vec<UserScriptRule>),
     Zoom { host: String, level: f64 },
+    /// The number on the button of an extension is another one.
+    Badges,
     /// The browsing data was cleared.
     ForgetVisits,
     /// The stored list of downloads changed. `cleared`: what is over left it.
@@ -222,6 +224,7 @@ impl Browser {
             News::ForgetAnswers(origin) => self.prompts.forget(origin.as_deref()),
             News::VaultErased => self.close_erased_vault(),
             News::Notes => self.chrome_dirty = true,
+            News::Badges => self.chrome_dirty = true,
             News::Extensions => {
                 self.show_extensions_again();
                 self.plan_extension_check();
