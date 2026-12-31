@@ -177,7 +177,7 @@ impl PageBucket {
 
     fn namespaces(self) -> Option<&'static [&'static str]> {
         match self {
-            Self::Chrome => Some(&["chrome", "newtab", "tabs", "contextMenu"]),
+            Self::Chrome => Some(&["chrome", "newtab", "tabs", "contextMenu", "bookmarks", "downloads", "sidebar"]),
             Self::Overlay => Some(&["chrome", "overlay", "tabs", "contextMenu", "loginPopup", "downloads", "machine", "workspaces", "webApps"]),
             Self::About => Some(&["about"]),
             Self::Welcome => Some(&["welcome", "settings"]),
@@ -212,7 +212,21 @@ pub fn locale_for_page(lang: &str, page: Option<InternalPage>) -> Value {
     if let Some(obj) = full.as_object() {
         for &k in keys {
             if let Some(v) = obj.get(k) {
-                map.insert(k.to_string(), v.clone());
+                let subset: &[&str] = match (page, k) {
+                    (Some(InternalPage::Chrome), "bookmarks") => &[
+                        "folderNamePlaceholder", "renameFolder", "newFolder", "emptyFolder", "toolbarFolder",
+                    ],
+                    (Some(InternalPage::Chrome), "downloads") => &[
+                        "stateCompleted", "statePaused", "stateFailed", "stateCancelled", "elsewhere", "pause", "resume",
+                    ],
+                    _ => &[],
+                };
+                let value = if subset.is_empty() {
+                    v.clone()
+                } else {
+                    Value::Object(subset.iter().map(|&name| (name.to_owned(), v[name].clone())).collect())
+                };
+                map.insert(k.to_string(), value);
             }
         }
     }
@@ -400,6 +414,8 @@ mod tests {
         assert!(chrome_obj.get("chrome").is_some());
         assert!(chrome_obj.get("newtab").is_some());
         assert!(chrome_obj.get("tabs").is_some());
+        assert!(chrome_obj["bookmarks"]["toolbarFolder"].is_string());
+        assert!(chrome_obj["downloads"]["stateCompleted"].is_string());
         assert!(chrome_obj.get("settings").is_none(), "chrome must never load the settings dictionary");
 
         let js = script_for_page("en", Some(InternalPage::Chrome));

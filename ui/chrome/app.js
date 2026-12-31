@@ -1223,6 +1223,7 @@
   function update(next) {
     state = next;
     MB.applyAppearance(state.appearance);
+    if (window.mbTools) window.mbTools.update(state);
     var root = document.documentElement;
     if (state.chromeHeight !== lastChromeH) {
       lastChromeH = state.chromeHeight;

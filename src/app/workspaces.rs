@@ -14,12 +14,16 @@ use crate::workspaces::Workspaces;
 const PANEL_WIDTH: f64 = 340.0;
 
 impl Browser {
-    fn workspaces(&self) -> Workspaces {
+    pub(super) fn workspaces(&self) -> Workspaces {
         load_json_or_default(&self.paths.workspaces_file())
     }
 
     /// Private windows keep nothing, so they have none.
     pub(super) fn show_workspaces(&mut self, failed: bool) {
+        if self.is_normal() && cfg!(windows) {
+            self.tool_action(super::tools::ToolAction::Drawer { id: "setup".into(), edit: None });
+            return;
+        }
         if self.is_private() {
             return;
         }

@@ -80,6 +80,13 @@ pub struct Bookmark {
     pub bar_position: Option<i64>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TrashEntry {
+    pub id: i64,
+    pub name: String,
+    pub folder: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BookmarkFolder {
@@ -553,6 +560,16 @@ impl Store {
             }
         }
         tx.commit()?;
+        // Keep the original bookmark and folder IDs, positions and colors when an item is restored.
+        self.conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS bookmark_trash (
+                bookmark_id INTEGER UNIQUE REFERENCES bookmarks(id) ON DELETE CASCADE,
+                folder_id INTEGER UNIQUE REFERENCES bookmark_folders(id) ON DELETE CASCADE,
+                root_id INTEGER REFERENCES bookmark_folders(id) ON DELETE CASCADE,
+                CHECK ((bookmark_id IS NULL) != (folder_id IS NULL))
+            );
+            CREATE INDEX IF NOT EXISTS bookmark_trash_root ON bookmark_trash(root_id);",
+        )?;
         Ok(())
     }
 
@@ -663,11 +680,13 @@ impl Store {
                  SELECT h.url AS url, h.title AS title, (b.url IS NOT NULL) AS bm,
                         h.visit_count AS visits, h.last_visit AS recent
                    FROM history h LEFT JOIN bookmarks b ON b.url = h.url
+                    AND NOT EXISTS (SELECT 1 FROM bookmark_trash t WHERE t.bookmark_id=b.id)
                   WHERE {visited}
                  UNION ALL
                  SELECT b.url, b.title, 1, 0, b.added_at
                    FROM bookmarks b
                   WHERE ({bookmarked})
+                    AND NOT EXISTS (SELECT 1 FROM bookmark_trash t WHERE t.bookmark_id=b.id)
                     AND NOT EXISTS (SELECT 1 FROM history h WHERE h.url = b.url))
              ORDER BY (url LIKE ?2 ESCAPE '\\' OR url LIKE ?3 ESCAPE '\\'
                        OR url LIKE ?4 ESCAPE '\\' OR url LIKE ?5 ESCAPE '\\') DESC,
@@ -706,7 +725,7 @@ impl Store {
             .conn
             .prepare_cached("SELECT url, title, visit_count, last_visit FROM history WHERE url >= ?1 AND url < ?2")?;
         let mut bookmarks =
-            self.conn.prepare_cached("SELECT url, title FROM bookmarks WHERE url >= ?1 AND url < ?2")?;
+            self.conn.prepare_cached("SELECT url, title FROM bookmarks WHERE url >= ?1 AND url < ?2 AND id NOT IN (SELECT bookmark_id FROM bookmark_trash WHERE bookmark_id IS NOT NULL)")?;
         for (from, to) in &ranges {
             let mut rows = history.query(params![from, to])?;
             while let Some(row) = rows.next()? {
@@ -728,7 +747,17 @@ impl Store {
     // -------------------------------------------------------------- bookmarks
 
     pub fn add_bookmark(&self, url: &str, title: &str, at: i64) -> rusqlite::Result<bool> {
-        self.add_bookmark_in_folder(url, title, at, None)
+        let tx = self.conn.unchecked_transaction()?;
+        let restored = tx.execute(
+            "DELETE FROM bookmark_trash WHERE bookmark_id=(SELECT id FROM bookmarks WHERE url=?1)", [lower_host(url)],
+        )? > 0;
+        if restored {
+            tx.execute("UPDATE bookmarks SET folder_id=NULL, title=?2, added_at=?3 WHERE url=?1",
+                params![lower_host(url),title,at])?;
+        }
+        let added = restored || self.add_bookmark_in_folder(url, title, at, None)?;
+        tx.commit()?;
+        Ok(added)
     }
 
     pub fn add_bookmark_in_folder(
@@ -745,6 +774,60 @@ impl Store {
             params![lower_host(url), title, at, position, folder_id],
         )?;
         Ok(n > 0)
+    }
+
+    fn trash_bookmark(&self, url: &str) -> rusqlite::Result<()> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO bookmark_trash(bookmark_id)
+             SELECT id FROM bookmarks WHERE url=?1", [url],
+        )?;
+        Ok(())
+    }
+
+    fn trash_folder(&self, id: i64) -> rusqlite::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "WITH RECURSIVE tree(id) AS (
+                SELECT id FROM bookmark_folders WHERE id=?1
+                UNION SELECT f.id FROM bookmark_folders f JOIN tree t ON t.id=f.parent_id
+             )
+             INSERT OR IGNORE INTO bookmark_trash(folder_id, root_id) SELECT id, ?1 FROM tree", [id],
+        )?;
+        tx.execute(
+            "INSERT OR IGNORE INTO bookmark_trash(bookmark_id, root_id)
+             SELECT id, ?1 FROM bookmarks WHERE folder_id IN
+               (SELECT folder_id FROM bookmark_trash WHERE root_id=?1)", [id],
+        )?;
+        tx.commit()
+    }
+
+    fn restore_trash(&self, id: i64, folder: bool) -> rusqlite::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        if folder {
+            tx.execute(
+                "UPDATE bookmark_folders SET parent_id=NULL WHERE id=?1 AND parent_id IN
+                   (SELECT folder_id FROM bookmark_trash WHERE root_id<>?1)", [id],
+            )?;
+            tx.execute("DELETE FROM bookmark_trash WHERE root_id=?1", [id])?;
+        } else {
+            tx.execute(
+                "UPDATE bookmarks SET folder_id=NULL WHERE id=?1 AND folder_id IN
+                   (SELECT folder_id FROM bookmark_trash)", [id],
+            )?;
+            tx.execute("DELETE FROM bookmark_trash WHERE bookmark_id=?1 AND root_id IS NULL", [id])?;
+        }
+        tx.commit()
+    }
+
+    fn bookmark_trash(&self) -> rusqlite::Result<Vec<TrashEntry>> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT f.id, f.name, 1 FROM bookmark_trash t JOIN bookmark_folders f ON f.id=t.folder_id
+             WHERE t.root_id=t.folder_id
+             UNION ALL
+             SELECT b.id, COALESCE(NULLIF(b.title,''), b.url), 0
+             FROM bookmark_trash t JOIN bookmarks b ON b.id=t.bookmark_id WHERE t.root_id IS NULL",
+        )?;
+        stmt.query_map([], |r| Ok(TrashEntry { id:r.get(0)?, name:r.get(1)?, folder:r.get(2)? }))?.collect()
     }
 
     fn reorder_bar(&self, item: &crate::bookmarks_bar::BarItem, target: &crate::bookmarks_bar::BarTarget) -> rusqlite::Result<()> {
@@ -818,6 +901,27 @@ impl Store {
         tx.commit()
     }
 
+    fn sort_bookmarks(&self, parent: Option<i64>) -> rusqlite::Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute(
+            "WITH sorted AS MATERIALIZED (
+               SELECT id, row_number() OVER (ORDER BY name COLLATE NOCASE, id) AS pos
+               FROM bookmark_folders WHERE parent_id IS ?1
+             )
+             UPDATE bookmark_folders SET bar_position=NULL, position=(SELECT pos FROM sorted WHERE sorted.id=bookmark_folders.id)
+             WHERE parent_id IS ?1", [parent],
+        )?;
+        tx.execute(
+            "WITH sorted AS MATERIALIZED (
+               SELECT id, row_number() OVER (ORDER BY COALESCE(NULLIF(title,''),url) COLLATE NOCASE, id) AS pos
+               FROM bookmarks WHERE folder_id IS ?1
+             )
+             UPDATE bookmarks SET bar_position=NULL, position=(SELECT pos FROM sorted WHERE sorted.id=bookmarks.id)
+             WHERE folder_id IS ?1", [parent],
+        )?;
+        tx.commit()
+    }
+
     pub fn bookmark_id_by_url(&self, url: &str) -> Option<i64> {
         self.conn.query_row("SELECT id FROM bookmarks WHERE url = ?1", params![url], |r| r.get(0)).ok()
     }
@@ -834,7 +938,7 @@ impl Store {
     }
 
     pub fn is_bookmarked(&self, url: &str) -> rusqlite::Result<bool> {
-        self.conn.query_row("SELECT EXISTS(SELECT 1 FROM bookmarks WHERE url = ?1)", params![url], |r| r.get(0))
+        self.conn.query_row("SELECT EXISTS(SELECT 1 FROM bookmarks WHERE url = ?1 AND id NOT IN (SELECT bookmark_id FROM bookmark_trash WHERE bookmark_id IS NOT NULL))", params![url], |r| r.get(0))
     }
 
     /// In the user's order (oldest first), optionally filtered.
@@ -842,6 +946,7 @@ impl Store {
         let (found, text) = search(query.trim(), ["url", "title"]);
         let mut stmt = self.conn.prepare_cached(&format!(
             "SELECT url, title, added_at, folder_id, bar_position FROM bookmarks WHERE ({found})
+             AND id NOT IN (SELECT bookmark_id FROM bookmark_trash WHERE bookmark_id IS NOT NULL)
              ORDER BY position ASC, id ASC"
         ))?;
         let rows = stmt.query_map(params![text], |r| {
@@ -861,6 +966,7 @@ impl Store {
         let mut stmt = match self.conn.prepare_cached(
             "SELECT id, name, parent_id, position, is_toolbar, import_batch_id IS NOT NULL, bar_position
              FROM bookmark_folders
+             WHERE id NOT IN (SELECT folder_id FROM bookmark_trash WHERE folder_id IS NOT NULL)
              ORDER BY parent_id IS NOT NULL ASC, parent_id ASC, position ASC, id ASC",
         ) {
             Ok(s) => s,
@@ -1923,6 +2029,7 @@ pub type Tag = u64;
 
 pub enum Query {
     BookmarkSnapshot,
+    BookmarkTrash,
     History {
         text: String,
         limit: usize,
@@ -1994,6 +2101,7 @@ pub enum Answer {
     /// Bookmarks changed (added, renamed or removed).
     BookmarksChanged,
     BookmarkFolders(Vec<BookmarkFolder>),
+    BookmarkTrash(Vec<TrashEntry>),
     LatestImportBatch(Option<ImportBatchSummary>),
     Imported {
         batch_id: String,
@@ -2024,6 +2132,10 @@ type FaviconResponder = Box<dyn FnOnce(Option<(String, Vec<u8>)>) + Send>;
 type FileResponder = Box<dyn FnOnce(Option<Vec<u8>>) + Send>;
 
 pub enum Job {
+    TrashBookmark { url: String },
+    TrashFolder { id: i64 },
+    RestoreTrash { id: i64, folder: bool },
+    SortBookmarks { parent: Option<i64> },
     ReorderBar { item: crate::bookmarks_bar::BarItem, target: crate::bookmarks_bar::BarTarget },
     RecordVisit {
         url: String,
@@ -2337,6 +2449,7 @@ fn handle(
                     Answer::FaviconKeys(out)
                 }
                 Query::BookmarkFolders => Answer::BookmarkFolders(store.list_bookmark_folders()),
+                Query::BookmarkTrash => Answer::BookmarkTrash(store.bookmark_trash()?),
                 Query::LatestImportBatch => Answer::LatestImportBatch(store.latest_import_batch()),
                 Query::Stats { range } => Answer::StatsLoaded(Box::new(store.query_stats(range)?)),
                 Query::Totals => {
@@ -2404,8 +2517,24 @@ fn handle(
             // Without an answer the page would wait for ever, and nothing could be cleared again.
             sink(StorageEvent { tag, answer: Answer::Cleared(cleared.is_ok()) });
         }
+        Job::TrashBookmark { url } => {
+            store.trash_bookmark(&url)?;
+            sink(StorageEvent { tag: 0, answer: Answer::BookmarksChanged });
+        }
+        Job::TrashFolder { id } => {
+            store.trash_folder(id)?;
+            sink(StorageEvent { tag: 0, answer: Answer::BookmarksChanged });
+        }
+        Job::RestoreTrash { id, folder } => {
+            store.restore_trash(id, folder)?;
+            sink(StorageEvent { tag: 0, answer: Answer::BookmarksChanged });
+        }
         Job::ReorderBar { item, target } => {
             store.reorder_bar(&item, &target)?;
+            sink(StorageEvent { tag: 0, answer: Answer::BookmarksChanged });
+        }
+        Job::SortBookmarks { parent } => {
+            store.sort_bookmarks(parent)?;
             sink(StorageEvent { tag: 0, answer: Answer::BookmarksChanged });
         }
         Job::CreateBookmarkFolder { tag, name, parent_id, is_toolbar } => {
@@ -2511,6 +2640,26 @@ mod tests {
 
     fn store() -> Store {
         Store::open_in_memory().unwrap()
+    }
+
+    #[test]
+    fn trash_preserves_nested_bookmarks_and_can_restore_them() {
+        let s = store();
+        let root = s.create_bookmark_folder("Root", None, true).unwrap();
+        let child = s.create_bookmark_folder("Child", Some(root.id), false).unwrap();
+        let url = "https://example.org/";
+        s.add_bookmark_in_folder(url, "Test", 1, Some(child.id)).unwrap();
+        s.trash_folder(root.id).unwrap();
+        assert!(s.bookmarks("").unwrap().is_empty());
+        assert!(s.list_bookmark_folders().is_empty());
+        assert!(!s.is_bookmarked(url).unwrap());
+        assert_eq!(s.bookmark_trash().unwrap().len(), 1);
+        s.restore_trash(root.id, true).unwrap();
+        assert_eq!(s.bookmarks("").unwrap()[0].folder_id, Some(child.id));
+        s.trash_bookmark(url).unwrap();
+        assert!(s.add_bookmark(url, "Again", 2).unwrap());
+        assert!(s.bookmark_trash().unwrap().is_empty());
+        assert_eq!(s.bookmarks("").unwrap().len(), 1);
     }
 
     #[test]

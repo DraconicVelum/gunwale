@@ -293,6 +293,7 @@ pub enum IpcMessage {
     },
     /// Request the immediate contents of an expanded bookmark folder.
     BookmarkChildren { id: i64 },
+    ToolSidebar { tool: crate::app::tools::ToolAction },
     ContextMenuAction {
         action: String,
         #[serde(default)]
@@ -1135,6 +1136,7 @@ impl IpcMessage {
             | Self::PreviewBookmarkDrop { .. }
             | Self::BookmarkRowMenu { .. }
             | Self::BookmarkRowAction { .. }
+            | Self::ToolSidebar { .. }
             | Self::BookmarkChildren { .. }
             | Self::ContextMenuAction { .. }
             | Self::NewPrivateWindow
@@ -1338,6 +1340,7 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
                 | M::DismissContextMenu
                 | M::ReorderBookmarksBar { .. }
                 | M::PreviewBookmarkDrop { .. }
+                | M::ToolSidebar { .. }
                 | M::BookmarkRowAction { .. }
                 | M::BookmarkChildren { .. }
                 | M::TabAction { .. }
@@ -1986,6 +1989,15 @@ mod tests {
         assert!(authorize(Capability::Chrome, children, None).is_ok());
         for message in [dismiss, children] {
             assert_eq!(authorize(Capability::Web, message, None), Err(Denied::NotAllowed));
+        }
+    }
+
+    #[test]
+    fn only_chrome_can_change_the_sidebar() {
+        let message = r#"{"cmd":"toolSidebar","tool":{"action":"show","visible":true}}"#;
+        assert!(authorize(Capability::Chrome, message, None).is_ok());
+        for source in [Capability::Web, Capability::Overlay, Capability::Bookmarks] {
+            assert_eq!(authorize(source, message, None), Err(Denied::NotAllowed));
         }
     }
 

@@ -341,6 +341,13 @@ impl Browser {
         let target = self.queries.remove(&event.tag);
         match event.answer {
             Answer::History { text, offset, mut entries } => {
+                if target == Some(QueryTarget::SidebarHistory) {
+                    if self.tools_drawer.as_deref() == Some("history") {
+                        self.sidebar_history = entries;
+                        self.chrome_dirty = true;
+                    }
+                    return;
+                }
                 let Some(QueryTarget::Page(tab, cap)) = target else { return };
                 for e in &mut entries {
                     e.favicon = e.favicon.take().map(|k| protocol::favicon_url(&k));
@@ -379,6 +386,12 @@ impl Browser {
                     self.chrome_dirty = true;
                 }
             },
+            Answer::BookmarkTrash(items) => {
+                if self.tools_drawer.as_deref() == Some("bookmarks") {
+                    self.sidebar_trash = items;
+                    self.chrome_dirty = true;
+                }
+            }
             Answer::BookmarkFolders(folders) => {
                 if self.bookmark_folders != folders { self.overlay.invalidate_bar(); }
                 self.bookmark_folders = folders.clone();
@@ -509,6 +522,7 @@ impl Browser {
             Answer::StatsReset => self.on_stats_reset(),
             Answer::Failed => {
                 let failed = json!({ "type": "readFailed" });
+                if self.tools_drawer.as_deref() == Some("downloads") { self.chrome_dirty = true; }
                 match target {
                     Some(QueryTarget::Page(tab, cap)) => self.send_to_page(tab, cap, &failed),
                     // The numbers of the statistics come without a tag.
@@ -591,15 +605,18 @@ impl Browser {
     // Downloads
     // ------------------------------------------------------------------
 
-    fn send_downloads_page(&self, tab: TabId, cap: Capability) {
+    pub(super) fn download_items(&self) -> Vec<serde_json::Value> {
         let model = self.downloads.borrow();
         let lang = &self.config.language;
         let session: Vec<serde_json::Value> = model.items().iter().map(|d| download_json(d, lang)).collect();
         let in_session: Vec<i64> = model.items().iter().filter_map(|d| d.db_id).collect();
         let stored: Vec<serde_json::Value> =
             self.stored_downloads.iter().filter(|r| !in_session.contains(&r.id)).map(record_json).collect();
-        let items: Vec<serde_json::Value> = session.into_iter().chain(stored).collect();
-        self.send_to_page(tab, cap, &json!({ "type": "downloads", "items": items }));
+        session.into_iter().chain(stored).collect()
+    }
+
+    fn send_downloads_page(&self, tab: TabId, cap: Capability) {
+        self.send_to_page(tab, cap, &json!({ "type": "downloads", "items": self.download_items() }));
     }
 
     /// Ask where to save a file, and go on with the answer.
@@ -1167,6 +1184,7 @@ impl Browser {
     /// Push download progress to open popovers and Downloads pages.
     pub(super) fn flush_downloads(&mut self) {
         self.downloads_dirty = false;
+        if self.tools_drawer.as_deref() == Some("downloads") { self.chrome_dirty = true; }
         self.windows.borrow_mut().set_downloads(self.number, self.downloads.borrow().active_count());
         self.overlay.data_changed(super::overlay::PanelKind::Downloads);
         let lang = &self.config.language;
@@ -1642,6 +1660,9 @@ impl Browser {
 
     pub(super) fn refresh_bookmarks(&mut self) {
         if self.is_private() { return; }
+        if self.tools_drawer.as_deref() == Some("bookmarks") {
+            self.query(QueryTarget::SidebarTrash, Query::BookmarkTrash);
+        }
         self.query(QueryTarget::BookmarkCache, Query::BookmarkSnapshot);
         for tab in self.tabs_showing(InternalPage::Bookmarks) {
             self.send_to_page(tab, Capability::Bookmarks, &json!({ "type": "bookmarksChanged" }));

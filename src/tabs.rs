@@ -425,6 +425,12 @@ impl TabManager {
         self.closed = VecDeque::new();
     }
 
+    pub(crate) fn discard_closed_at(&mut self, index: usize) {
+        if let Some(position) = self.closed.len().checked_sub(index.saturating_add(1)) {
+            self.closed.remove(position);
+        }
+    }
+
     pub fn closed_tabs(&self) -> &VecDeque<ClosedTab> {
         &self.closed
     }
@@ -435,6 +441,32 @@ impl TabManager {
 
     fn pinned_count(&self) -> usize {
         self.tabs.iter().filter(|t| t.pinned).count()
+    }
+
+    /// All spaces in this window draw from the same ID range. Views survive
+    /// switching spaces and their callbacks must not reach another tab.
+    pub(crate) fn follow_ids(&mut self, other: &Self) {
+        self.next_id = self.next_id.max(other.next_id);
+        self.next_group_id = self.next_group_id.max(other.next_group_id);
+    }
+
+    /// Move the tab itself, including its pin, drafts and history. It is not a
+    /// closed tab and must not enter the undo stack of the old space.
+    pub(crate) fn transfer_to(&mut self, id: TabId, target: &mut Self, now: Instant) -> Option<Activation> {
+        let index = self.index_of(id)?;
+        let next = self.next_after_closing(&[id]);
+        let mut tab = self.tabs.remove(index);
+        if let Some(group) = tab.group_id.take() { self.prune_empty_group(group); }
+        self.mru.retain(|&t| t != id);
+        if self.is_in_split(id) { self.split_view = None; }
+        if tab.state == TabState::Active { tab.state = TabState::Background; }
+        let pos = if tab.pinned { target.pinned_count() } else { target.len() };
+        target.tabs.insert(pos, tab);
+        target.follow_ids(self);
+        if target.active.is_none() { target.activate(id, now); }
+        if self.active != Some(id) { return None; }
+        self.active = None;
+        next.and_then(|next| self.activate(next, now))
     }
 
     /// An id that no tab has or gets.

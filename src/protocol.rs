@@ -268,6 +268,7 @@ const NEW_TAB_JS: Packed = packed!("ui/shared/newtab.js");
 const CHROME_HTML: Packed = packed!("ui/chrome/index.html");
 const CHROME_CSS: Packed = packed!("ui/chrome/styles.css");
 const CHROME_JS: Packed = packed!("ui/chrome/app.js");
+const TOOLS_JS: Packed = packed!("ui/chrome/tools.js");
 const PAGES_CSS: Packed = packed!("ui/pages/pages.css");
 const CHROME_NTP_JS: Packed = packed!("ui/chrome/ntp.js");
 const OVERLAY_HTML: Packed = packed!("ui/overlay/index.html");
@@ -432,9 +433,9 @@ fn asset(page: Option<InternalPage>, path: &str, lang: &str) -> Option<(Cow<'sta
         "/shared/tokens.css" => Some((TOKENS_CSS, CSS)),
         "/shared/motion.css" => Some((MOTION_CSS, CSS)),
         "/shared/menus.css" => Some((MENUS_CSS, CSS)),
-        "/shared/lists.js" => Some((LISTS_JS, JS)),
         "/shared/common.js" => Some((COMMON_JS, JS)),
         "/shared/newtab.js" => Some((NEW_TAB_JS, JS)),
+        "/shared/lists.js" => Some((LISTS_JS, JS)),
         _ => None,
     };
     if let Some((file, mime)) = shared {
@@ -446,6 +447,7 @@ fn asset(page: Option<InternalPage>, path: &str, lang: &str) -> Option<(Cow<'sta
         (InternalPage::Chrome, "/styles.css") => Some((CHROME_CSS, CSS)),
         (InternalPage::Chrome, "/app.js") => Some((CHROME_JS, JS)),
         (InternalPage::Chrome, "/menu.js") => Some((OVERLAY_JS, JS)),
+        (InternalPage::Chrome, "/tools.js") => Some((TOOLS_JS, JS)),
         (InternalPage::Chrome, "/ntp.js") => Some((CHROME_NTP_JS, JS)),
         (InternalPage::Overlay, "/" | "/index.html") => Some((OVERLAY_HTML, HTML)),
         (InternalPage::Overlay, "/overlay.css") => Some((OVERLAY_CSS, CSS)),
@@ -791,6 +793,7 @@ mod tests {
         for (name, body) in [
             ("chrome/index.html", CHROME_HTML),
             ("chrome/app.js", CHROME_JS),
+            ("chrome/tools.js", TOOLS_JS),
             ("chrome/ntp.js", CHROME_NTP_JS),
             ("overlay/index.html", OVERLAY_HTML),
             ("overlay/overlay.js", OVERLAY_JS),

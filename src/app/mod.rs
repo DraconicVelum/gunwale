@@ -19,6 +19,7 @@
 //! * `windows.rs` — what several normal windows have in common.
 
 mod lists;
+mod library;
 mod overlay;
 mod pages;
 mod render;
@@ -26,8 +27,10 @@ mod timemachine;
 mod titles;
 mod updates;
 mod windows;
+pub(crate) mod tools;
 mod webapps;
 mod workspaces;
+mod spaces;
 
 use std::cell::{Cell, RefCell};
 use std::collections::hash_map::RandomState;
@@ -296,6 +299,7 @@ pub struct MigrationPayload {
 /// thread, updater, migration worker, and menus.
 #[derive(Debug, Clone)]
 pub enum UserEvent {
+    ToolBadge { window: WindowId, id: String, unread: bool },
     Ipc {
         window: WindowId,
         source: Source,
@@ -483,6 +487,8 @@ enum QueryTarget {
     Suggest,
     /// Full bookmark list (bookmarks bar, star state).
     BookmarkCache,
+    SidebarHistory,
+    SidebarTrash,
     /// Recent stored downloads for the Downloads popover.
     DownloadsPopover,
     Startup,
@@ -645,6 +651,14 @@ pub struct Browser {
     pending_clipboard_clear: Option<(Instant, String)>,
     /// The workspace that this window was opened from or saved as.
     workspace: Option<String>,
+    tools_drawer: Option<String>,
+    sidebar_history: Vec<crate::storage::HistoryEntry>,
+    sidebar_trash: Vec<crate::storage::TrashEntry>,
+    preview_width: Option<u32>,
+    space_id: u64,
+    edit_space_id: Option<i64>,
+    spaces: std::collections::BTreeMap<u64, TabManager>,
+    tool_badges: std::collections::BTreeSet<String>,
     /// The site that this window is for.
     app: Option<WebApp>,
     full_screen: FullScreen,
@@ -928,6 +942,8 @@ impl Browser {
             chrome_height: look.chrome_height_for(is_new_tab(&first_url)),
             sidebar_side: sidebar_side_for(look.layout),
             sidebar_width: look.sidebar_width_px(),
+            tool_width: 0,
+            tool_pinned: false,
             drawer: 0,
             fullscreen: false,
             alone: false,
@@ -1083,6 +1099,7 @@ impl Browser {
             String::new()
         };
         let maximized = maximized || views.is_maximized();
+        views.tool_notifications(config.tools.notifications);
 
         let mut browser = Self {
             views,
@@ -1154,6 +1171,14 @@ impl Browser {
             split_bar_drag: false,
             pending_clipboard_clear: None,
             workspace: None,
+            tools_drawer: None,
+            sidebar_history: Vec::new(),
+            sidebar_trash: Vec::new(),
+            preview_width: None,
+            space_id: 0,
+            edit_space_id: None,
+            spaces: Default::default(),
+            tool_badges: Default::default(),
             app,
             full_screen: FullScreen::default(),
             maximized,
@@ -1427,6 +1452,7 @@ impl Browser {
                 // An update asked for these tabs once: write the file again without that request.
                 self.session_dirty |= session.restart;
                 self.open_windows(std::mem::take(&mut session.windows));
+                self.restore_spaces(&mut session);
                 self.workspace = session.workspace.take();
                 let active = reopen_tabs(&mut self.tabs, &session, now);
                 translate_titles(&mut self.tabs, &self.config.language);
@@ -1457,7 +1483,15 @@ impl Browser {
             chrome_height: look.chrome_height_for(expanded),
             sidebar_side: sidebar_side_for(look.layout),
             sidebar_width: look.sidebar_width_px(),
+            tool_width: if self.is_normal() && cfg!(windows) && self.config.tools.visible && !self.full_screen.is_on() {
+                let extra = if self.views.tool_site().is_some() || self.tools_drawer.is_some() {
+                    let available = (self.views.window_size().0 as u32).saturating_sub(320);
+                    self.preview_width.unwrap_or(self.config.tools.width).clamp(240, 1500).min(available)
+                } else { 0 };
+                46 + extra
+            } else { 0 },
             drawer: self.drawer_px(Instant::now()),
+            tool_pinned: self.config.tools.pinned,
             fullscreen: self.full_screen.is_on(),
             alone: self.full_screen.page().is_some(),
             expanded,
@@ -1809,6 +1843,10 @@ impl Browser {
         self.leave_page_full_screen(Some(act.current));
         self.hide_overlay();
         self.opened_behind = None;
+        if !self.config.tools.pinned && (self.views.tool_site().is_some() || self.tools_drawer.is_some()) {
+            self.views.close_tool_site();
+            self.tools_drawer = None;
+        }
         let stay_in_split = self.tabs.split_view().is_some_and(|sv| sv.primary == act.current || sv.secondary == act.current);
         let mut previous: Vec<TabId> = Vec::new();
         if !stay_in_split
@@ -2145,7 +2183,7 @@ impl Browser {
             self.open_tab(&InternalPage::Downloads.display_url(), Placement::End);
         }
         if self.tabs.len() == 1 {
-            if ends_window {
+            if ends_window && self.spaces.values().all(TabManager::is_empty) {
                 self.exit_requested = true;
                 return;
             }
@@ -2915,11 +2953,27 @@ impl Browser {
     pub fn handle_user_event(&mut self, event: UserEvent) {
         match event {
             UserEvent::Ipc { source, url, body, .. } => self.on_ipc(source, &url, &body),
+            UserEvent::ToolBadge { id, unread, .. } => {
+                if unread && self.config.tools.notifications { self.tool_badges.insert(id); }
+                else { self.tool_badges.remove(&id); }
+                self.chrome_dirty = true;
+            }
             // A view that is gone can still have something in the queue: it is not about the page of now.
             UserEvent::TitleChanged { tab, view, .. } | UserEvent::PageLoad { tab, view, .. }
                 if !self.views.is_current(tab, view) => {}
-            UserEvent::TitleChanged { tab, title, .. } => self.on_title(tab, &title),
-            UserEvent::PageLoad { tab, finished, url, .. } => self.on_page_load(tab, finished, &url),
+            UserEvent::TitleChanged { tab, title, .. } => {
+                if let Some(tabs) = self.spaces.values_mut().find(|tabs| tabs.get(tab).is_some()) {
+                    tabs.set_title(tab, &title);
+                    self.session_dirty = true;
+                } else { self.on_title(tab, &title); }
+            }
+            UserEvent::PageLoad { tab, finished, url, .. } => {
+                if let Some(tabs) = self.spaces.values_mut().find(|tabs| tabs.get(tab).is_some()) {
+                    if navigation::normalize_url(&url).is_some() { tabs.set_url(tab, &navigation::without_credentials(&url)); }
+                    tabs.set_loading(tab, !finished);
+                    self.session_dirty = true;
+                } else { self.on_page_load(tab, finished, &url); }
+            }
             UserEvent::TimeMachine { event, .. } => self.on_machine(event),
             UserEvent::News { news, .. } => self.on_news(news),
             UserEvent::OpenWindow { .. } => {} // main.rs opens it.
@@ -4198,6 +4252,7 @@ impl Browser {
             IpcMessage::Home => self.go_home(),
             IpcMessage::RecordShortcut { on } => keys::record(on),
             IpcMessage::OpenSettings => self.open_internal(InternalPage::Settings),
+            IpcMessage::ToolSidebar { tool } => self.tool_action(tool),
             IpcMessage::SleepInactiveTabs => {
                 self.sleep_inactive_now();
                 if let Some(id) = source_tab {
@@ -4819,7 +4874,19 @@ impl Browser {
         }));
         if !self.is_private() {
             items.push(serde_json::json!({ "type": "separator" }));
-            items.push(self.workspaces_row());
+            if self.is_normal() && cfg!(windows) {
+                let targets = self.config.tools.spaces.iter().filter(|s| s.id != self.space_id)
+                    .map(|s| serde_json::json!({
+                        "label": self.space_name(s),
+                        "action": "moveToSpace", "value": s.id.to_string(), "tabId": id,
+                    })).collect::<Vec<_>>();
+                items.push(serde_json::json!({
+                    "label": i18n::t(lang, "contextMenu.moveToSpace"),
+                    "submenu": targets, "disabled": targets.is_empty()
+                }));
+            } else {
+                items.push(self.workspaces_row());
+            }
             items.extend(self.web_apps_row().map(|mut row| {
                 row["tabId"] = id.into();
                 row
@@ -5146,9 +5213,18 @@ impl Browser {
         self.hide_overlay();
         // The menu had the keyboard: give it back before the action, which may move it elsewhere.
         self.focus_active();
+        if action.starts_with("library") {
+            self.library_action(action, value.as_deref(), url.as_deref());
+            return;
+        }
         match action {
             "saveSnapshot" => self.save_active_tab(true),
             "showSnapshots" => self.show_in_machine(None, false),
+            "moveToSpace" => {
+                if let (Some(tab), Some(space)) = (tab_id, value.as_deref().and_then(|v| v.parse().ok())) {
+                    self.move_to_space(tab, space);
+                }
+            }
             "workspaces" => self.show_workspaces(false),
             "webApps" => {
                 self.select_tab(tab_id);
@@ -5706,7 +5782,12 @@ impl Browser {
         if next.appearance.follows_system() && !self.config.appearance.follows_system() {
             self.system_dark = platform::system_prefers_dark();
         }
-        let relayout = next.appearance.chrome_height() != self.config.appearance.chrome_height()
+        let tool_visibility_changed = next.tools.visible != self.config.tools.visible;
+        let notifications_changed = next.tools.notifications != self.config.tools.notifications;
+        let relayout = tool_visibility_changed
+            || next.tools.width != self.config.tools.width
+            || next.tools.pinned != self.config.tools.pinned
+            || next.appearance.chrome_height() != self.config.appearance.chrome_height()
             || next.appearance.layout != self.config.appearance.layout
             || next.appearance.sidebar_width_px() != self.config.appearance.sidebar_width_px()
             || next.appearance.bookmarks_bar_mode != self.config.appearance.bookmarks_bar_mode;
@@ -5809,6 +5890,15 @@ impl Browser {
         }
         if filters_changed {
             self.views.engine().refresh_filters();
+        }
+        if notifications_changed {
+            self.views.tool_notifications(self.config.tools.notifications);
+            if !self.config.tools.notifications { self.tool_badges.clear(); }
+        }
+        if tool_visibility_changed && !self.config.tools.visible {
+            self.views.clear_tool_sites();
+            self.tools_drawer = None;
+            self.preview_width = None;
         }
         if relayout {
             self.hide_overlay();

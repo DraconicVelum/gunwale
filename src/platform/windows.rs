@@ -1041,6 +1041,28 @@ thread_local! {
     static LAST_BLOCK_3P_COOKIES: Cell<Option<bool>> = const { Cell::new(None) };
 }
 
+pub fn tool_permissions(view: &WebView, notifications: Rc<Cell<bool>>, refuse: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+    let handler = PermissionRequestedEventHandler::create(Box::new(move |_, args| {
+        let Some(args) = args else { return Ok(()) };
+        let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
+        unsafe {
+            args.PermissionKind(&mut kind)?;
+            if refuse.load(std::sync::atomic::Ordering::Relaxed)
+                || (kind == COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS && !notifications.get())
+            {
+                args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?;
+                if let Ok(args) = args.cast::<ICoreWebView2PermissionRequestedEventArgs3>() {
+                    let _ = args.SetSavesInProfile(false);
+                }
+            }
+        }
+        Ok(())
+    }));
+    let mut token = 0;
+    // SAFETY: this WebView and the handler belong to the same UI thread.
+    unsafe { let _ = view.webview().add_PermissionRequested(&handler, &mut token); }
+}
+
 pub fn configure_builder(builder: WebViewBuilder<'_>, options: EngineOptions) -> WebViewBuilder<'_> {
     if !options.is_chrome {
         LAST_BLOCK_3P_COOKIES.with(|c| c.set(Some(options.block_third_party_cookies)));

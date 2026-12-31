@@ -112,6 +112,7 @@ impl Browser {
         }
         let mut session = session_of(&self.tabs, self.restarting, self.maximized);
         session.workspace.clone_from(&self.workspace);
+        self.save_spaces(&mut session);
         self.windows.borrow_mut().show(self.number, session);
     }
 

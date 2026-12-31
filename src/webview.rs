@@ -98,6 +98,8 @@ pub struct Layout {
     pub chrome_height: u32,
     pub sidebar_side: SidebarSide,
     pub sidebar_width: u32,
+    pub tool_width: u32,
+    pub tool_pinned: bool,
     /// How much the narrow sidebar is open over the page (see `drawer`), in physical pixels.
     pub drawer: u32,
     pub fullscreen: bool,
@@ -123,17 +125,23 @@ impl Layout {
         }
     }
 
+    fn tool_px(&self, window: &Window) -> u32 {
+        if self.fullscreen { return 0; }
+        let reserved = if self.tool_pinned { self.tool_width } else { self.tool_width.min(46) };
+        (reserved as f64 * window.scale_factor()).round() as u32
+    }
+
     /// Where the page starts, in physical pixels: `side` is the sidebar.
     fn content_x(&self, side: u32) -> i32 {
         if self.sidebar_side == SidebarSide::Left { side as i32 } else { 0 }
     }
 
     /// The part of the window that the open sidebar takes from the pages, from left to right.
-    fn drawer_span(&self, window: u32, side: u32) -> (i32, i32) {
+    fn drawer_span(&self, window: u32, side: u32, tool: u32) -> (i32, i32) {
         let (window, side, drawer) = (window as i32, side as i32, self.drawer as i32);
         match self.sidebar_side {
             _ if side == 0 || drawer == 0 => (0, 0),
-            SidebarSide::Left => (side, (side + drawer).min(window)),
+            SidebarSide::Left => (side + tool as i32, (side + tool as i32 + drawer).min(window)),
             SidebarSide::Right => ((window - side - drawer).max(0), window - side),
             SidebarSide::None => (0, 0),
         }
@@ -309,7 +317,11 @@ pub struct Views {
     tidy_at: Option<Instant>,
     chrome_bounds: Cell<Rect>,
     /// The part of the window that the open sidebar covers, from left to right.
+    tool_site: Option<(String, String, WebView)>,
+    tool_background: HashMap<String, (String, WebView)>,
+    tool_notifications: Rc<Cell<bool>>,
     drawer: Cell<(i32, i32)>,
+    tool_cover: Cell<u32>,
     /// The line and the shadow where it ends, while it is open.
     drawer_edge: RefCell<Option<platform::DrawerEdge>>,
     text_color: (u8, u8, u8),
@@ -673,7 +685,11 @@ impl Views {
             used_until: 0,
             tidy_at: Some(Instant::now() + TIDY_AFTER_START),
             chrome_bounds: Cell::default(),
+            tool_site: None,
+            tool_background: HashMap::new(),
+            tool_notifications: Rc::new(Cell::new(true)),
             drawer: Cell::default(),
+            tool_cover: Cell::default(),
             drawer_edge: RefCell::default(),
             text_color: WindowThemeColors::default().text,
             chrome_shown: true,
@@ -1196,6 +1212,9 @@ impl Views {
     fn cut(&self, t: &TabView) {
         let (position, size) = (t.bounds.get().position.to_physical::<i32>(1.0), t.bounds.get().size.to_physical::<u32>(1.0));
         let (left, right) = drawer::covered(position.x, size.width, self.drawer.get());
+        // A floating panel covers pixels without changing the page viewport.
+        let overlap = (self.tool_cover.get() as i32 - position.x).max(0) as u32;
+        let left = left.max(overlap.min(size.width.saturating_sub(right)));
         let cut = if left + right == 0 {
             platform::Cut::default()
         } else {
@@ -1209,7 +1228,7 @@ impl Views {
     /// The sidebar opens or closes over the pages, a little with each picture.
     pub fn slide_drawer(&self, layout: Layout) {
         let (w, _, _, side) = physical_layout(&self.window, layout);
-        let span = layout.drawer_span(w, side);
+        let span = layout.drawer_span(w, side, layout.tool_px(&self.window));
         if self.drawer.replace(span) == span {
             return;
         }
@@ -1330,8 +1349,9 @@ impl Views {
         let gap = split_gap(&self.window);
         Some(match sv.orientation {
             SplitOrientation::Horizontal => {
-                let start = if layout.sidebar_side == SidebarSide::Left { side } else { 0 };
-                split_ratio_at(x, start, w - side, gap)
+                let tool = layout.tool_px(&self.window);
+                let start = layout.content_x(side) as u32 + tool;
+                split_ratio_at(x, start, w.saturating_sub(side + tool), gap)
             }
             SplitOrientation::Vertical => split_ratio_at(y, top, h.saturating_sub(top), gap),
         })
@@ -1385,6 +1405,18 @@ impl Views {
             self.chrome_shown = show_chrome;
         }
         let rect = content_rect(&self.window, layout);
+        if let Some((_, _, view)) = &self.tool_site {
+            let width = layout.tool_width.saturating_sub(46);
+            let visible = width > 0 && !layout.fullscreen;
+            if visible {
+                let height = (self.window_size().1 - 46.0).max(1.0);
+                let _ = view.set_bounds(Rect {
+                    position: tao::dpi::LogicalPosition::new(46.0, 46.0).into(),
+                    size: tao::dpi::LogicalSize::new((width as f64 - 9.0).max(1.0), height).into(),
+                });
+            }
+            let _ = view.set_visible(visible);
+        }
         let active_split = if !layout.expanded && !layout.alone {
             self.split.filter(|sv| self.tabs.contains_key(&sv.primary) && self.tabs.contains_key(&sv.secondary))
         } else {
@@ -1408,7 +1440,10 @@ impl Views {
             }
         }
         let (w, _, _, side) = physical_layout(&self.window, layout);
-        self.drawer.set(layout.drawer_span(w, side));
+        self.drawer.set(layout.drawer_span(w, side, layout.tool_px(&self.window)));
+        self.tool_cover.set(if layout.tool_pinned { 0 } else {
+            (layout.tool_width as f64 * self.window.scale_factor()).round() as u32
+        });
         self.tabs.values().filter(|t| t.shown.get()).for_each(|t| self.cut(t));
         // Its height is another one after a change of the window.
         self.drawer_edge.take();
@@ -1430,6 +1465,82 @@ impl Views {
     }
 
     /// Window size in logical pixels.
+    pub fn tool_site(&self) -> Option<(&str, &str)> {
+        self.tool_site.as_ref().map(|(id, name, _)| (id.as_str(), name.as_str()))
+    }
+
+    pub fn tool_address(&self) -> Option<String> {
+        self.tool_site.as_ref()?.2.url().ok().filter(|url| crate::app::tools::origin(url).is_some())
+    }
+
+    pub fn close_tool_site(&mut self) {
+        if let Some((id, title, view)) = self.tool_site.take()
+            && self.tool_notifications.get()
+            && matches!(id.as_str(), "messenger" | "whatsapp" | "discord" | "telegram" | "slack" | "teams")
+        {
+            let _ = view.set_visible(false);
+            self.tool_background.insert(id, (title, view));
+        }
+    }
+
+    pub fn clear_tool_sites(&mut self) {
+        self.tool_background.clear();
+        self.tool_site.take();
+    }
+
+    pub fn tool_notifications(&mut self, on: bool) {
+        self.tool_notifications.set(on);
+        if !on { self.tool_background.clear(); }
+    }
+
+    pub fn reload_tool_site(&self) {
+        if let Some((_, _, view)) = &self.tool_site { let _ = view.reload(); }
+    }
+
+    pub fn open_tool_site(&mut self, id: String, title: String, url: &str, privacy: &crate::privacy::PrivacySettings) -> Result<(), ViewError> {
+        self.close_tool_site();
+        if let Some((_, view)) = self.tool_background.remove(&id) {
+            self.tool_site = Some((id, title, view));
+            return Ok(());
+        }
+        let options = EngineOptions {
+            switches: self.switches, is_chrome: false, is_private: false,
+            dark_pages: self.dark_pages, remember_forms: false,
+            block_third_party_cookies: privacy.block_third_party_cookies,
+            block_webgl: privacy.is_webgl_blocked(crate::navigation::host_of(url).as_deref()),
+            webrtc_ip_protection: privacy.webrtc_ip_protection, site_databases: true,
+        };
+        let mut context = self.context.borrow_mut();
+        let proxy = self.proxy.clone();
+        let window = self.window_id;
+        let key = id.clone();
+        let notifications = self.tool_notifications.clone();
+        let builder = WebViewBuilder::new_with_web_context(&mut context)
+            .with_url(url)
+            .with_visible(false)
+            .with_document_title_changed_handler(move |title| {
+                let unread = title.strip_prefix('(').and_then(|s| s.split_once(')'))
+                    .and_then(|(count, _)| count.parse::<u32>().ok()).is_some_and(|count| count > 0);
+                if notifications.get() {
+                    let _ = proxy.send_event(UserEvent::ToolBadge { window, id: key.clone(), unread });
+                }
+            })
+            .with_navigation_handler(|url| crate::app::tools::origin(&url).is_some() && !protocol::is_internal(&url))
+            .with_new_window_req_handler(|_, _| NewWindowResponse::Deny);
+        let builder = platform::share_engine(builder, &self.chrome);
+        let builder = platform::configure_builder(builder, options);
+        #[cfg(windows)]
+        let builder = {
+            use wry::WebViewBuilderExtWindows;
+            builder.with_profile_name("sidebar")
+        };
+        let view = self.host.build(&self.window, builder)?;
+        #[cfg(windows)]
+        platform::tool_permissions(&view, self.tool_notifications.clone(), self.refuse_permissions.clone());
+        self.tool_site = Some((id, title, view));
+        Ok(())
+    }
+
     pub fn window_size(&self) -> (f64, f64) {
         window_logical_size(&self.window)
     }
@@ -1825,15 +1936,15 @@ fn physical_layout(window: &Window, layout: Layout) -> (u32, u32, u32, u32) {
 
 fn chrome_rect(window: &Window, layout: Layout) -> Rect {
     let (w, h, top, side) = physical_layout(window, layout);
-    let height = if layout.expanded || layout.covered || side > 0 { h } else { top.max(1) };
+    let height = if layout.expanded || layout.covered || side > 0 || layout.tool_width > 0 { h } else { top.max(1) };
     Rect { position: PhysicalPosition::new(0, 0).into(), size: PhysicalSize::new(w, height).into() }
 }
 
 fn content_rect(window: &Window, layout: Layout) -> Rect {
     let (w, h, top, side) = physical_layout(window, layout);
     Rect {
-        position: PhysicalPosition::new(layout.content_x(side), top as i32).into(),
-        size: PhysicalSize::new((w - side).max(1), (h - top).max(1)).into(),
+        position: PhysicalPosition::new(layout.content_x(side) + layout.tool_px(window) as i32, top as i32).into(),
+        size: PhysicalSize::new(w.saturating_sub(side + layout.tool_px(window)).max(1), (h - top).max(1)).into(),
     }
 }
 
@@ -1853,8 +1964,8 @@ fn split_ratio_at(pos: f64, start: u32, length: u32, gap: u32) -> f32 {
 fn split_rects(window: &Window, layout: Layout, sv: SplitView) -> (Rect, Rect) {
     let (w, h, top, side) = physical_layout(window, layout);
     let gap = split_gap(window);
-    let x0 = layout.content_x(side);
-    let cw = (w - side).max(2);
+    let x0 = layout.content_x(side) + layout.tool_px(window) as i32;
+    let cw = w.saturating_sub(side + layout.tool_px(window)).max(2);
     let ch = (h - top).max(2);
     let ratio = f64::from(sv.ratio.clamp(0.25, 0.75));
     match sv.orientation {
@@ -1916,6 +2027,8 @@ mod tests {
             chrome_height: 44,
             sidebar_side,
             sidebar_width: 48,
+            tool_width: 0,
+            tool_pinned: false,
             drawer,
             fullscreen: false,
             alone: false,
@@ -1926,11 +2039,11 @@ mod tests {
             assert_eq!(layout(SidebarSide::Left, drawer).content_x(48), 48);
             assert_eq!(layout(SidebarSide::Right, drawer).content_x(48), 0);
         }
-        assert_eq!(layout(SidebarSide::Left, 176).drawer_span(1000, 48), (48, 224));
-        assert_eq!(layout(SidebarSide::Right, 176).drawer_span(1000, 48), (776, 952));
-        assert_eq!(layout(SidebarSide::Left, 0).drawer_span(1000, 48), (0, 0));
-        assert_eq!(layout(SidebarSide::Left, 176).drawer_span(1000, 0), (0, 0), "full screen has no sidebar");
-        assert_eq!(layout(SidebarSide::Right, 176).drawer_span(150, 48), (0, 102), "a very narrow window");
+        assert_eq!(layout(SidebarSide::Left, 176).drawer_span(1000, 48, 0), (48, 224));
+        assert_eq!(layout(SidebarSide::Right, 176).drawer_span(1000, 48, 0), (776, 952));
+        assert_eq!(layout(SidebarSide::Left, 0).drawer_span(1000, 48, 0), (0, 0));
+        assert_eq!(layout(SidebarSide::Left, 176).drawer_span(1000, 0, 0), (0, 0), "full screen has no sidebar");
+        assert_eq!(layout(SidebarSide::Right, 176).drawer_span(150, 48, 0), (0, 102), "a very narrow window");
     }
 
     #[test]
@@ -2039,12 +2152,12 @@ mod tests {
     #[test]
     fn fullscreen_layout_hides_chrome() {
         assert_eq!(
-            Layout { chrome_height: 82, sidebar_side: SidebarSide::None, sidebar_width: 0, drawer: 0, fullscreen: true, alone: false, expanded: false, covered: false }
+            Layout { chrome_height: 82, sidebar_side: SidebarSide::None, sidebar_width: 0, tool_width: 0, tool_pinned: false, drawer: 0, fullscreen: true, alone: false, expanded: false, covered: false }
                 .content_top(),
             0
         );
         assert_eq!(
-            Layout { chrome_height: 82, sidebar_side: SidebarSide::None, sidebar_width: 0, drawer: 0, fullscreen: false, alone: false, expanded: false, covered: false }
+            Layout { chrome_height: 82, sidebar_side: SidebarSide::None, sidebar_width: 0, tool_width: 0, tool_pinned: false, drawer: 0, fullscreen: false, alone: false, expanded: false, covered: false }
                 .content_top(),
             82
         );

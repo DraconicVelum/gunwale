@@ -93,7 +93,7 @@ pub(super) struct OverlayState {
     tab_search_query: String,
     /// The bookmark of the bar whose menu opened last, and where: its popover opens there too. None
     /// for the star, which is about the page on screen.
-    bar_bookmark: Option<(String, f64, f64)>,
+    pub(super) bar_bookmark: Option<(String, f64, f64)>,
     /// The menu open last, when it was one of the bookmarks bar: which folder, or `None` for the rest
     /// of the bar.
     bar_menu: Option<Option<i64>>,
@@ -1075,20 +1075,7 @@ impl Browser {
         match (act, folder) {
             (FolderAct::OpenAll, Some(id)) if self.sites_in_folder(id).len() <= OPEN_AT_ONCE => self.open_folder(id),
             (FolderAct::OpenAll | FolderAct::Menu, Some(id)) => {
-                let text = |key| crate::i18n::t(&self.config.language, key);
-                let count = self.sites_in_folder(id).len();
-                let items = json!([
-                    {
-                        "label": text("contextMenu.openAll").replace("{count}", &count.to_string()),
-                        "action": "openFolder",
-                        "value": id.to_string(),
-                        "disabled": count == 0,
-                    },
-                    { "type": "separator" },
-                    self.folder_palette(id),
-                    { "label": text("contextMenu.manageBookmarks"), "action": "manageBookmarks" },
-                ]);
-                self.show_context_menu(x, y, items);
+                self.library_menu(Some(id), None, None, x, y);
             }
             _ => {
                 if self.overlay.bar_menu == Some(folder) {

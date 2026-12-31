@@ -151,6 +151,7 @@ mod asset_minify {
         "ui/shared/newtab.js",
         "ui/shared/link_preview.js",
         "ui/chrome/app.js",
+        "ui/chrome/tools.js",
         "ui/chrome/ntp.js",
         "ui/overlay/overlay.js",
         "ui/pages/lists.js",

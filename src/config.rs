@@ -1292,6 +1292,7 @@ pub struct Config {
     /// site that needs them fails without saying why.
     pub site_databases: bool,
     pub appearance: Appearance,
+    pub tools: crate::app::tools::Tools,
     pub new_tab: NewTabPrefs,
     pub performance: Performance,
     pub search: Search,
@@ -1321,6 +1322,7 @@ impl Default for Config {
             default_zoom: 100,
             site_databases: true,
             appearance: Appearance::default(),
+            tools: Default::default(),
             new_tab: NewTabPrefs::default(),
             performance: Performance::default(),
             search: Search::default(),
@@ -1523,6 +1525,10 @@ pub struct SessionSplit {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Session {
+    #[serde(deserialize_with = "known", skip_serializing_if = "Option::is_none")]
+    pub space_id: Option<u64>,
+    #[serde(deserialize_with = "each_known", skip_serializing_if = "Vec::is_empty")]
+    pub spaces: Vec<Session>,
     #[serde(deserialize_with = "each_known")]
     pub tabs: Vec<SessionTab>,
     #[serde(deserialize_with = "known")]
@@ -2525,6 +2531,8 @@ mod tests {
         let path = dir.path().join(SESSION_FILE);
         let s = Session {
             split: Some(SessionSplit { primary: 0, secondary: 1, ratio: 0.4, orientation: SplitOrientation::Vertical }),
+            space_id: Some(1),
+            spaces: vec![Session { space_id: Some(2), ..Default::default() }],
             tabs: vec![
                 SessionTab {
                     url: "https://a.com/".into(),
