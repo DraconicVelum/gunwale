@@ -28,6 +28,7 @@ pub const LOCALES: &[(&str, &str, Packed)] = &[
     ("fr", "Français", packed!("ui/locales/fr.json")),
     ("ru", "Русский", packed!("ui/locales/ru.json")),
     ("tr", "Türkçe", packed!("ui/locales/tr.json")),
+    ("hi", "हिन्दी", packed!("ui/locales/hi.json")),
 ];
 
 pub const DEFAULT_LANGUAGE: &str = "en";
@@ -310,6 +311,7 @@ mod tests {
             ("fr", "Français", "Fermer l’onglet"),
             ("ru", "Русский", "Закрыть вкладку"),
             ("tr", "Türkçe", "Sekmeyi kapat"),
+            ("hi", "हिन्दी", "टैब बंद करें"),
         ] {
             assert_eq!(normalize_language(&code.to_lowercase()), code);
             assert_eq!(language_name(code), name);

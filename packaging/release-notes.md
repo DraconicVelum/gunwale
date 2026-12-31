@@ -206,3 +206,13 @@ Get-FileHash -Algorithm SHA256 .\gunwale-v1.0.0-beta.8-windows-x64-setup.exe
 - **Kişiselleştirme:** 18 tema, yoğunluk, işaretçiyle açılan kenar çubuğu, değiştirebildiğiniz kısayollar, anahtar sözcüklü arama motorları ve hepsini taşıyan tek bir dosya.
 - **Windows’ta boştayken daha az RAM ve tam ekran:** son kullanımdan 20 saniye sonra tarayıcı o an gerekmeyen belleği Windows’a geri verir ve tam ekran videolar ekranın tamamını kaplar.
 -->
+
+<!-- hi
+**Gunwale 1.0-b8** कीबोर्ड शॉर्टकट से लेकर नए टैब पेज तक आपके हिसाब से ढलता है। Windows पर यह एडमिन की अनुमति माँगे बिना इंस्टॉल और अनइंस्टॉल होता है। सौ से ज़्यादा गड़बड़ियाँ भी ठीक की गई हैं।
+
+- **टाइम मशीन:** आपके देखे पेजों की कॉपी केवल आपके कंप्यूटर पर रखती है, ताकि आप देख सकें कि क्या बदला, बिना इंटरनेट के पढ़ सकें और टेक्स्ट, तस्वीरें और टैब के सत्र वापस पा सकें।
+- **Windows पर Netflix, YouTube और Google:** सुरक्षा वाली फ़िल्में चलती हैं, YouTube वीडियो के विज्ञापन रोके जाते हैं और हमारी एक सुरक्षा के कारण Google अब निजी विंडो में साइन इन मना नहीं करता।
+- **Windows पर डाउनलोड और कॉल:** फ़ाइल अब 0 B पर अटकी नहीं रहती, और वॉइस व वीडियो कॉल डिफ़ॉल्ट सेटिंग के साथ जुड़ती हैं।
+- **अपने हिसाब से:** 18 थीम, घनत्व, पॉइंटर से खुलने वाली साइडबार, बदले जा सकने वाले शॉर्टकट, कीवर्ड वाले खोज इंजन और सब कुछ साथ ले जाने के लिए एक फ़ाइल।
+- **Windows पर खाली बैठे कम RAM और फ़ुल स्क्रीन:** आख़िरी इस्तेमाल के 20 सेकंड बाद ब्राउज़र वह मेमोरी Windows को लौटा देता है जिसकी उस समय ज़रूरत नहीं, और फ़ुल स्क्रीन वीडियो पूरी स्क्रीन भरते हैं।
+-->

@@ -159,6 +159,7 @@
       { code: "fr", name: "Français" },
       { code: "ru", name: "Русский" },
       { code: "tr", name: "Türkçe" },
+      { code: "hi", name: "हिन्दी" },
     ];
   }
 
@@ -230,11 +231,17 @@
     var bands = {
       fr: [[0, 0, 7, 14, "#27408b"], [6.67, 0, 6.66, 14, "#f4f6fa"], [13.33, 0, 6.67, 14, "#d63b47"]],
       ru: [[0, 0, 20, 4.67, "#f4f6fa"], [0, 4.67, 20, 4.66, "#2a55b0"], [0, 9.33, 20, 4.67, "#d63b47"]],
+      hi: [[0, 0, 20, 4.67, "#f08a2e"], [0, 4.67, 20, 4.66, "#f4f6fa"], [0, 9.33, 20, 4.67, "#1b8a3e"]],
     }[code];
     if (bands) {
       bands.forEach(function (b) {
         svg.appendChild(svgEl("rect", { x: b[0], y: b[1], width: b[2], height: b[3], fill: b[4] }));
       });
+      // The wheel in the middle of the Indian flag.
+      if (code === "hi") {
+        svg.appendChild(svgEl("circle", { cx: 10, cy: 7, r: 1.7, fill: "none", stroke: "#1f3c88", "stroke-width": "0.7" }));
+        svg.appendChild(svgEl("circle", { cx: 10, cy: 7, r: 0.45, fill: "#1f3c88" }));
+      }
       return svg;
     }
 

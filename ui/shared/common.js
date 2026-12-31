@@ -39,7 +39,8 @@
   // ("Загрузок: 3").
   function plural(key, count, vars) {
     var all = Object.assign({ count: count }, vars || {});
-    var one = count === 1 || (count === 0 && META.language === "fr");
+    // French and Hindi use the form of one for zero too.
+    var one = count === 1 || (count === 0 && /^(fr|hi)$/.test(META.language));
     return t(key + (one ? "One" : "Other"), all);
   }
 

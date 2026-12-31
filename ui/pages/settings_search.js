@@ -8,7 +8,7 @@
 
   // Accents, case, "ё", ligatures and repeated spaces make no difference. "й" is a letter
   // of its own, not an "и" with an accent. The Turkish "ı" is found with "i", which is what
-  // other keyboards type.
+  // other keyboards type. The signs of Hindi vowels are not accents and stay.
   function normalize(text) {
     return String(text)
       .normalize("NFD")

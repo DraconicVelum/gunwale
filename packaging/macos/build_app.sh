@@ -212,6 +212,7 @@ usage_texts pt-BR "Os sites que você permitir podem usar a câmera." "Os sites 
 usage_texts fr "Les sites que vous autorisez peuvent utiliser la caméra." "Les sites que vous autorisez peuvent utiliser le micro."
 usage_texts ru "Сайты, которым вы разрешите, смогут использовать камеру." "Сайты, которым вы разрешите, смогут использовать микрофон."
 usage_texts tr "İzin verdiğiniz web siteleri kamerayı kullanabilir." "İzin verdiğiniz web siteleri mikrofonu kullanabilir."
+usage_texts hi "जिन वेबसाइटों को आप अनुमति दें वे कैमरा इस्तेमाल कर सकती हैं।" "जिन वेबसाइटों को आप अनुमति दें वे माइक्रोफ़ोन इस्तेमाल कर सकती हैं।"
 
 # Ad-hoc sign on macOS so Apple Silicon binaries launch cleanly
 if command -v codesign >/dev/null 2>&1; then

@@ -6,9 +6,9 @@ Parts that have to be in `release-notes.md` when the version changes to 1.0.0-be
 
 It opens a menu now: new tab, window and private window, bookmarks (all of them, without the bar), history, downloads, settings, zoom, print, find in page and more. Settings is in the menu, and `Ctrl+,` still opens it.
 
-## Turkish
+## Turkish and Hindi
 
-The browser speaks Turkish now.
+The browser speaks Turkish and Hindi now, six languages in all.
 
 ## A switch for dark websites
 

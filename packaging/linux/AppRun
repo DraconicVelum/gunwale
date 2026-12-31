@@ -78,6 +78,15 @@ case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in
     missing="Eksik:"
     old="Bu dosya, bu bilgisayardakinden daha yeni bir Linux gerektiriyor:"
     ;;
+  hi*)
+    title="Gunwale अभी खुल नहीं सकता"
+    engine="Gunwale साइटें आपके सिस्टम के वेब इंजन WebKitGTK 4.1 से दिखाता है, और वह इस कंप्यूटर पर इंस्टॉल नहीं है।"
+    library="Gunwale ऐसी लाइब्रेरी इस्तेमाल करता है जो इस कंप्यूटर पर इंस्टॉल नहीं हैं।"
+    with_command="जो कमी है उसे इस कमांड से इंस्टॉल करें, फिर Gunwale दोबारा खोलें:"
+    with_any="अपने सिस्टम के वे पैकेज इंस्टॉल करें जिनमें कमी वाली चीज़ें हैं, फिर Gunwale दोबारा खोलें।"
+    missing="कमी:"
+    old="इस फ़ाइल को इस कंप्यूटर से नया Linux चाहिए:"
+    ;;
   *)
     title="Gunwale can't open yet"
     engine="Gunwale shows websites with the web engine of your system, WebKitGTK 4.1, and it isn't installed on this computer."
