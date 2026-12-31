@@ -79,6 +79,9 @@ pub struct Version {
     /// It may only work on the page where its button is used.
     #[serde(deserialize_with = "known")]
     pub asks_site: bool,
+    /// Its page for new tabs, or empty.
+    #[serde(deserialize_with = "known")]
+    pub new_tab: String,
     /// What it wants to do and the engine can't: the names are in `extensions.lacks.*`.
     #[serde(deserialize_with = "known")]
     pub lacks: Vec<String>,
@@ -89,8 +92,8 @@ pub struct Version {
 
 impl Version {
     pub fn new(mark: String, bytes: u64, details: Details) -> Self {
-        let Details { name, version, rights, popup, options, icon, asks_site, lacks } = details;
-        Self { mark, version, name, rights, popup, options, icon, asks_site, lacks, bytes }
+        let Details { name, version, rights, popup, options, icon, asks_site, new_tab, lacks } = details;
+        Self { mark, version, name, rights, popup, options, icon, asks_site, new_tab, lacks, bytes }
     }
 
     fn is_whole(&self) -> bool {
@@ -114,6 +117,9 @@ pub struct Extension {
     /// Its picture is in the toolbar.
     #[serde(deserialize_with = "known")]
     pub pinned: bool,
+    /// The person chose its page for new tabs. One at most.
+    #[serde(deserialize_with = "known")]
+    pub new_tab: bool,
     /// The version in use.
     pub now: Version,
     /// A newer one.
@@ -233,6 +239,23 @@ impl Extensions {
 
     pub fn find_mut(&mut self, id: &str) -> Option<&mut Extension> {
         self.list.iter_mut().find(|e| e.id == id)
+    }
+
+    /// The person chooses whose page new tabs open: this one's, or again the page of the browser.
+    pub fn choose_new_tab(&mut self, id: &str, on: bool) -> bool {
+        if self.find(id).is_none_or(|e| on && e.now.new_tab.is_empty()) {
+            return false;
+        }
+        for e in &mut self.list {
+            e.new_tab = if e.id == id { on } else { e.new_tab && !on };
+        }
+        true
+    }
+
+    /// The page for new tabs that the person chose, while its extension is on.
+    pub fn new_tab_page(&self) -> Option<String> {
+        let chosen = self.list.iter().find(|e| e.new_tab && e.enabled && !e.now.new_tab.is_empty())?;
+        Some(chosen.address(&chosen.now.new_tab))
     }
 
     /// Whether the engine has to run them at the next start. It costs memory, so not for nothing.
@@ -546,6 +569,25 @@ mod tests {
         assert_eq!(run(&mut all, &mut engine, 99, true), 1);
         assert_eq!(runs(&engine, A), Some(version(1, &[]).mark));
         (all, engine)
+    }
+
+    #[test]
+    fn only_the_person_chooses_the_page_of_new_tabs() {
+        let (mut all, _) = installed();
+        let with_page = |number| Version { new_tab: "new.html".into(), ..version(number, &[]) };
+        assert!(all.install(B, Source::Edge, with_page(2)));
+        assert_eq!(all.new_tab_page(), None, "not by itself");
+        assert!(!all.choose_new_tab(A, true), "it has no such page");
+        assert!(all.choose_new_tab(B, true));
+        assert_eq!(all.new_tab_page().as_deref(), Some(&*format!("chrome-extension://{B}/new.html")));
+        all.find_mut(B).unwrap().enabled = false;
+        assert_eq!(all.new_tab_page(), None, "an extension that is off");
+        all.find_mut(B).unwrap().enabled = true;
+        assert!(all.choose_new_tab(B, false));
+        assert_eq!(all.new_tab_page(), None, "and back again");
+        assert!(all.choose_new_tab(B, true));
+        all.remove(B);
+        assert_eq!(all.new_tab_page(), None, "gone with it");
     }
 
     /// The end of the browser at any moment of an update, and an engine that refuses it or not: one of the

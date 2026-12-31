@@ -2786,6 +2786,7 @@
       if (e.memory != null) facts.push(MB.t("settings.extensions.memory", mb(e.memory)));
       text.appendChild(el("div", "hint", facts.join(" · ")));
       if (e.failed) text.appendChild(el("div", "hint warn", MB.t("extensions.refused")));
+      if (e.hasNewTab && e.enabled) text.appendChild(newTabChoice(e));
       if (e.asks) {
         text.appendChild(button("text-btn", MB.t("extensions.reviewUpdate", { name: e.name }), MB.single(function () {
           act("review", e.id);
@@ -2840,6 +2841,19 @@
         picture.src = e.icon;
       }
       row.append(picture, text, tools);
+      return row;
+    }
+
+    // Its page for new tabs is used only when the person turns it on here.
+    function newTabChoice(e) {
+      var row = el("label", "new-tab-choice"), text = el("span", "", MB.t("settings.extensions.newTab"));
+      var box = el("input", "switch");
+      box.type = "checkbox";
+      box.checked = e.newTab;
+      box.addEventListener("change", function () {
+        MB.send({ cmd: "extension", act: "newTab", id: e.id, mark: box.checked ? "on" : "off" });
+      });
+      row.append(box, text, el("span", "hint", MB.t("settings.extensions.newTabHint")));
       return row;
     }
 

@@ -324,7 +324,8 @@ impl Browser {
                 })
                 .collect(),
             active_id: self.tabs.active_id(),
-            url: cut(url, navigation::SHOWN_URL_LIMIT),
+            // The page of an extension for new tabs has no address to show, as ours has none.
+            url: if self.extension_new_tab().as_deref() == Some(url) { "" } else { cut(url, navigation::SHOWN_URL_LIMIT) },
             omnibox_draft: active.and_then(|t| t.omnibox_draft.as_deref()),
             search_draft: active.and_then(|t| t.search_draft.as_deref()),
             security: match self.tabs.active_id() {

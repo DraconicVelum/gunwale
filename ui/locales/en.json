@@ -781,7 +781,9 @@
       "found": "New versions were found.",
       "current": "Everything is up to date.",
       "noAnswer": "A store didn't answer. Try again later.",
-      "limits": "Not everything that extensions do in Chrome works here: keyboard shortcuts, side panels, numbers on the button and a New Tab page of their own are missing."
+      "limits": "Not everything that extensions do in Chrome works here: keyboard shortcuts, side panels, numbers on the button and a New Tab page of their own are missing.",
+      "newTab": "Use its page for new tabs",
+      "newTabHint": "Each new tab then opens a page of this extension, which uses memory like a website. The New Tab page of {app} doesn't."
     },
     "about": {
       "autoInstall": "Download and install by itself",
@@ -2225,7 +2227,6 @@
     "lacks": {
       "scripts": "Scripts that you add to it: none of them runs",
       "sidePanel": "Its panel at the side of the window",
-      "newTab": "A New Tab page of its own",
       "keys": "Its keyboard shortcuts"
     }
   },

@@ -1822,7 +1822,7 @@ impl Browser {
 
     /// An empty tab, with the page that the person chose for it.
     fn open_new_tab(&mut self, placement: Placement) -> TabId {
-        let url = self.config.new_tab_url();
+        let url = self.extension_new_tab().unwrap_or_else(|| self.config.new_tab_url());
         let id = self.open_tab(&url, placement);
         if !is_new_tab(&url) {
             // A site is there to begin with: the next letters are still for the address bar. It

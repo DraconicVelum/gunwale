@@ -781,7 +781,9 @@
       "found": "Yeni sürümler bulundu.",
       "current": "Her şey güncel.",
       "noAnswer": "Bir mağaza yanıt vermedi. Daha sonra yeniden deneyin.",
-      "limits": "Uzantıların Chrome'da yaptığı her şey burada çalışmaz: klavye kısayolları, yan paneller, düğme üzerindeki sayılar ve kendi Yeni Sekme sayfaları eksiktir."
+      "limits": "Uzantıların Chrome'da yaptığı her şey burada çalışmaz: klavye kısayolları, yan paneller, düğme üzerindeki sayılar ve kendi Yeni Sekme sayfaları eksiktir.",
+      "newTab": "Yeni sekmelerde onun sayfasını kullan",
+      "newTabHint": "Her yeni sekme bu uzantının bir sayfasını açar ve bu sayfa bir web sitesi gibi bellek kullanır. {app} uygulamasının Yeni sekme sayfası kullanmaz."
     },
     "about": {
       "autoInstall": "Kendiliğinden indirip kur",
@@ -2225,7 +2227,6 @@
     "lacks": {
       "scripts": "Ona eklediğiniz betikler: hiçbiri çalışmaz",
       "sidePanel": "Pencerenin yanındaki paneli",
-      "newTab": "Kendi Yeni Sekme sayfası",
       "keys": "Klavye kısayolları"
     }
   },

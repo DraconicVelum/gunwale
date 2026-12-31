@@ -225,6 +225,8 @@ pub struct Details {
     pub icon: String,
     /// It may only work on the page where its button is used, and not on every one.
     pub asks_site: bool,
+    /// Its page for new tabs. The engine never opens it by itself: the person chooses that in Settings.
+    pub new_tab: String,
     /// What WebView2 can't do for it ([`lacks`]).
     pub lacks: Vec<String>,
 }
@@ -237,7 +239,6 @@ fn lacks(manifest: &Value) -> Vec<String> {
     let missing = [
         ("scripts", asks("userScripts")),
         ("sidePanel", asks("sidePanel") || manifest["side_panel"].is_object()),
-        ("newTab", manifest["chrome_url_overrides"]["newtab"].is_string()),
         ("keys", manifest["commands"].as_object().is_some_and(|keys| !keys.is_empty())),
     ];
     missing.into_iter().filter(|(_, is)| *is).map(|(name, _)| name.to_string()).collect()
@@ -450,6 +451,7 @@ pub fn prepare(folder: &Path, key: &[u8], mark: &str, language: &str) -> Result<
         options: page(manifest["options_ui"].get("page").unwrap_or(&manifest["options_page"])),
         icon: icon_of(folder, &manifest, action).unwrap_or_default(),
         asks_site,
+        new_tab: page(&manifest["chrome_url_overrides"]["newtab"]),
         lacks: lacks(&manifest),
     };
     if details.name.is_empty() {
@@ -725,7 +727,7 @@ mod tests {
             "optional_permissions": ["userScripts"], "side_panel": { "default_path": "p.html" },
             "chrome_url_overrides": { "newtab": "n.html" }, "commands": { "open": {} },
         });
-        assert_eq!(lacks(&all), ["scripts", "sidePanel", "newTab", "keys"]);
+        assert_eq!(lacks(&all), ["scripts", "sidePanel", "keys"]);
         // A background that nobody asks for is no New Tab page.
         assert_eq!(lacks(&json!({ "chrome_url_overrides": { "history": "h.html" } })), Vec::<String>::new());
     }

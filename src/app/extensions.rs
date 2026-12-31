@@ -829,6 +829,9 @@ impl Browser {
             ExtensionAct::Pin => {
                 self.change_extensions(|all| all.find_mut(id).map(|e| e.pinned = mark == "on").is_some());
             }
+            ExtensionAct::NewTab => {
+                self.change_extensions(|all| all.choose_new_tab(id, mark == "on"));
+            }
             ExtensionAct::Remove => {
                 let removed = self.change_extensions(|all| {
                     let before = all.list.len();
@@ -875,6 +878,14 @@ impl Browser {
     }
 
     /// The buttons in the toolbar: that of all of them, while there are any, and the pinned ones.
+    /// The page of the extension that the person chose for new tabs. Never in a private window.
+    pub(super) fn extension_new_tab(&self) -> Option<String> {
+        if !self.may_extend() {
+            return None;
+        }
+        self.windows.borrow().extensions.all.new_tab_page()
+    }
+
     pub(super) fn extension_buttons(&self) -> Option<Value> {
         if !self.may_extend() {
             return None;
@@ -910,6 +921,8 @@ impl Browser {
                 "source": e.source,
                 "enabled": e.enabled,
                 "pinned": e.pinned,
+                "hasNewTab": !e.now.new_tab.is_empty(),
+                "newTab": e.new_tab,
                 "options": !e.now.options.is_empty(),
                 "bytes": e.now.bytes,
                 "asks": e.asks,

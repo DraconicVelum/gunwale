@@ -1063,6 +1063,8 @@ pub enum ExtensionAct {
     Disable,
     /// `mark` is `on` for a button in the toolbar.
     Pin,
+    /// `mark` is `on` for its page as that of new tabs.
+    NewTab,
     Remove,
     /// What the person allowed it later. `mark` is the right.
     TakeBack,

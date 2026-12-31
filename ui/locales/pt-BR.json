@@ -781,7 +781,9 @@
       "found": "Novas versões foram encontradas.",
       "current": "Tudo está atualizado.",
       "noAnswer": "Uma loja não respondeu. Tente de novo mais tarde.",
-      "limits": "Nem tudo o que as extensões fazem no Chrome funciona aqui: faltam atalhos de teclado, painéis laterais, números no botão e uma página Nova aba própria."
+      "limits": "Nem tudo o que as extensões fazem no Chrome funciona aqui: faltam atalhos de teclado, painéis laterais, números no botão e uma página Nova aba própria.",
+      "newTab": "Usar a página dela nas novas abas",
+      "newTabHint": "Cada nova aba passa a abrir uma página desta extensão, que usa memória como um site. A página Nova aba do {app} não usa."
     },
     "about": {
       "autoInstall": "Baixar e instalar sozinho",
@@ -2225,7 +2227,6 @@
     "lacks": {
       "scripts": "Scripts que você adiciona a ela: nenhum é executado",
       "sidePanel": "O painel dela na lateral da janela",
-      "newTab": "Uma página de Nova guia própria",
       "keys": "Os atalhos de teclado dela"
     }
   },

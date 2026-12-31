@@ -1492,6 +1492,18 @@ a.kv {
   margin-top: 0;
 }
 
+.new-tab-choice {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 2px 8px;
+  margin-top: 8px;
+}
+
+.new-tab-choice .hint {
+  grid-column: 2;
+}
+
 #extensions-wait {
   margin-bottom: 24px;
 }

@@ -781,7 +781,9 @@
       "found": "De nouvelles versions ont été trouvées.",
       "current": "Tout est à jour.",
       "noAnswer": "Une boutique n’a pas répondu. Réessayez plus tard.",
-      "limits": "Tout ce que les extensions font dans Chrome ne marche pas ici : il manque les raccourcis clavier, les panneaux latéraux, les nombres sur le bouton et une page Nouvel onglet à elles."
+      "limits": "Tout ce que les extensions font dans Chrome ne marche pas ici : il manque les raccourcis clavier, les panneaux latéraux, les nombres sur le bouton et une page Nouvel onglet à elles.",
+      "newTab": "Utiliser sa page pour les nouveaux onglets",
+      "newTabHint": "Chaque nouvel onglet ouvre alors une page de cette extension, qui utilise de la mémoire comme un site web. La page Nouvel onglet de {app} n’en utilise pas."
     },
     "about": {
       "autoInstall": "Télécharger et installer seul",
@@ -2225,7 +2227,6 @@
     "lacks": {
       "scripts": "Les scripts que vous y ajoutez : aucun ne s’exécute",
       "sidePanel": "Son panneau sur le côté de la fenêtre",
-      "newTab": "Sa propre page Nouvel onglet",
       "keys": "Ses raccourcis clavier"
     }
   },
