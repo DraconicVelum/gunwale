@@ -91,6 +91,16 @@ class Program:
     def files(self):
         return sorted(path for path in self.folder.glob("**/timemachine*"))
 
+    def at_work(self):
+        """Whether the thread of the Time Machine is there (Linux). It ends 20 s after the last thing asked of it."""
+        names = []
+        for task in Path(f"/proc/{self.process.pid}/task").glob("*/comm"):
+            try:
+                names.append(task.read_text().strip())
+            except OSError:
+                continue
+        return "time-machine" in names
+
     def saved(self):
         """The addresses of the saved pages and the number of saved sessions. The file is in use: read a copy."""
         found = next(self.folder.glob("**/timemachine.sqlite3"), None)
@@ -188,10 +198,14 @@ def main():
     time.sleep(12)
     browser.visit(at + "second", "second")
     check("off, visits write no file of the Time Machine", not browser.files(), browser.files())
+    if not WINDOWS:
+        check("off, its thread never started", not browser.at_work())
 
     # On, in the same run.
     browser.switch(True)
     browser.visit(at + "third", "third")
+    if not WINDOWS:
+        check("on, its thread is there after a page", browser.at_work())
     check("on, the next page is saved", until(lambda: "third" in browser.saved()[0]), browser.saved())
     pages = browser.saved()[0]
     check("what was visited before stays unsaved", not pages & {"first", "second"}, pages)
