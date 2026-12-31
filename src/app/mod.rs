@@ -1051,7 +1051,8 @@ impl Browser {
         // The engine runs already, with what it was started with.
         let switches = beside.map_or_else(|| config.engine_switches(), |b| b.engine_switches);
         // A restart for an update shows the window as it was.
-        let maximized = session.restart && session.maximized;
+        let maximized = !is_private && app.is_none() && session.maximized;
+        let bounds = if !is_private && app.is_none() { session.bounds } else { None };
         let mut views = Views::new(
             target,
             proxy.clone(),
@@ -1061,6 +1062,7 @@ impl Browser {
             switches,
             is_private,
             maximized,
+            bounds,
             theme_colors,
             &title,
             &config.language,

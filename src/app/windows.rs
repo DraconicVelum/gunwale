@@ -113,6 +113,19 @@ impl Browser {
         let mut session = session_of(&self.tabs, self.restarting, self.maximized);
         session.workspace.clone_from(&self.workspace);
         self.save_spaces(&mut session);
+        let window = &self.views.window;
+        session.maximized = self.views.is_maximized();
+        if self.full_screen.is_on() || session.maximized || window.is_minimized() {
+            session.bounds = self.windows.borrow().windows.get(&self.number).and_then(|w| w.session.bounds);
+        } else if let Ok(position) = window.outer_position() {
+            let size = window.outer_size();
+            session.bounds = Some(crate::config::WindowBounds {
+                x: position.x,
+                y: position.y,
+                width: size.width,
+                height: size.height,
+            });
+        }
         self.windows.borrow_mut().show(self.number, session);
     }
 
@@ -129,7 +142,8 @@ impl Browser {
             self.windows.borrow().file()
         } else {
             // Respect the user's choice: keep no list of open sites on disk.
-            Session::default()
+            let saved = self.windows.borrow().file();
+            Session { bounds: saved.bounds, maximized: saved.maximized, ..Session::default() }
         };
         self.save_file(self.paths.session_file(), &session);
     }
