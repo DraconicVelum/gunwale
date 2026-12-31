@@ -139,6 +139,14 @@ jobs:
         shell: bash
         run: python benchmarks/time_machine.py target/debug/gunwale.exe
 
+      # A picture of the taskbar for each of four icon styles, printed for a person to look at.
+      - name: The icon of a style in the taskbar
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: bash
+        run: python benchmarks/taskbar_icon.py target/debug/gunwale.exe
+
       # Opens a window with the engine of the system. Its result is for reading: it depends on
       # the desktop and the engine version of the runner, so it does not decide the build.
       - name: Engine checks (scroll bars, theme, clipboard, page menu)

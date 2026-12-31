@@ -456,6 +456,7 @@ Windows 11). Linux: `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev`.
 - **An unknown style is the classic one** (`from = "String"`): a file with a customization can come from a newer version.
 - **The system.** The window changes by itself (`platform::set_window_icon`; on macOS the Dock, while the program runs). Shortcuts change only on the click in Settings (`set_shortcut_icons`), in the main profile: on Windows those that open this program without a word after it (desktop, Start menu, taskbar), with the picture in `data/icons`; on Linux the pictures go to `~/.local/share/icons/hicolor`, which wins over the package, and end with a mark that says that they are ours. No entry of a package and no picture of the person is changed. Classic puts all of it back.
 - **What the systems don't allow:** the Finder shows the icon of the signed app, the tile of the Store package is fixed, and Wayland takes the icon of a window from the entry of the desktop.
+- **Trying it in a taskbar:** `benchmarks/taskbar_icon.py`, in the CI of Windows: a line "taskbar:<style>:" with a PNG in base64 for four styles.
 
 ### Installed sites (`webapps.rs`)
 
