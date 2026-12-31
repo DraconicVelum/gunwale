@@ -6894,7 +6894,7 @@ mod tests {
             tabs.open(&page.display_url(), "Einstellungen", Placement::End, false, true, Instant::now());
         }
         tabs.open("https://a.test/settings", "Einstellungen", Placement::End, false, true, Instant::now());
-        for lang in ["en", "pt-BR", "fr", "ru"] {
+        for (lang, _) in i18n::available_languages() {
             translate_titles(&mut tabs, lang);
             for tab in tabs.tabs() {
                 match protocol::page_of(&tab.url).and_then(InternalPage::title_key) {

@@ -158,6 +158,7 @@
       { code: "pt-BR", name: "Português (Brasil)" },
       { code: "fr", name: "Français" },
       { code: "ru", name: "Русский" },
+      { code: "tr", name: "Türkçe" },
     ];
   }
 
@@ -209,6 +210,18 @@
         stroke: "#ffffff",
         "stroke-width": "0.85",
         "stroke-linecap": "round",
+      }));
+      return svg;
+    }
+
+    if (code === "tr") {
+      svg.appendChild(svgEl("rect", { x: 0, y: 0, width: 20, height: 14, rx: 2, fill: "#d63b47" }));
+      // The crescent is a white circle with a red one over it.
+      svg.appendChild(svgEl("circle", { cx: 7.6, cy: 7, r: 3.6, fill: "#f4f6fa" }));
+      svg.appendChild(svgEl("circle", { cx: 8.6, cy: 7, r: 2.9, fill: "#d63b47" }));
+      svg.appendChild(svgEl("polygon", {
+        points: "10.6,7 12.28,6.45 12.28,4.69 13.31,6.12 14.99,5.57 13.95,7 14.99,8.43 13.31,7.88 12.28,9.31 12.28,7.55",
+        fill: "#f4f6fa",
       }));
       return svg;
     }

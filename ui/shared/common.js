@@ -43,9 +43,10 @@
     return t(key + (one ? "One" : "Other"), all);
   }
 
-  // "80%", or "80 %" where the language has a space there. The engine can write this too, but
+  // "80%", "80 %" where the language has a space there, "%80" in Turkish. The engine can write this too, but
   // it loads 2 to 4 MB for it and keeps them.
   function percent(value) {
+    if (META.language === "tr") return "%" + Math.round(value);
     return Math.round(value) + (/^(fr|ru)$/.test(META.language) ? "\u00a0%" : "%");
   }
 

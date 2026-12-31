@@ -65,6 +65,7 @@ fn accents_case_and_spaces_make_no_difference() {
         ("Œuvre", "oeuvre"),
         ("Чёрная ТЁМНАЯ", "черная темная"),
         ("20\u{a0}%", "20 %"),
+        ("Işık IŞIK İZLEYİCİ ağ", "isik isik izleyici ag"),
     ] {
         assert_eq!(eval("en", &format!("S.normalize({})", serde_json::json!(text))), same);
     }
@@ -85,6 +86,9 @@ fn each_language_finds_its_words() {
         ("ru", "зашифрованные", "settings.privacy.httpsOnly"),
         ("ru", "темный", "settings.appearance.colorMode"),
         ("ru", "тёмный", "settings.appearance.colorMode"),
+        ("tr", "donanım", "settings.performance.hardware"),
+        ("tr", "DONANİM", "settings.performance.hardware"),
+        ("tr", "donanim", "settings.performance.hardware"),
     ] {
         let found = eval(lang, &format!("titles({})", serde_json::json!(query)));
         assert_eq!(found.split('|').next(), Some(&*title(lang, key)), "{lang}: {query}: {found}");
@@ -192,6 +196,12 @@ fn the_words_that_people_know_find_the_row() {
         ("fr", "soutenir", "settings.support.free"),
         ("ru", "донат", "settings.support.free"),
         ("pt-BR", "patreon", "settings.support.free"),
+        ("tr", "virüs", safety),
+        ("tr", "reklam engelleyici", ads),
+        // Turkish adds its endings to the word, so both rows start with it: the switch comes first.
+        ("tr", "youtube reklam", ads),
+        ("tr", "eklenti", extensions),
+        ("tr", "ram", memory),
     ] {
         let found = eval(lang, &format!("{rows} titles({})", serde_json::json!(query)));
         assert_eq!(found.split('|').next(), Some(first), "{lang}: {query}: {found}");

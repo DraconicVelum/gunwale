@@ -6,6 +6,10 @@ Parts that have to be in `release-notes.md` when the version changes to 1.0.0-be
 
 It opens a menu now: new tab, window and private window, bookmarks (all of them, without the bar), history, downloads, settings, zoom, print, find in page and more. Settings is in the menu, and `Ctrl+,` still opens it.
 
+## Turkish
+
+The browser speaks Turkish now.
+
 ## A switch for dark websites
 
 Settings > Layout > Toolbar buttons can put a "Darken websites" button on the toolbar. It is not there unless you ask for it, and it is the same switch as the one in Settings.
@@ -40,3 +44,5 @@ Gunwale takes a little more than the engine's own test browser with little open,
 ## Thanks
 
 To @ItzKubass for the pull requests [#55](https://github.com/Hansolox80/gunwale/pull/55) (View page source on Windows), [#63](https://github.com/Hansolox80/gunwale/pull/63) (the empty row in private New Tab pages) and [#66](https://github.com/Hansolox80/gunwale/pull/66) (playlists in background tabs). 1.0-b9 corrects the three with code of its own.
+
+To @emreucar0402 for the Turkish translation ([#67](https://github.com/Hansolox80/gunwale/pull/67)), reviewed line by line and completed for 1.0-b9, and to @DeadLyBro for asking for it ([#51](https://github.com/Hansolox80/gunwale/issues/51)).

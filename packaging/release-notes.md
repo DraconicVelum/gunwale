@@ -196,3 +196,13 @@ Get-FileHash -Algorithm SHA256 .\gunwale-v1.0.0-beta.8-windows-x64-setup.exe
 - **Настройка внешнего вида:** 18 тем, плотность, боковая панель под указателем, свои сочетания клавиш, поиск по ключевому слову и один файл со всеми настройками.
 - **Меньше памяти в покое и полный экран в Windows:** через 20 секунд после последнего использования браузер возвращает Windows память, которая ему сейчас не нужна, а видео в полноэкранном режиме занимает весь экран.
 -->
+
+<!-- tr
+**Gunwale 1.0-b8** klavye kısayollarından Yeni Sekme sayfasına kadar size göre ayarlanır. Windows’ta yönetici izni istemeden kurulur ve kaldırılır. Ayrıca yüzden fazla hatayı giderir.
+
+- **Zaman Makinesi:** ziyaret ettiğiniz sayfaların kopyalarını yalnızca bilgisayarınızda saklar; neyin değiştiğini karşılaştırır, çevrimdışı okur ve metinleri, resimleri, sekme oturumlarını geri alırsınız.
+- **Windows’ta Netflix, YouTube ve Google:** korumalı filmler oynar, YouTube videolarındaki reklamlar engellenir ve bir korumamız artık Google’ın gizli pencerede oturum açmayı reddetmesine yol açmaz.
+- **Windows’ta indirmeler ve aramalar:** dosyalar artık 0 B’de takılmaz, sesli ve görüntülü aramalar varsayılan ayarlarla bağlanır.
+- **Kişiselleştirme:** 18 tema, yoğunluk, işaretçiyle açılan kenar çubuğu, değiştirebildiğiniz kısayollar, anahtar sözcüklü arama motorları ve hepsini taşıyan tek bir dosya.
+- **Windows’ta boştayken daha az RAM ve tam ekran:** son kullanımdan 20 saniye sonra tarayıcı o an gerekmeyen belleği Windows’a geri verir ve tam ekran videolar ekranın tamamını kaplar.
+-->
