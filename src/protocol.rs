@@ -314,7 +314,6 @@ const JS: &str = "text/javascript; charset=utf-8";
 const SVG: &str = "image/svg+xml";
 
 const SHIP_MARK_SVG: &[u8] = include_bytes!("../assets/icons/ship-mark.svg");
-const SHIP_MARK_SMALL_SVG: &[u8] = include_bytes!("../assets/icons/ship-mark-small.svg");
 const QL_WIKIPEDIA_SVG: &[u8] = include_bytes!("../assets/icons/quicklinks/wikipedia.svg");
 const QL_GITHUB_SVG: &[u8] = include_bytes!("../assets/icons/quicklinks/github.svg");
 const QL_YOUTUBE_SVG: &[u8] = include_bytes!("../assets/icons/quicklinks/youtube.svg");
@@ -331,7 +330,6 @@ fn ship_picture(name: &str) -> Option<&'static [u8]> {
 fn static_asset(path: &str) -> Option<(&'static [u8], &'static str, bool)> {
     match path {
         "/assets/ship-mark.svg" | "/ship-mark.svg" => Some((SHIP_MARK_SVG, SVG, true)),
-        "/assets/ship-mark-small.svg" => Some((SHIP_MARK_SMALL_SVG, SVG, true)),
         _ if path.starts_with(SHIP_ICONS) => ship_picture(&path[SHIP_ICONS.len()..]).map(|png| (png, "image/png", true)),
         "/assets/ql/wikipedia.svg" | "/ql/wikipedia.svg" => Some((QL_WIKIPEDIA_SVG, SVG, true)),
         "/assets/ql/github.svg" | "/ql/github.svg" => Some((QL_GITHUB_SVG, SVG, true)),
@@ -788,7 +786,7 @@ mod tests {
             load_url_for(ASSETS_HOST, "/ship-mark.svg"),
             load_url_for("chrome", "/assets/ship-mark.svg"),
             load_url_for("about", "/assets/ship-mark.svg"),
-            load_url_for("settings", "/assets/ship-mark-small.svg"),
+            load_url_for("settings", "/assets/ship-mark.svg"),
             load_url_for("chrome", "/ship-mark.svg"),
         ] {
             let res = get(&url);

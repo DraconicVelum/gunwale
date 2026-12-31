@@ -256,7 +256,6 @@ mod asset_minify {
     /// that an `<img>` or a CSS mask loads, about 0.5 MB each for as long as it is shown.
     const MARKS: &[(&str, &str)] = &[
         ("ship-mark", "assets/icons/ship-mark.svg"),
-        ("ship-mark-small", "assets/icons/ship-mark-small.svg"),
         ("ql-wikipedia", "assets/icons/quicklinks/wikipedia.svg"),
         ("ql-github", "assets/icons/quicklinks/github.svg"),
         ("ql-youtube", "assets/icons/quicklinks/youtube.svg"),

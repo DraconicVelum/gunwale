@@ -762,19 +762,13 @@ svg.icon {
   stroke-linejoin: round;
 }
 
-/* Pure vector ship outline mark for internal UI (inherits exact theme color via CSS mask) */
+/* The ship of the logo for internal UI (takes the theme colour through a CSS mask). */
 .ship-mark {
   display: inline-block;
   flex: none;
   background-color: currentColor;
   -webkit-mask: url("/assets/ship-mark.svg") center / contain no-repeat;
   mask: url("/assets/ship-mark.svg") center / contain no-repeat;
-}
-
-/* Up to 24px the full drawing turns into a smudge: same ship, no inner lines. */
-.ship-mark.small {
-  -webkit-mask-image: url("/assets/ship-mark-small.svg");
-  mask-image: url("/assets/ship-mark-small.svg");
 }
 
 /* Another style of the icon is a picture with colours of its own. */
