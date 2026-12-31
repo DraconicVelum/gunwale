@@ -47,6 +47,17 @@ pub enum PanelNews {
     Over(bool),
     /// It asks for a new tab with this address.
     Opens(String),
+    /// The page in the side panel closed itself.
+    SideOver,
+}
+
+/// The page of an extension at the side of the pages. It exists while it is open.
+pub(super) struct Docked {
+    id: String,
+    pub(super) view: WebView,
+    pub(super) bounds: Cell<Rect>,
+    pub(super) cut: Cell<platform::Cut>,
+    pub(super) shown: Cell<bool>,
 }
 
 pub(super) struct Panel {
@@ -152,6 +163,89 @@ impl Views {
         }
     }
 
+    /// Open the side panel with the page `url` of the extension `id`. [`relayout`](Self::relayout) shows it.
+    pub fn open_docked(&mut self, id: &str, url: &str, script: String) -> Result<(), ViewError> {
+        self.docked = None;
+        let window = self.window_id;
+        let tell = |proxy: &EventLoopProxy<UserEvent>| {
+            let proxy = proxy.clone();
+            move |news| {
+                let _ = proxy.send_event(UserEvent::ExtensionPanel { window, news });
+            }
+        };
+        let (opens, over) = (tell(&self.proxy), tell(&self.proxy));
+        let owner = id.to_string();
+        let bounds = Rect { position: PhysicalPosition::new(0, 0).into(), size: PhysicalSize::new(1, 1).into() };
+        let context = Rc::clone(&self.context);
+        let mut context = context.borrow_mut();
+        let builder = WebViewBuilder::new_with_web_context(&mut context)
+            .with_url(url)
+            .with_bounds(bounds)
+            .with_visible(false)
+            .with_focused(false)
+            .with_background_color((255, 255, 255, 255))
+            .with_devtools(true)
+            .with_clipboard(true)
+            .with_initialization_script_for_main_only(script, true)
+            .with_navigation_handler(move |url| id_of_address(&url) == Some(&owner))
+            .with_new_window_req_handler(move |url, _| {
+                opens(PanelNews::Opens(url));
+                NewWindowResponse::Deny
+            });
+        let builder = platform::share_engine(builder, &self.chrome);
+        let builder = platform::configure_builder(builder, self.site_options());
+        let view = self.host.build(&self.window, builder)?;
+        platform::watch_keys(&view, tell_window(&self.proxy, self.window_id));
+        // Only its own wish closes it: it stays while the keyboard is elsewhere.
+        let by_itself = move |by_page| {
+            if by_page {
+                over(PanelNews::SideOver);
+            }
+        };
+        platform::watch_panel(&view, Rc::new(by_itself));
+        let (cut, shown) = (Cell::default(), Cell::new(false));
+        self.docked = Some(Docked { id: id.to_string(), view, bounds: Cell::new(bounds), cut, shown });
+        Ok(())
+    }
+
+    /// The extension whose side panel is open.
+    pub fn docked(&self) -> Option<&str> {
+        self.docked.as_ref().map(|docked| docked.id.as_str())
+    }
+
+    /// Returns whether it was open. Its view ends, and with it what it took.
+    pub fn close_docked(&mut self) -> bool {
+        let was_open = self.docked.take().is_some();
+        if was_open {
+            self.tidy_at = Some(Instant::now() + TIDY_AFTER_CLOSE);
+        }
+        was_open
+    }
+
+    pub(super) fn place_docked(&self, layout: Layout) {
+        let Some(docked) = &self.docked else { return };
+        let show = layout.docked_width() > 0;
+        if show {
+            place(&docked.view, &docked.bounds, docked_rect(&self.window, layout));
+            self.cut_view(&docked.view, docked.bounds.get(), &docked.cut);
+        }
+        if docked.shown.get() != show && docked.view.set_visible(show).is_ok() {
+            docked.shown.set(show);
+        }
+        self.raise_docked();
+    }
+
+    /// It is over the top bar, which fills the window then.
+    pub(super) fn raise_docked(&self) {
+        if let Some(view) = self.docked_shown() {
+            platform::raise(view);
+        }
+    }
+
+    pub(super) fn docked_shown(&self) -> Option<&WebView> {
+        self.docked.as_ref().filter(|docked| docked.shown.get()).map(|docked| &docked.view)
+    }
+
     /// The window is active again.
     pub fn focus_panel(&self) {
         if let Some(panel) = self.panel.iter().find(|panel| panel.closed.is_none()) {
@@ -194,7 +288,8 @@ impl Views {
             return Some(&self.chrome);
         }
         let tab = self.tabs.values().find(|t| t.kind != ViewKind::Internal).map(|t| &t.view);
-        tab.or(self.panel.as_ref().map(|panel| &panel.view)).or(self.helper.as_ref().map(|(_, view)| view))
+        let docked = self.docked.as_ref().map(|docked| &docked.view);
+        tab.or(self.panel.as_ref().map(|panel| &panel.view)).or(docked).or(self.helper.as_ref().map(|(_, view)| view))
     }
 
     /// As [`site_view`](Self::site_view), for work that must not end with a tab: the view stays for as

@@ -171,6 +171,9 @@ struct ChromeState<'a> {
     active_panel: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     extensions: Option<serde_json::Value>,
+    /// The head of the side panel of an extension.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    side: Option<serde_json::Value>,
     bookmarks_bar: Vec<BarItem<'a>>,
     /// The bar has more than that.
     bookmarks_more: bool,
@@ -389,6 +392,7 @@ impl Browser {
             dark_sites: self.config.dark_sites.on,
             active_panel,
             extensions: self.extension_buttons(),
+            side: self.extension_side(),
             bookmarks_bar: bar,
             bookmarks_more,
             update,

@@ -2820,7 +2820,8 @@
       if (e.memory != null) facts.push(MB.t("settings.extensions.memory", mb(e.memory)));
       text.appendChild(el("div", "hint", facts.join(" · ")));
       if (e.failed) text.appendChild(el("div", "hint warn", MB.t("extensions.refused")));
-      if (e.hasNewTab && e.enabled) text.appendChild(newTabChoice(e));
+      if (e.hasNewTab && e.enabled) text.appendChild(choice(e, "newTab", e.newTab));
+      if (e.hasSide && e.enabled) text.appendChild(choice(e, "side", e.side));
       if (e.asks) {
         text.appendChild(button("text-btn", MB.t("extensions.reviewUpdate", { name: e.name }), MB.single(function () {
           act("review", e.id);
@@ -2879,15 +2880,16 @@
     }
 
     // Its page for new tabs is used only when the person turns it on here.
-    function newTabChoice(e) {
-      var row = el("label", "new-tab-choice"), text = el("span", "", MB.t("settings.extensions.newTab"));
+    // Something of its own that costs memory: off until the person turns it on, with the cost beside it.
+    function choice(e, act, on) {
+      var row = el("label", "extension-choice"), text = el("span", "", MB.t("settings.extensions." + act));
       var box = el("input", "switch");
       box.type = "checkbox";
-      box.checked = e.newTab;
+      box.checked = on;
       box.addEventListener("change", function () {
-        MB.send({ cmd: "extension", act: "newTab", id: e.id, mark: box.checked ? "on" : "off" });
+        MB.send({ cmd: "extension", act: act, id: e.id, mark: box.checked ? "on" : "off" });
       });
-      row.append(box, text, el("span", "hint", MB.t("settings.extensions.newTabHint")));
+      row.append(box, text, el("span", "hint", MB.t("settings.extensions." + act + "Hint")));
       return row;
     }
 

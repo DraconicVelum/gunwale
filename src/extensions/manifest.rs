@@ -259,6 +259,8 @@ pub struct Details {
     pub new_tab: String,
     /// Its commands for keys. The engine runs none of them by itself.
     pub commands: Vec<Command>,
+    /// It has a side panel. The engine draws none: ours does, once the person turns it on.
+    pub side: bool,
     /// What WebView2 can't do for it ([`lacks`]).
     pub lacks: Vec<String>,
 }
@@ -268,11 +270,14 @@ fn lacks(manifest: &Value) -> Vec<String> {
     let asks = |right: &str| {
         ["permissions", "optional_permissions"].iter().any(|list| texts(&manifest[*list]).any(|p| p == right))
     };
-    let missing = [
-        ("scripts", asks("userScripts")),
-        ("sidePanel", asks("sidePanel") || manifest["side_panel"].is_object()),
-    ];
+    let missing = [("scripts", asks("userScripts"))];
     missing.into_iter().filter(|(_, is)| *is).map(|(name, _)| name.to_string()).collect()
+}
+
+/// By the right or by a page of its own for it.
+fn has_side_panel(manifest: &Value) -> bool {
+    let right = ["permissions", "optional_permissions"].iter().any(|list| texts(&manifest[*list]).any(|p| p == "sidePanel"));
+    right || manifest["side_panel"].is_object()
 }
 
 impl Right {
@@ -484,6 +489,7 @@ pub fn prepare(folder: &Path, key: &[u8], mark: &str, language: &str) -> Result<
         asks_site,
         new_tab: page(&manifest["chrome_url_overrides"]["newtab"]),
         commands: commands(folder, &manifest, language),
+        side: has_side_panel(&manifest),
         lacks: lacks(&manifest),
     };
     if details.name.is_empty() {
@@ -759,7 +765,9 @@ mod tests {
             "optional_permissions": ["userScripts"], "side_panel": { "default_path": "p.html" },
             "chrome_url_overrides": { "newtab": "n.html" }, "commands": { "open": {} },
         });
-        assert_eq!(lacks(&all), ["scripts", "sidePanel"]);
+        assert_eq!(lacks(&all), ["scripts"]);
+        assert!(has_side_panel(&all) && has_side_panel(&json!({ "permissions": ["sidePanel"] })));
+        assert!(!has_side_panel(&json!({ "permissions": ["storage"] })));
         // A background that nobody asks for is no New Tab page.
         assert_eq!(lacks(&json!({ "chrome_url_overrides": { "history": "h.html" } })), Vec::<String>::new());
     }

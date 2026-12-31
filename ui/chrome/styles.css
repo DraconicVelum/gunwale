@@ -2113,7 +2113,63 @@ button.pill:hover {
 
 /* ---------- New Tab page (only while this view fills the window) ---------- */
 
+/* The side panel of an extension: the page of it is a view of its own, under this head. */
+:root[data-side] {
+  --side-w: min(var(--side-size), 50vw);
+}
+
+:root[data-side][data-layout="sidebarLeft"],
+:root[data-side][data-layout="sidebarRight"] {
+  --side-w: min(var(--side-size), calc((100vw - var(--sidebar-w)) / 2));
+}
+
+:root[data-fullscreen] {
+  --side-w: 0px;
+}
+
+#side-panel {
+  position: fixed;
+  top: var(--chrome-h);
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  width: var(--side-w);
+  border-left: 1px solid var(--border);
+  background: var(--bg-chrome);
+}
+
+:root[data-layout="sidebarRight"] #side-panel {
+  right: var(--sidebar-w);
+}
+
+:root[data-fullscreen] #side-panel {
+  display: none;
+}
+
+.side-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 4px 0 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.side-head img {
+  width: 16px;
+  height: 16px;
+}
+
+#side-name {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--text-sm);
+}
+
 #ntp {
+  --ntp-right: var(--side-w, 0px);
   position: absolute;
   inset: var(--chrome-h) var(--ntp-right, 0) 0 var(--ntp-left, 0);
   overflow-y: auto;
@@ -2129,7 +2185,7 @@ button.pill:hover {
 }
 
 :root[data-layout="sidebarRight"]:not([data-fullscreen]) #ntp {
-  --ntp-right: var(--sidebar-w);
+  --ntp-right: calc(var(--sidebar-w) + var(--side-w, 0px));
 }
 
 :root[data-fullscreen] #ntp {

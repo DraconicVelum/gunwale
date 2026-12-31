@@ -71,7 +71,8 @@
     "timeMachine": "Máquina do Tempo",
     "extensions": "Extensões",
     "extensionsAsk": "Extensões: uma pede mais acesso",
-    "addExtension": "Adicionar ao {app}"
+    "addExtension": "Adicionar ao {app}",
+    "sidePanelClose": "Fechar painel lateral"
   },
   "tabs": {
     "groupDefaultName": "Grupo",
@@ -781,9 +782,11 @@
       "found": "Novas versões foram encontradas.",
       "current": "Tudo está atualizado.",
       "noAnswer": "Uma loja não respondeu. Tente de novo mais tarde.",
-      "limits": "Nem tudo o que as extensões fazem no Chrome funciona aqui: faltam atalhos de teclado, painéis laterais, números no botão e uma página Nova aba própria.",
+      "limits": "Nem tudo o que as extensões fazem no Chrome funciona aqui. O motor web do Windows não roda scripts que você adiciona a uma extensão, não mostra no botão a contagem de itens bloqueados dela e não deixa um atalho de teclado acessar a página por si só. O painel lateral mostra a mesma página em todas as abas.",
       "newTab": "Usar a página dela nas novas abas",
-      "newTabHint": "Cada nova aba passa a abrir uma página desta extensão, que usa memória como um site. A página Nova aba do {app} não usa."
+      "newTabHint": "Cada nova aba passa a abrir uma página desta extensão, que usa memória como um site. A página Nova aba do {app} não usa.",
+      "side": "Painel lateral",
+      "sideHint": "Mostra a página desta extensão ao lado dos sites. Enquanto está aberto, usa memória como um site; fechado, não usa nada."
     },
     "about": {
       "autoInstall": "Baixar e instalar sozinho",
@@ -2181,6 +2184,8 @@
     "keep": "Manter a versão que tenho",
     "cancel": "Cancelar",
     "added": "{name} foi adicionada",
+    "sideOffer": "{name} tem um painel lateral. Enquanto está aberto, ele usa memória como um site.",
+    "sideTurnOn": "Ativar",
     "where": "Use pela peça de quebra-cabeça na barra de ferramentas. Fixe ali para deixar o botão dela sempre à vista.",
     "waits": "As extensões começam junto com o {app}. Reinicie para usá-las. Suas abas voltam.",
     "waitsPrivate": "As janelas privadas serão fechadas.",
@@ -2227,8 +2232,7 @@
       "own": "Não vem de uma loja"
     },
     "lacks": {
-      "scripts": "Scripts que você adiciona a ela: nenhum é executado",
-      "sidePanel": "O painel dela na lateral da janela"
+      "scripts": "Scripts que você adiciona a ela: nenhum é executado"
     }
   },
   "launch": {

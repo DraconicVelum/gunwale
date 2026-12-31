@@ -13,8 +13,10 @@
   Object.defineProperty(self, MARK, { value: click });
   var PAGE = c.runtime.getURL(MARK + ".html");
   // The browser gives this name to the panel under the button, with a "-" when the page behind it is a new
-  // tab or one of its own: the engine would name the page that was there before.
-  var alone = self.name === MARK + "-", panel = alone || self.name === MARK;
+  // tab or one of its own: the engine would name the page that was there before. With a "^" it is the side
+  // panel, which the browser draws.
+  var alone = self.name === MARK + "-", side = self.name === MARK + "^", panel = alone || side || self.name === MARK;
+  var used = 0;
   var NEW_TAB = { id: -1, windowId: -1, index: 0, active: true, highlighted: true, pinned: false, incognito: false,
     status: "complete", url: "chrome://newtab/", title: "" };
   var query = c.tabs.query.bind(c.tabs), create = c.tabs.create.bind(c.tabs);
@@ -48,14 +50,38 @@
     // Pages lay themselves out in another way in a tab, which this is for the engine.
     replace(c.tabs, "getCurrent", function () { return Promise.resolve(); });
     var views = c.extension && c.extension.getViews;
-    if (views) c.extension.getViews = function (info) { return info && info.type === "popup" ? [self] : views.call(c.extension, info); };
+    // The side panel stays while other pages come to the front, and the engine only says which window has
+    // the keyboard.
+    if (side && c.windows.onFocusChanged) c.windows.onFocusChanged.addListener(function (id) {
+      windows.then(function (both) {
+        if (id < 0 || id === both.own) return;
+        return query({ active: true, windowId: id }).then(function (tabs) {
+          var tab = tabs[0];
+          if (!tab || (tab.url || "").indexOf(c.runtime.getURL("")) === 0) return;
+          both.front = tab;
+          var activated = c.tabs.onActivated;
+          if (activated && activated.dispatch) activated.dispatch({ tabId: tab.id, windowId: id });
+        });
+      }).catch(function () {});
+    });
+    if (views && !side) c.extension.getViews = function (info) { return info && info.type === "popup" ? [self] : views.call(c.extension, info); };
   } else {
     c.runtime.onMessage.addListener(function (message) {
       var note = message && message[MARK];
       if (!note) return;
       windows = Promise.resolve(note.windows);
       var action = c.action || c.browserAction || c.pageAction;
-      if (note.click && action) action.onClicked.dispatch(note.windows.front);
+      if (note.click || note.command) used = Date.now();
+      var click = function () { if (action) action.onClicked.dispatch(note.windows.front); };
+      var behavior = note.click && c.sidePanel && c.sidePanel.getPanelBehavior;
+      if (behavior) {
+        c.sidePanel.getPanelBehavior().then(function (how) {
+          if (!how.openPanelOnActionClick) return click();
+          return openSide(null, true);
+        }).catch(click);
+      } else if (note.click) {
+        click();
+      }
       if (note.command && c.commands) c.commands.onCommand.dispatch(note.command, note.windows.front);
     });
   }
@@ -154,6 +180,22 @@
       });
     });
   }
+
+  // The engine has the functions of a side panel and draws none: the browser draws one.
+  function openSide(info, toggle) {
+    return c.sidePanel.getOptions(info && info.tabId ? { tabId: info.tabId } : {}).then(function (options) {
+      if (options.enabled === false || !options.path) return refuse("No side panel");
+      send("^" + (toggle ? "~" : "+") + new URL(options.path, c.runtime.getURL("")).href);
+    });
+  }
+  var openEngine = c.sidePanel && c.sidePanel.open && c.sidePanel.open.bind(c.sidePanel);
+  replace(c.sidePanel, "open", function (info) {
+    var clicked = Date.now() - used < 1000;
+    // The engine knows whether somebody asked, but a click on our button it doesn't see.
+    return openEngine(info).catch(function (error) {
+      if (/user gesture/i.test(error.message) && !clicked) throw error;
+    }).then(function () { return openSide(info); });
+  });
 
   replace(c.tabs, "query", function (info) {
     var asks = Object.assign({}, info);

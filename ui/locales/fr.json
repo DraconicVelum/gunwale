@@ -71,7 +71,8 @@
     "timeMachine": "Machine à remonter le temps",
     "extensions": "Extensions",
     "extensionsAsk": "Extensions : l’une d’elles demande plus d’accès",
-    "addExtension": "Ajouter à {app}"
+    "addExtension": "Ajouter à {app}",
+    "sidePanelClose": "Fermer le panneau latéral"
   },
   "tabs": {
     "groupDefaultName": "Groupe",
@@ -781,9 +782,11 @@
       "found": "De nouvelles versions ont été trouvées.",
       "current": "Tout est à jour.",
       "noAnswer": "Une boutique n’a pas répondu. Réessayez plus tard.",
-      "limits": "Tout ce que les extensions font dans Chrome ne marche pas ici : il manque les raccourcis clavier, les panneaux latéraux, les nombres sur le bouton et une page Nouvel onglet à elles.",
+      "limits": "Tout ce que les extensions font dans Chrome ne fonctionne pas ici. Le moteur web de Windows ne peut pas exécuter les scripts que vous ajoutez à une extension, n'affiche pas sur le bouton son décompte des requêtes bloquées et ne laisse pas un raccourci clavier accéder à la page à lui seul. Le panneau latéral affiche la même page sur tous les onglets.",
       "newTab": "Utiliser sa page pour les nouveaux onglets",
-      "newTabHint": "Chaque nouvel onglet ouvre alors une page de cette extension, qui utilise de la mémoire comme un site web. La page Nouvel onglet de {app} n’en utilise pas."
+      "newTabHint": "Chaque nouvel onglet ouvre alors une page de cette extension, qui utilise de la mémoire comme un site web. La page Nouvel onglet de {app} n’en utilise pas.",
+      "side": "Panneau latéral",
+      "sideHint": "Affiche la page de cette extension à côté des sites. Tant qu'il est ouvert, il utilise de la mémoire comme un site ; fermé, il n'en utilise pas."
     },
     "about": {
       "autoInstall": "Télécharger et installer seul",
@@ -2181,6 +2184,8 @@
     "keep": "Garder ma version",
     "cancel": "Annuler",
     "added": "{name} a été ajoutée",
+    "sideOffer": "{name} a un panneau latéral. Tant qu'il est ouvert, il utilise de la mémoire comme un site.",
+    "sideTurnOn": "Activer",
     "where": "Utilisez-la depuis la pièce de puzzle de la barre d’outils. Épinglez-la pour garder son bouton visible.",
     "waits": "Les extensions démarrent avec {app}. Redémarrez-le pour les utiliser. Vos onglets reviennent.",
     "waitsPrivate": "Les fenêtres privées se fermeront.",
@@ -2227,8 +2232,7 @@
       "own": "Ne vient pas d’une boutique"
     },
     "lacks": {
-      "scripts": "Les scripts que vous y ajoutez : aucun ne s’exécute",
-      "sidePanel": "Son panneau sur le côté de la fenêtre"
+      "scripts": "Les scripts que vous y ajoutez : aucun ne s’exécute"
     }
   },
   "launch": {

@@ -71,7 +71,8 @@
     "timeMachine": "Zaman Makinesi",
     "extensions": "Uzantılar",
     "extensionsAsk": "Uzantılar: biri daha fazla erişim istiyor",
-    "addExtension": "{app} tarayıcısına ekle"
+    "addExtension": "{app} tarayıcısına ekle",
+    "sidePanelClose": "Yan paneli kapat"
   },
   "tabs": {
     "groupDefaultName": "Grup",
@@ -781,9 +782,11 @@
       "found": "Yeni sürümler bulundu.",
       "current": "Her şey güncel.",
       "noAnswer": "Bir mağaza yanıt vermedi. Daha sonra yeniden deneyin.",
-      "limits": "Uzantıların Chrome'da yaptığı her şey burada çalışmaz: klavye kısayolları, yan paneller, düğme üzerindeki sayılar ve kendi Yeni Sekme sayfaları eksiktir.",
+      "limits": "Uzantıların Chrome'da yaptığı her şey burada çalışmaz. Windows'un web motoru, bir uzantıya eklediğiniz betikleri çalıştıramaz, engellenen istek sayısını düğmede gösteremez ve bir klavye kısayolunun sayfaya kendiliğinden erişmesine izin vermez. Yan panel her sekmede aynı sayfayı gösterir.",
       "newTab": "Yeni sekmelerde onun sayfasını kullan",
-      "newTabHint": "Her yeni sekme bu uzantının bir sayfasını açar ve bu sayfa bir web sitesi gibi bellek kullanır. {app} uygulamasının Yeni sekme sayfası kullanmaz."
+      "newTabHint": "Her yeni sekme bu uzantının bir sayfasını açar ve bu sayfa bir web sitesi gibi bellek kullanır. {app} uygulamasının Yeni sekme sayfası kullanmaz.",
+      "side": "Yan panel",
+      "sideHint": "Bu uzantının sayfasını sitelerin yanında gösterir. Açıkken bir site gibi bellek kullanır; kapalıyken hiç kullanmaz."
     },
     "about": {
       "autoInstall": "Kendiliğinden indirip kur",
@@ -2181,6 +2184,8 @@
     "keep": "Elimdeki sürümde kal",
     "cancel": "İptal",
     "added": "{name} eklendi",
+    "sideOffer": "{name} uzantısının bir yan paneli var. Açıkken bir site gibi bellek kullanır.",
+    "sideTurnOn": "Aç",
     "where": "Araç çubuğundaki yapboz parçasından kullanın. Düğmesinin hep görünmesi için oradan sabitleyin.",
     "waits": "Uzantılar {app} ile birlikte başlar. Kullanmak için yeniden başlatın. Sekmeleriniz geri gelir.",
     "waitsPrivate": "Gizli pencereler kapanacak.",
@@ -2227,8 +2232,7 @@
       "own": "Bir mağazadan değil"
     },
     "lacks": {
-      "scripts": "Ona eklediğiniz betikler: hiçbiri çalışmaz",
-      "sidePanel": "Pencerenin yanındaki paneli"
+      "scripts": "Ona eklediğiniz betikler: hiçbiri çalışmaz"
     }
   },
   "launch": {

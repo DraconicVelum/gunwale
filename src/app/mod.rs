@@ -1061,6 +1061,7 @@ impl Browser {
             sidebar_side: sidebar_side_for(look.layout),
             sidebar_width: look.sidebar_width_px(),
             drawer: 0,
+            docked: 0,
             fullscreen: false,
             alone: false,
             expanded: is_new_tab(&first_url),
@@ -1658,6 +1659,7 @@ impl Browser {
             alone: self.full_screen.page().is_some(),
             expanded,
             covered: self.leaving.new_tab,
+            docked: if self.views.docked().is_some() { extensions::SIDE_WIDTH } else { 0 },
         }
     }
 

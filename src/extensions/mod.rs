@@ -47,6 +47,11 @@ pub fn page_script(mark: &str, panel: Option<bool>) -> String {
     format!("window.name = \"{mark}{}\";\n{}", if over_a_page { "" } else { "-" }, compat(mark))
 }
 
+/// What its page in the side panel gets: it stays while the pages in front change.
+pub fn side_script(mark: &str) -> String {
+    format!("window.name = \"{mark}^\";\n{}", compat(mark))
+}
+
 /// What the pages of the two stores get. `name`: that of the function that answers them.
 pub fn store_script(name: &str) -> String {
     include_str!("store.js").replace("{name}", name)
@@ -86,6 +91,9 @@ pub struct Version {
     /// Its commands for keys.
     #[serde(deserialize_with = "known")]
     pub commands: Vec<manifest::Command>,
+    /// It has a side panel.
+    #[serde(deserialize_with = "known")]
+    pub side: bool,
     /// What it wants to do and the engine can't: the names are in `extensions.lacks.*`.
     #[serde(deserialize_with = "known")]
     pub lacks: Vec<String>,
@@ -96,8 +104,8 @@ pub struct Version {
 
 impl Version {
     pub fn new(mark: String, bytes: u64, details: Details) -> Self {
-        let Details { name, version, rights, popup, options, icon, asks_site, new_tab, commands, lacks } = details;
-        Self { mark, version, name, rights, popup, options, icon, asks_site, new_tab, commands, lacks, bytes }
+        let Details { name, version, rights, popup, options, icon, asks_site, new_tab, commands, side, lacks } = details;
+        Self { mark, version, name, rights, popup, options, icon, asks_site, new_tab, commands, side, lacks, bytes }
     }
 
     fn is_whole(&self) -> bool {
@@ -124,6 +132,9 @@ pub struct Extension {
     /// The person chose its page for new tabs. One at most.
     #[serde(deserialize_with = "known")]
     pub new_tab: bool,
+    /// The person turned its side panel on: while it is open it uses memory like a website.
+    #[serde(deserialize_with = "known")]
+    pub side: bool,
     /// The version in use.
     pub now: Version,
     /// A newer one.
@@ -174,6 +185,8 @@ pub enum Asked {
     Leave { number: String },
     /// The number of its button is another one.
     Badge(Badge),
+    /// Its side panel with this page of its own. `toggle`: the button was used, which also closes it.
+    Side { address: String, toggle: bool },
 }
 
 /// What the person refused since the start: an extension can ask again without end.
@@ -275,6 +288,17 @@ impl Extensions {
             e.new_tab = if e.id == id { on } else { e.new_tab && !on };
         }
         true
+    }
+
+    /// The person turns its side panel on or off.
+    pub fn choose_side(&mut self, id: &str, on: bool) -> bool {
+        match self.find_mut(id) {
+            Some(e) if !on || e.now.side => {
+                e.side = on;
+                true
+            }
+            _ => false,
+        }
     }
 
     /// The commands of those that are on, for the keys.
@@ -469,6 +493,11 @@ impl Extensions {
             '?' => request().and_then(|r| Some(Asked::Rights { number: number(&r)?, rights: rights(&r)? }))?,
             '!' => Asked::Back(request().as_ref().and_then(rights)?),
             '*' => Asked::Badge(request().as_ref().and_then(Badge::of)?),
+            '^' => {
+                let (how, address) = rest.split_at_checked(1)?;
+                let own = id_of_address(address) == Some(extension.id.as_str());
+                (own && matches!(how, "+" | "~")).then(|| Asked::Side { address: address.to_string(), toggle: how == "~" })?
+            }
             'x' => Asked::Leave { number: request().as_ref().and_then(number)? },
             _ => return None,
         };
@@ -628,6 +657,16 @@ mod tests {
         assert!(all.choose_new_tab(B, true));
         all.remove(B);
         assert_eq!(all.new_tab_page(), None, "gone with it");
+    }
+
+    #[test]
+    fn the_side_panel_is_off_until_the_person_turns_it_on() {
+        let (mut all, _) = installed();
+        assert!(all.install(B, Source::Edge, Version { side: true, ..version(2, &[]) }));
+        assert!(!all.find(B).unwrap().side);
+        assert!(!all.choose_side(A, true), "it has none");
+        assert!(all.choose_side(B, true) && all.find(B).unwrap().side);
+        assert!(all.choose_side(B, false) && !all.find(B).unwrap().side);
     }
 
     /// The end of the browser at any moment of an update, and an engine that refuses it or not: one of the
@@ -841,6 +880,14 @@ mod tests {
         assert_eq!(badge(r#"*{"t":"123456\n","c":[0,0,0,0]}"#), Some(("1234".into(), None)));
         assert_eq!(badge(r#"*{"t":"","c":[]}"#), Some((String::new(), None)));
         assert_eq!(badge(r#"*{"c":[]}"#), None);
+        // Its side panel shows only pages of its own.
+        let side = |what: &str| ask(&mark, what);
+        let page = format!("chrome-extension://{A}/side.html");
+        assert_eq!(side(&format!("^+{page}")), Some(Asked::Side { address: page.clone(), toggle: false }));
+        assert_eq!(side(&format!("^~{page}")), Some(Asked::Side { address: page.clone(), toggle: true }));
+        for odd in [format!("^+chrome-extension://{B}/side.html"), "^+https://a.test/".into(), format!("^!{page}"), "^".into(), "^ü".into()] {
+            assert_eq!(side(&odd), None, "{odd}");
+        }
         // The number goes into a script. Nothing asked for is no question, and neither is all at once.
         let many = json_of_rights(MOST_RIGHTS + 1);
         for odd in [r#"?{"permissions":["privacy"],"n":"\")//"}"#, r#"?{"permissions":["privacy"]}"#, r#"?{"n":"a"}"#, "?", "?x", "x{}", "x", "ü", &many] {

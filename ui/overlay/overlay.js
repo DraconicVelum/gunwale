@@ -2074,6 +2074,14 @@
       var failed = el("p", "note warn", t("failed." + content.failure));
       failed.setAttribute("role", "alert");
       body.appendChild(failed);
+    } else if (content.sideOffer) {
+      var wanted = content.sideOffer, on = el("div", "actions");
+      body.appendChild(el("p", "note", t("sideOffer", { name: wanted.name })));
+      on.append(
+        button("btn ghost", t("later"), close),
+        button("btn primary", t("sideTurnOn"), MB.single(function () { act("side", wanted.id, "on"); }))
+      );
+      body.appendChild(on);
     } else if (content.added) {
       body.appendChild(el("p", "headline", t("added", { name: content.added })));
       if (content.waits) askRestart();
@@ -2086,7 +2094,7 @@
     if (body.children.length) panel.appendChild(body);
     if (content.getting) return;
 
-    if (content.items.length && !content.added) {
+    if (content.items.length && !content.added && !content.sideOffer) {
       var list = el("div", "workspaces");
       content.items.forEach(function (e) { list.appendChild(extensionRow(e, content.runs, act)); });
       panel.appendChild(list);

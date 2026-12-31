@@ -330,11 +330,7 @@ impl Browser {
         let width = target_width.min((w - 2.0 * MARGIN).max(220.0));
         let layout = self.layout();
         let top = f64::from(layout.content_top());
-        let right_side = if layout.sidebar_side == crate::webview::SidebarSide::Right {
-            f64::from(layout.sidebar_px())
-        } else {
-            0.0
-        };
+        let right_side = f64::from(layout.right_px());
         LogicalRect { x: (w - right_side - width - MARGIN - 8.0).max(MARGIN), y: top + MARGIN, width, height: 0.0 }
     }
 
@@ -823,11 +819,7 @@ impl Browser {
         let width = TAB_SEARCH_WIDTH.min(w - 2.0 * MARGIN);
         let layout = self.layout();
         let top = f64::from(layout.content_top());
-        let right_side = if layout.sidebar_side == crate::webview::SidebarSide::Right {
-            f64::from(layout.sidebar_px())
-        } else {
-            0.0
-        };
+        let right_side = f64::from(layout.right_px());
         LogicalRect { x: (w - right_side - width - MARGIN - 8.0).max(MARGIN), y: top + MARGIN, width, height: 0.0 }
     }
 
@@ -1237,11 +1229,7 @@ impl Browser {
         let width = FIND_WIDTH.min(w - 2.0 * MARGIN);
         let layout = self.layout();
         let top = f64::from(layout.content_top());
-        let right_side = if layout.sidebar_side == crate::webview::SidebarSide::Right {
-            f64::from(layout.sidebar_px())
-        } else {
-            0.0
-        };
+        let right_side = f64::from(layout.right_px());
         LogicalRect { x: (w - right_side - width - MARGIN - 8.0).max(MARGIN), y: top + MARGIN, width, height: 0.0 }
     }
 

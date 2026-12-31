@@ -177,6 +177,16 @@
   </aside>
 
   <!-- New Tab page: drawn here so a New Tab needs no web view of its own. -->
+  <!-- The head of the side panel of an extension. Its page is a view of its own under it. -->
+  <aside id="side-panel" hidden>
+    <div class="side-head">
+      <img id="side-icon" alt="">
+      <span id="side-name"></span>
+      <button id="side-close" class="icon-btn" type="button" data-i18n-title="chrome.sidePanelClose">
+        <svg class="icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 4.5 7 7m0-7-7 7"/></svg>
+      </button>
+    </div>
+  </aside>
   <main id="ntp" hidden>
     <div id="ntp-bg" aria-hidden="true"></div>
     <div id="ntp-dim" aria-hidden="true"></div>

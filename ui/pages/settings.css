@@ -1492,7 +1492,7 @@ a.kv {
   margin-top: 0;
 }
 
-.new-tab-choice {
+.extension-choice {
   display: grid;
   grid-template-columns: auto 1fr;
   align-items: center;
@@ -1500,7 +1500,7 @@ a.kv {
   margin-top: 8px;
 }
 
-.new-tab-choice .hint {
+.extension-choice .hint {
   grid-column: 2;
 }
 

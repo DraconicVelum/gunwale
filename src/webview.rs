@@ -110,6 +110,8 @@ pub struct Layout {
     pub expanded: bool,
     /// It still does, over the page that replaces the New Tab page.
     pub covered: bool,
+    /// Width of the side panel of an extension, at the right of the pages. Zero: none.
+    pub docked: u32,
 }
 
 impl Layout {
@@ -124,6 +126,17 @@ impl Layout {
         } else {
             self.sidebar_width
         }
+    }
+
+    /// What the side panel takes: none where one page has the whole window.
+    pub fn docked_width(&self) -> u32 {
+        if self.fullscreen || self.alone { 0 } else { self.docked }
+    }
+
+    /// What is at the right of the pages, in logical pixels.
+    pub fn right_px(&self) -> u32 {
+        let sidebar = if self.sidebar_side == SidebarSide::Right { self.sidebar_px() } else { 0 };
+        sidebar + self.docked_width()
     }
 
     /// Where the page starts, in physical pixels: `side` is the sidebar.
@@ -347,6 +360,7 @@ pub struct Views {
     split: Option<SplitView>,
     overlay: Option<Overlay>,
     panel: Option<extensions::Panel>,
+    docked: Option<extensions::Docked>,
     helper: Option<extensions::Helper>,
     chrome: WebView,
     engine: Engine,
@@ -854,6 +868,7 @@ impl Views {
             split: None,
             overlay: None,
             panel: None,
+            docked: None,
             helper: None,
             chrome,
             engine,
@@ -1465,7 +1480,7 @@ impl Views {
             let overlay = self.overlay.iter().filter(|o| o.visible).map(|o| &o.view);
             let chrome = self.chrome_shown.then_some(&self.chrome);
             let tabs = self.tabs.values().filter(|t| t.shown.get()).map(|t| &t.view);
-            for view in tabs.chain(chrome).chain(overlay) {
+            for view in tabs.chain(chrome).chain(overlay).chain(self.docked_shown()) {
                 platform::set_drawn(view, !minimized);
             }
         }
@@ -1506,15 +1521,20 @@ impl Views {
 
     /// Leave out what the open sidebar covers of a page.
     fn cut(&self, t: &TabView) {
-        let (position, size) = (t.bounds.get().position.to_physical::<i32>(1.0), t.bounds.get().size.to_physical::<u32>(1.0));
+        self.cut_view(&t.view, t.bounds.get(), &t.cut);
+    }
+
+    /// Leave out of a view what is under the open sidebar.
+    fn cut_view(&self, view: &WebView, bounds: Rect, last: &Cell<platform::Cut>) {
+        let (position, size) = (bounds.position.to_physical::<i32>(1.0), bounds.size.to_physical::<u32>(1.0));
         let (left, right) = drawer::covered(position.x, size.width, self.drawer.get());
         let cut = if left + right == 0 {
             platform::Cut::default()
         } else {
             platform::Cut { left, right, width: size.width, height: size.height }
         };
-        if t.cut.replace(cut) != cut {
-            platform::cut(&t.view, cut);
+        if last.replace(cut) != cut {
+            platform::cut(view, cut);
         }
     }
 
@@ -1526,6 +1546,9 @@ impl Views {
             return;
         }
         self.tabs.values().filter(|t| t.shown.get()).for_each(|t| self.cut(t));
+        if let Some(docked) = self.docked.as_ref().filter(|docked| docked.shown.get()) {
+            self.cut_view(&docked.view, docked.bounds.get(), &docked.cut);
+        }
         self.draw_edge(layout);
     }
 
@@ -1583,6 +1606,7 @@ impl Views {
     /// Put a tab that is drawn over all the others. One without a view shows the New Tab page.
     pub fn bring_to_front(&self, id: TabId) {
         platform::raise(self.tabs.get(&id).map_or(&self.chrome, |t| &t.view));
+        self.raise_docked();
     }
 
     /// Keep the `leaving` tabs over the others, the first one on top, and `next` right under them.
@@ -1596,6 +1620,7 @@ impl Views {
             }
             above = Some(view);
         }
+        self.raise_docked();
     }
 
     /// The first website of a view is there, and gets the white canvas that it expects. Where a view shows it
@@ -1776,6 +1801,7 @@ impl Views {
         let (w, _, _, side) = physical_layout(&self.window, layout);
         self.drawer.set(layout.drawer_span(w, side));
         self.tabs.values().filter(|t| t.shown.get()).for_each(|t| self.cut(t));
+        self.place_docked(layout);
         // Its height is another one after a change of the window.
         self.drawer_edge.take();
         self.draw_edge(layout);
@@ -2208,7 +2234,8 @@ fn layout_in(size: PhysicalSize<u32>, scale: f64, layout: Layout) -> (u32, u32, 
 
 fn chrome_rect(window: &Window, layout: Layout) -> Rect {
     let (w, h, top, side) = physical_layout(window, layout);
-    let height = if layout.expanded || layout.covered || side > 0 { h } else { top.max(1) };
+    // It draws the head of the side panel too.
+    let height = if layout.expanded || layout.covered || side > 0 || layout.docked_width() > 0 { h } else { top.max(1) };
     Rect { position: PhysicalPosition::new(0, 0).into(), size: PhysicalSize::new(w, height).into() }
 }
 
@@ -2216,7 +2243,28 @@ fn content_rect(window: &Window, layout: Layout) -> Rect {
     let (w, h, top, side) = physical_layout(window, layout);
     Rect {
         position: PhysicalPosition::new(layout.content_x(side), top as i32).into(),
-        size: PhysicalSize::new((w - side).max(1), (h - top).max(1)).into(),
+        size: PhysicalSize::new((w - side - taken(window, layout, w - side)).max(1), (h - top).max(1)).into(),
+    }
+}
+
+/// The height of the head of the side panel, which the top bar draws.
+pub const DOCKED_HEAD: u32 = 32;
+
+/// What the side panel and the line before it take from `room`, in physical pixels: half of it at most.
+fn taken(window: &Window, layout: Layout, room: u32) -> u32 {
+    let scale = platform::scale_of(window);
+    ((f64::from(layout.docked_width()) * scale).round() as u32).min(room / 2)
+}
+
+/// Where the page of the side panel goes: under its head, after a line.
+fn docked_rect(window: &Window, layout: Layout) -> Rect {
+    let (w, h, top, side) = physical_layout(window, layout);
+    let scale = platform::scale_of(window);
+    let (width, head, line) = (taken(window, layout, w - side), (f64::from(DOCKED_HEAD) * scale).round() as u32, scale.round().max(1.0) as u32);
+    let x = layout.content_x(side) + (w - side - width + line) as i32;
+    Rect {
+        position: PhysicalPosition::new(x, (top + head) as i32).into(),
+        size: PhysicalSize::new(width.saturating_sub(line).max(1), (h - top).saturating_sub(head).max(1)).into(),
     }
 }
 
@@ -2237,7 +2285,7 @@ fn split_rects(window: &Window, layout: Layout, sv: SplitView) -> (Rect, Rect) {
     let (w, h, top, side) = physical_layout(window, layout);
     let gap = split_gap(window);
     let x0 = layout.content_x(side);
-    let cw = (w - side).max(2);
+    let cw = (w - side - taken(window, layout, w - side)).max(2);
     let ch = (h - top).max(2);
     let ratio = f64::from(sv.ratio.clamp(0.25, 0.75));
     match sv.orientation {
@@ -2309,6 +2357,7 @@ mod tests {
                 alone: false,
                 expanded: false,
                 covered: false,
+                docked: 0,
             };
             for (monitor, text) in [(1.0, 1.0), (1.25, 1.0), (1.5, 1.0), (1.0, 1.5), (1.25, 1.25), (1.5, 2.25)] {
                 let scale = monitor * text;
@@ -2340,6 +2389,7 @@ mod tests {
             alone: false,
             expanded: false,
             covered: false,
+            docked: 0,
         };
         for drawer in [0, 60, 176] {
             assert_eq!(layout(SidebarSide::Left, drawer).content_x(48), 48);
@@ -2350,6 +2400,25 @@ mod tests {
         assert_eq!(layout(SidebarSide::Left, 0).drawer_span(1000, 48), (0, 0));
         assert_eq!(layout(SidebarSide::Left, 176).drawer_span(1000, 0), (0, 0), "full screen has no sidebar");
         assert_eq!(layout(SidebarSide::Right, 176).drawer_span(150, 48), (0, 102), "a very narrow window");
+    }
+
+    #[test]
+    fn a_side_panel_counts_at_the_right_of_the_pages() {
+        let layout = |sidebar_side, alone| Layout {
+            chrome_height: 44,
+            sidebar_side,
+            sidebar_width: 224,
+            drawer: 0,
+            fullscreen: false,
+            alone,
+            expanded: false,
+            covered: false,
+            docked: 360,
+        };
+        assert_eq!(layout(SidebarSide::None, false).right_px(), 360);
+        assert_eq!(layout(SidebarSide::Left, false).right_px(), 360);
+        assert_eq!(layout(SidebarSide::Right, false).right_px(), 584);
+        assert_eq!(layout(SidebarSide::None, true).right_px(), 0, "one page has the whole window");
     }
 
     #[test]
@@ -2502,12 +2571,12 @@ mod tests {
     #[test]
     fn fullscreen_layout_hides_chrome() {
         assert_eq!(
-            Layout { chrome_height: 82, sidebar_side: SidebarSide::None, sidebar_width: 0, drawer: 0, fullscreen: true, alone: false, expanded: false, covered: false }
+            Layout { chrome_height: 82, sidebar_side: SidebarSide::None, sidebar_width: 0, drawer: 0, fullscreen: true, alone: false, expanded: false, covered: false, docked: 0 }
                 .content_top(),
             0
         );
         assert_eq!(
-            Layout { chrome_height: 82, sidebar_side: SidebarSide::None, sidebar_width: 0, drawer: 0, fullscreen: false, alone: false, expanded: false, covered: false }
+            Layout { chrome_height: 82, sidebar_side: SidebarSide::None, sidebar_width: 0, drawer: 0, fullscreen: false, alone: false, expanded: false, covered: false, docked: 0 }
                 .content_top(),
             82
         );

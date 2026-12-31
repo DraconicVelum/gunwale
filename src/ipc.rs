@@ -1065,6 +1065,10 @@ pub enum ExtensionAct {
     Pin,
     /// `mark` is `on` for its page as that of new tabs.
     NewTab,
+    /// `mark` is `on` for its side panel.
+    Side,
+    /// The person closed the side panel.
+    CloseSide,
     Remove,
     /// What the person allowed it later. `mark` is the right.
     TakeBack,

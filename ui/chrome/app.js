@@ -26,6 +26,9 @@
     timeMachine: $("time-machine"),
     extensions: $("extensions"),
     addExtension: $("add-extension"),
+    sidePanel: $("side-panel"),
+    sideIcon: $("side-icon"),
+    sideName: $("side-name"),
     sidebarToggle: $("sidebar-toggle"),
     sidebar: $("sidebar"),
     sidebarScroll: $("sidebar-scroll"),
@@ -667,6 +670,21 @@
     });
   }
 
+  // The head of the side panel: Rust says which extension has it open, or nothing.
+  function renderSidePanel() {
+    var side = state.side, root = document.documentElement;
+    els.sidePanel.hidden = !side;
+    if (!side) {
+      delete root.dataset.side;
+      return;
+    }
+    root.dataset.side = "";
+    root.style.setProperty("--side-size", side.width + "px");
+    setText(els.sideName, side.name);
+    els.sideIcon.hidden = !side.icon;
+    if (side.icon) els.sideIcon.src = side.icon;
+  }
+
   function extensionButton(e) {
     var b = document.createElement("button");
     b.type = "button";
@@ -892,6 +910,7 @@
     }
 
     renderExtensions();
+    renderSidePanel();
 
     // Saved passwords key icon (visible only when site has saved logins).
     els.pwKey.hidden = !state.hasSavedPasswords;
@@ -2288,6 +2307,7 @@
     openMenu(e.detail === 0, e.detail === 0);
   });
   els.addExtension.addEventListener("click", MB.single(function () { MB.send({ cmd: "extension", act: "get" }); }));
+  $("side-close").addEventListener("click", function () { MB.send({ cmd: "extension", act: "closeSide" }); });
   for (var panelName in PANEL_BUTTONS) bindPopoverButton(PANEL_BUTTONS[panelName], panelName);
 
   // ------------------------------------------------------------------

@@ -13,7 +13,7 @@ use crate::keys;
 use crate::config::save_json;
 use crate::extensions::install::{self, Failure, Origin, Place, Ready};
 use crate::extensions::manifest::{self, Right, explain};
-use crate::extensions::{Badge, package, Asked, Extension, Extensions, Refusals, Source, Step, id_of_address, leftover, page_script};
+use crate::extensions::{Badge, side_script, package, Asked, Extension, Extensions, Refusals, Source, Step, id_of_address, leftover, page_script};
 use crate::ipc::{ExtensionAct, StoreAct};
 use crate::prompts::{Ask, OfExtension, Question, hold};
 use crate::protocol::InternalPage;
@@ -22,6 +22,8 @@ use crate::webview::{LogicalRect, PanelNews};
 use crate::{favicons, platform, private_mode};
 
 pub(super) const PANEL_WIDTH: f64 = 340.0;
+/// Of the side panel, as wide as other browsers make theirs at first.
+pub(super) const SIDE_WIDTH: u32 = 360;
 /// How often the stores are asked for newer versions, and when to try again without an answer.
 const CHECK_EVERY: u64 = 24 * 60 * 60;
 const TRY_AGAIN: u64 = 60 * 60;
@@ -74,6 +76,8 @@ enum Shows {
     Update(String),
     Failed(Failure),
     Added(String),
+    /// It asked for its side panel, which the person has not turned on.
+    Side(String),
 }
 
 /// What one window has open.
@@ -96,6 +100,8 @@ pub(super) struct ExtensionPanels {
     memory: (HashMap<String, f32>, Option<f32>),
     /// The page of a store that waits for the end of what its button began.
     store: Option<TabId>,
+    /// The page that an extension wanted in the side panel before the person turned that on.
+    side_wanted: Option<(String, String)>,
 }
 
 /// An answer that comes from another thread, or later from the engine.
@@ -157,6 +163,10 @@ impl Browser {
     /// The list is another one: whatever shows it follows.
     pub(super) fn show_extensions_again(&mut self) {
         self.tell_extension_keys();
+        let lost = self.views.docked().is_some_and(|id| self.extension(id, |e| e.enabled && e.side && e.now.side) != Some(true));
+        if lost {
+            self.close_side();
+        }
         let is_over = |url: &str| id_of_address(url).is_some() && self.extension_page(url).is_none();
         let over: Vec<TabId> = self.tabs.tabs().iter().filter(|t| is_over(&t.url)).map(|t| t.id).collect();
         over.into_iter().for_each(|tab| self.close_tab(tab));
@@ -259,6 +269,10 @@ impl Browser {
         // The same step twice in a row: the engine said yes and did nothing.
         let ok = ok && self.with_extensions(|shared| shared.last.replace(step.clone())).as_ref() != Some(step);
         tracing::info!("extensions: {step:?} {}", if ok { "done" } else { "refused" });
+        // Its page at the side belongs to what the engine had before.
+        if self.views.docked() == Some(step.id()) {
+            self.close_side();
+        }
         let mut goes_on = true;
         self.change_extensions(|all| {
             goes_on = all.done(step, ok);
@@ -665,6 +679,47 @@ impl Browser {
         self.website_opens();
     }
 
+    /// The extension wants its side panel. It gets it once the person has turned that on.
+    fn side_asked(&mut self, id: &str, address: String, toggle: bool) {
+        let Some(Some(on)) = self.extension(id, |e| (e.enabled && e.now.side).then_some(e.side)) else { return };
+        if !self.may_extend() || !self.engine_switches.extensions {
+            return;
+        }
+        if !on {
+            self.extensions.side_wanted = Some((id.to_string(), address));
+            self.drop_review();
+            self.extensions.shows = Shows::Side(id.to_string());
+            return self.show_extensions();
+        }
+        if toggle && self.views.docked() == Some(id) {
+            return self.close_side();
+        }
+        self.open_side(id, &address);
+    }
+
+    fn open_side(&mut self, id: &str, address: &str) {
+        let Some(script) = self.extension(id, |e| side_script(&e.now.mark)) else { return };
+        if let Err(e) = self.views.open_docked(id, address, script) {
+            tracing::error!("the side panel of an extension did not open: {e}");
+        }
+        self.relayout();
+        self.chrome_dirty = true;
+        self.website_opens();
+    }
+
+    pub(super) fn close_side(&mut self) {
+        if self.views.close_docked() {
+            self.relayout();
+            self.chrome_dirty = true;
+        }
+    }
+
+    /// The head of the side panel, which the top bar draws.
+    pub(super) fn extension_side(&self) -> Option<Value> {
+        let id = self.views.docked()?;
+        self.extension(id, |e| json!({ "name": e.now.name, "icon": e.now.icon, "width": SIDE_WIDTH }))
+    }
+
     /// The keys of a command of an extension were pressed: `ext:<id>:<command>`.
     pub(super) fn on_extension_key(&mut self, name: &str) {
         let command = name.strip_prefix("ext:").and_then(|rest| rest.split_once(':'));
@@ -724,9 +779,11 @@ impl Browser {
     }
 
     pub(super) fn on_extension_panel(&mut self, news: PanelNews) {
-        if let PanelNews::Opens(address) = &news {
+        match &news {
             // Also after it closed.
-            return self.extension_opens(None, address);
+            PanelNews::Opens(address) => return self.extension_opens(None, address),
+            PanelNews::SideOver => return self.close_side(),
+            _ => {}
         }
         if self.views.panel().is_none() {
             return;
@@ -752,7 +809,7 @@ impl Browser {
                     self.views.focus_tab(tab);
                 }
             }
-            PanelNews::Size(..) | PanelNews::Opens(_) => {}
+            PanelNews::Size(..) | PanelNews::Opens(_) | PanelNews::SideOver => {}
         }
     }
 
@@ -763,7 +820,7 @@ impl Browser {
         let page = opener.and_then(|id| self.tabs.get(id)).map(|t| t.url.as_str());
         let owner = match opener {
             Some(_) => page.and_then(id_of_address),
-            None => self.extensions.closed.as_ref().map(|(id, _)| id.as_str()).or(self.views.panel()),
+            None => self.extensions.closed.as_ref().map(|(id, _)| id.as_str()).or(self.views.panel()).or(self.views.docked()),
         };
         let (target, front) = match asked {
             Some((_, Asked::Tab { address, front })) => (address, front),
@@ -779,6 +836,7 @@ impl Browser {
                 }
                 return;
             }
+            Some((id, Asked::Side { address, toggle })) => return self.side_asked(&id, address, toggle),
             Some((id, Asked::Back(rights))) => {
                 self.take_back(&id, |right| rights.contains(right));
                 return;
@@ -791,7 +849,7 @@ impl Browser {
                 let (number, rights) = match asked {
                     Asked::Rights { number, rights } => (number, rights),
                     Asked::Leave { number } => (number, Vec::new()),
-                    Asked::Tab { .. } | Asked::Back(_) | Asked::Badge(_) => return,
+                    Asked::Tab { .. } | Asked::Back(_) | Asked::Badge(_) | Asked::Side { .. } => return,
                 };
                 let own = opener.filter(|_| owner == Some(&id));
                 if let Some(tab) = own.or(self.tabs.active_id()) {
@@ -879,6 +937,17 @@ impl Browser {
             ExtensionAct::NewTab => {
                 self.change_extensions(|all| all.choose_new_tab(id, mark == "on"));
             }
+            ExtensionAct::Side => {
+                self.change_extensions(|all| all.choose_side(id, mark == "on"));
+                // Turned on where it was asked for: it opens.
+                let wanted = self.extensions.side_wanted.take_if(|(of, _)| of == id && mark == "on");
+                if let Some((id, address)) = wanted {
+                    self.drop_review();
+                    self.hide_overlay();
+                    self.open_side(&id, &address);
+                }
+            }
+            ExtensionAct::CloseSide => self.close_side(),
             ExtensionAct::Remove => {
                 let removed = self.change_extensions(|all| {
                     let before = all.list.len();
@@ -972,6 +1041,8 @@ impl Browser {
                 "enabled": e.enabled,
                 "pinned": e.pinned,
                 "hasNewTab": !e.now.new_tab.is_empty(),
+                "hasSide": e.now.side,
+                "side": e.side,
                 "newTab": e.new_tab,
                 "options": !e.now.options.is_empty(),
                 "bytes": e.now.bytes,
@@ -1040,6 +1111,9 @@ impl Browser {
             }
             Shows::Failed(failure) => content["failure"] = json!(failure),
             Shows::Added(id) => content["added"] = json!(self.extension(id, |e| e.now.name.clone())?),
+            Shows::Side(id) => {
+                content["sideOffer"] = self.extension(id, |e| json!({ "id": id, "name": e.now.name }))?;
+            }
         }
         Some(content)
     }

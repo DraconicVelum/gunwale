@@ -2,7 +2,7 @@
 //! WebKit's script engine with a small stand-in for what Chromium gives an extension.
 #![cfg(target_os = "linux")]
 
-use gunwale::extensions::page_script;
+use gunwale::extensions::{page_script, side_script};
 use javascriptcore::{Context, ContextExt, ExceptionExt};
 
 const MARK: &str = "0123456789abcdef0123456789abcdef";
@@ -315,4 +315,55 @@ fn a_command_of_the_keys_reaches_the_background_part() {
     let said = format!("got = sent.filter(function (m) {{ return m['{MARK}'].command; }}).map(function (m) {{ return [m['{MARK}'].command, m['{MARK}'].click]; }})");
     let out = run(true, &[&panel, &said]);
     assert_eq!(out, r#"[["say",false]]"#);
+}
+
+/// What the engine has of a side panel: functions, and nothing that shows.
+const SIDE_PANEL: &str = r#"
+    var opens = false, refused = "";
+    chrome.sidePanel = {
+        open: function () { return Promise.reject(new Error("`sidePanel.open()` may only be called in response to a user gesture.")); },
+        getOptions: function () { return Promise.resolve({ enabled: true, path: "side.html" }); },
+        getPanelBehavior: function () { return Promise.resolve({ openPanelOnActionClick: opens }); },
+    };
+"#;
+
+fn with_side_panel(script: &str, steps: &[&str]) -> String {
+    let context = Context::new();
+    let script = script.replace("window.name", "self.name");
+    for code in [CHROME, SIDE_PANEL, &script].iter().chain(steps) {
+        let _ = context.evaluate(code);
+        if let Some(e) = context.exception() {
+            panic!("{}: {code}", e.message().unwrap_or_default());
+        }
+    }
+    context.evaluate("JSON.stringify(got)").map(|v| v.to_string()).unwrap_or_default()
+}
+
+/// The engine draws no side panel: the browser is asked, as often as Chrome would open one.
+#[test]
+fn the_browser_is_asked_for_the_side_panel() {
+    let click = format!("listeners[0]({{ '{MARK}': {{ click: true, windows: {{ own: 9, front: pages[1] }} }} }})");
+    let script = page_script(MARK, None);
+    let asked = "got = [what(), clicks.join(), refused]";
+    let open = "chrome.sidePanel.open({ windowId: 7 }).catch(function (e) { refused = 'refused'; })";
+    // The button of an extension that said its button opens the panel: no other news of the click.
+    assert_eq!(with_side_panel(&script, &["opens = true", &click, "0", asked]), r#"[["^~side.html"],"",""]"#);
+    // One that opens it in its own answer to the click, which the engine can't see.
+    let own = format!("chrome.action.onClicked.dispatch = function () {{ clicks.push(1); {open}; }}");
+    assert_eq!(with_side_panel(&script, &[&own, &click, "0", "0", asked]), r#"[["^+side.html"],"1",""]"#);
+    // Out of nowhere it gets the no of the engine.
+    assert_eq!(with_side_panel(&script, &[open, "0", asked]), r#"[[],"","refused"]"#);
+}
+
+#[test]
+fn the_side_panel_follows_the_page_in_front() {
+    let steps = [
+        "focused = 9",
+        "ids({ active: true, currentWindow: true })",
+        "focused = 5; focusing[0](5); focusing[0](9); focusing[0](-1)",
+        "0",
+        "ids({ active: true, currentWindow: true })",
+        "chrome.tabs.getCurrent().then(function (tab) { got.push(!tab, chrome.extension.getViews().length) })",
+    ];
+    assert_eq!(with_side_panel(&side_script(MARK), &steps), r#"["70","50",true,0]"#);
 }

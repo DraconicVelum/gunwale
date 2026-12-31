@@ -71,7 +71,8 @@
     "timeMachine": "Time Machine",
     "extensions": "Extensions",
     "extensionsAsk": "Extensions: one asks for more access",
-    "addExtension": "Add to {app}"
+    "addExtension": "Add to {app}",
+    "sidePanelClose": "Close side panel"
   },
   "tabs": {
     "groupDefaultName": "Group",
@@ -781,9 +782,11 @@
       "found": "New versions were found.",
       "current": "Everything is up to date.",
       "noAnswer": "A store didn't answer. Try again later.",
-      "limits": "Not everything that extensions do in Chrome works here: keyboard shortcuts, side panels, numbers on the button and a New Tab page of their own are missing.",
+      "limits": "Not everything that extensions do in Chrome works here. The web engine of Windows can't run scripts that you add to an extension, can't show its count of blocked requests on the button, and doesn't let a keyboard shortcut into the page by itself. A side panel shows the same page on every tab.",
       "newTab": "Use its page for new tabs",
-      "newTabHint": "Each new tab then opens a page of this extension, which uses memory like a website. The New Tab page of {app} doesn't."
+      "newTabHint": "Each new tab then opens a page of this extension, which uses memory like a website. The New Tab page of {app} doesn't.",
+      "side": "Side panel",
+      "sideHint": "Shows the page of this extension beside the websites. While it is open it uses memory like a website; closed, it uses none."
     },
     "about": {
       "autoInstall": "Download and install by itself",
@@ -2181,6 +2184,8 @@
     "keep": "Keep the version I have",
     "cancel": "Cancel",
     "added": "{name} was added",
+    "sideOffer": "{name} has a side panel. While it is open it uses memory like a website.",
+    "sideTurnOn": "Turn it on",
     "where": "Use it from the puzzle piece in the toolbar. Pin it there to keep its button in view.",
     "waits": "Extensions start together with {app}. Restart it to use them. Your tabs come back.",
     "waitsPrivate": "Private windows will close.",
@@ -2227,8 +2232,7 @@
       "own": "Not from a store"
     },
     "lacks": {
-      "scripts": "Scripts that you add to it: none of them runs",
-      "sidePanel": "Its panel at the side of the window"
+      "scripts": "Scripts that you add to it: none of them runs"
     }
   },
   "launch": {
