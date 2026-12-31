@@ -3,6 +3,8 @@
 
 use std::cell::OnceCell;
 use std::collections::HashSet;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::json;
@@ -152,6 +154,8 @@ pub(super) struct Updates {
     can_install: OnceCell<bool>,
     /// The update that is running was not asked for.
     automatic: bool,
+    /// Calls off the download that is running, when nobody asked for it.
+    stop: Option<Arc<AtomicBool>>,
     opened_at: Option<Instant>,
     /// Last time the person did something that this window was told about.
     last_action: Option<Instant>,
@@ -182,12 +186,7 @@ impl Browser {
         }
         let now = Instant::now();
         self.updates.opened_at = Some(now);
-        if self.config.updates.is_automatic() {
-            // At every start, not once a day. Nothing new costs one short answer (304).
-            self.updates.next_check = Some(now + Duration::from_secs(updater::AUTO_INSTALL_DELAY_SECS));
-        } else {
-            self.schedule_update_check(updater::STARTUP_DELAY_SECS);
-        }
+        self.plan_first_check(now);
         if update_install::has_leftovers(&self.paths.data_dir) {
             self.updates.remove_leftovers_at = Some(now + LEFTOVERS_AFTER);
             if let Some(failure) = update_install::take_failure(&self.paths.data_dir) {
@@ -197,6 +196,33 @@ impl Browser {
                 self.show_update();
             }
         }
+    }
+
+    fn plan_first_check(&mut self, now: Instant) {
+        self.updates.next_check = (!no_updates() && !self.is_private() && self.leads())
+            .then(|| updater::first_check(&self.config.updates, unix_now()))
+            .flatten()
+            .map(|secs| now + Duration::from_secs(secs));
+    }
+
+    /// The switches for automatic updates were changed, in this window or in another one. It counts at
+    /// once: on, the browser looks as it does at a start; off, what nobody asked for ends here.
+    pub(super) fn update_choices_changed(&mut self) {
+        if self.config.updates.is_automatic() {
+            self.plan_first_check(Instant::now());
+            return;
+        }
+        if let Some(stop) = self.updates.stop.take()
+            && self.updates.automatic
+        {
+            stop.store(true, Ordering::SeqCst);
+            if matches!(self.updates.stage, Stage::Downloading(_) | Stage::Verifying) {
+                self.set_update_stage(Stage::Idle);
+            }
+        }
+        self.call_off_staged();
+        // Off altogether, this plans nothing. With only the installing off, a check a day stays.
+        self.schedule_update_check(updater::STARTUP_DELAY_SECS);
     }
 
     /// Plan the next automatic check: at most one a day, also when the window stays open for days.
@@ -250,7 +276,7 @@ impl Browser {
     }
 
     pub(super) fn start_update_check(&mut self, manual: bool) {
-        if no_updates() {
+        if no_updates() || !updater::may_check(&self.config.updates, manual) {
             return;
         }
         if self.updates.stage.is_busy() || self.updates.stage.is_waiting() {
@@ -285,7 +311,12 @@ impl Browser {
     pub(super) fn check_updates_channel(&mut self, channel: UpdateChannel) {
         self.config.updates.choose_channel(channel);
         self.save_updates();
-        self.start_update_check(true);
+        if self.config.updates.auto_check {
+            self.start_update_check(true);
+        } else if !self.updates.stage.is_busy() && !self.updates.stage.is_waiting() {
+            // Choosing a channel is not asking to look: "Check now" does that.
+            self.set_update_stage(Stage::Idle);
+        }
     }
 
     pub(super) fn on_update_checked(&mut self, manual: bool, outcome: UpdateOutcome) {
@@ -400,14 +431,20 @@ impl Browser {
     fn download_update(&mut self, automatic: bool) {
         let Some(info) = self.visible_update().cloned() else { return };
         self.updates.automatic = automatic;
+        let stop = Arc::new(AtomicBool::new(false));
+        self.updates.stop = automatic.then(|| stop.clone());
         self.set_update_stage(Stage::Downloading(0));
         let (proxy, window) = (self.proxy.clone(), self.views.window_id());
-        update_install::spawn(info, &self.paths.data_dir, automatic, move |step| {
+        update_install::spawn(info, &self.paths.data_dir, automatic, stop, move |step| {
             let _ = proxy.send_event(UserEvent::UpdateStep { window, step });
         });
     }
 
     pub(super) fn on_update_step(&mut self, step: Step) {
+        // A report that was on its way when the person turned the automatic updates off.
+        if self.updates.automatic && !self.config.updates.is_automatic() {
+            return;
+        }
         let stage = match step {
             Step::Downloading { percent } => Stage::Downloading(percent),
             Step::Verifying => Stage::Verifying,

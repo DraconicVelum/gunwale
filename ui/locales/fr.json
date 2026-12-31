@@ -778,7 +778,7 @@
       "limits": "Tout ce que les extensions font dans Chrome ne marche pas ici : il manque les raccourcis clavier, les panneaux latéraux, les nombres sur le bouton et une page Nouvel onglet à elles."
     },
     "about": {
-      "autoInstall": "Mettre à jour {app} automatiquement au lancement",
+      "autoInstall": "Télécharger et installer seul",
       "autoInstallHint": "Télécharge la nouvelle version en arrière-plan, la vérifie et l’installe en conservant vos onglets. Si le système demande un mot de passe, vous choisissez le moment.",
       "updateStaged": "La mise à jour est prête. Elle sera installée la prochaine fois que vous ouvrirez {app}.",
       "updateNeedsPermission": "La mise à jour est téléchargée et vérifiée. Votre système vous demandera l’autorisation de l’installer.",
@@ -799,8 +799,8 @@
       "updatesGroup": "Mises à jour",
       "updatesFromStoreHint": "Les nouvelles versions de {app} arrivent par le Store. Pour en chercher une maintenant, ouvrez l’application Microsoft Store.",
       "updatesFromMainHint": "Ouvrez le profil principal pour chercher une nouvelle version. Elle vaut pour tous les profils.",
-      "autoUpdate": "Rechercher les mises à jour automatiquement",
-      "autoUpdateHint": "Interroge GitHub à chaque ouverture de {app} s’il se met à jour automatiquement, sinon une fois par jour.",
+      "autoUpdate": "Mises à jour automatiques",
+      "autoUpdateHint": "{app} recherche seul les nouvelles versions. Désactivé, il ne cherche, ne télécharge et n’installe rien de lui-même ; « Vérifier maintenant » fonctionne toujours.",
       "checkUpdatesButton": "Vérifier maintenant",
       "checkingUpdates": "Vérification…",
       "updateReady": "{name} est disponible",

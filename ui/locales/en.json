@@ -778,7 +778,7 @@
       "limits": "Not everything that extensions do in Chrome works here: keyboard shortcuts, side panels, numbers on the button and a New Tab page of their own are missing."
     },
     "about": {
-      "autoInstall": "Automatically update {app} on launch",
+      "autoInstall": "Download and install by itself",
       "autoInstallHint": "Downloads a new version in the background, checks it, and installs it with your tabs kept. If the system asks for a password, you choose when.",
       "updateStaged": "The update is ready. It will be installed the next time you open {app}.",
       "updateNeedsPermission": "The update is downloaded and checked. Your system will ask for permission to install it.",
@@ -799,8 +799,8 @@
       "updatesGroup": "Updates",
       "updatesFromStoreHint": "New versions of {app} arrive through the Store. To look for one now, open the Microsoft Store app.",
       "updatesFromMainHint": "Open the main profile to look for a new version. It counts for every profile.",
-      "autoUpdate": "Check for updates automatically",
-      "autoUpdateHint": "Asks GitHub each time {app} opens if it updates automatically, or once a day if not.",
+      "autoUpdate": "Automatic updates",
+      "autoUpdateHint": "{app} looks for new versions by itself. Off, it never looks, downloads or installs on its own; Check now still works.",
       "checkUpdatesButton": "Check now",
       "checkingUpdates": "Checking…",
       "updateReady": "{name} is available",

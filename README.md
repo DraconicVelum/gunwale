@@ -129,7 +129,7 @@ An antivirus can also mistake a new, unsigned program for a threat. Make the two
 
 ### Updates
 
-Gunwale looks for a new version a few seconds after it opens, on the channel you chose in `Settings → About`, and installs it: right away if you have not started to use the window, after a notice of 5 seconds if you have, or at the next start. It never closes a page with text in a form, a sign-in window, a download or a private window. Turn off *Automatically update Gunwale on launch* to decide yourself: then it looks at most once a day and **Update and restart** does the work. Either way it downloads the right file for your system, checks it against `SHA256SUMS.txt`, swaps it and opens your tabs again. If the new version doesn't start, the previous one comes back. Your profile folder is never touched.
+Gunwale looks for a new version a few seconds after it opens, on the channel you chose in `Settings → About`, and installs it: right away if you have not started to use the window, after a notice of 5 seconds if you have, or at the next start. It never closes a page with text in a form, a sign-in window, a download or a private window. Turn off *Download and install by itself* to decide yourself: then it looks at most once a day and **Update and restart** does the work. Turn off *Automatic updates* and it never looks on its own: **Check now** in the same place still does. Either way it downloads the right file for your system, checks it against `SHA256SUMS.txt`, swaps it and opens your tabs again. If the new version doesn't start, the previous one comes back. Your profile folder is never touched.
 
 ## Security scans
 

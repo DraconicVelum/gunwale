@@ -778,7 +778,7 @@
       "limits": "Nem tudo o que as extensões fazem no Chrome funciona aqui: faltam atalhos de teclado, painéis laterais, números no botão e uma página Nova aba própria."
     },
     "about": {
-      "autoInstall": "Atualizar automaticamente ao abrir o {app}",
+      "autoInstall": "Baixar e instalar sozinho",
       "autoInstallHint": "Baixa a nova versão em segundo plano, confere e instala, mantendo suas abas. Se o sistema pedir uma senha, você escolhe quando.",
       "updateStaged": "A atualização está pronta. Ela será instalada na próxima vez que você abrir o {app}.",
       "updateNeedsPermission": "A atualização foi baixada e conferida. O sistema vai pedir permissão para instalar.",
@@ -799,8 +799,8 @@
       "updatesGroup": "Atualizações",
       "updatesFromStoreHint": "As novas versões do {app} chegam pela loja. Para procurar uma agora, abra o aplicativo Microsoft Store.",
       "updatesFromMainHint": "Abra o perfil principal para procurar uma nova versão. Ela vale para todos os perfis.",
-      "autoUpdate": "Verificar atualizações automaticamente",
-      "autoUpdateHint": "Consulta o GitHub a cada abertura quando o {app} se atualiza sozinho, ou uma vez por dia quando não.",
+      "autoUpdate": "Atualizações automáticas",
+      "autoUpdateHint": "O {app} procura versões novas sozinho. Desligado, não procura, não baixa e não instala nada por conta própria; Verificar agora continua funcionando.",
       "checkUpdatesButton": "Verificar agora",
       "checkingUpdates": "Verificando…",
       "updateReady": "{name} está disponível",

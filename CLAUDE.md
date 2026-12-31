@@ -577,6 +577,10 @@ Windows 11). Linux: `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev`.
 - **`Shift+Tab` in WebKitGTK** has `key: "Unidentified"` and `code: "Tab"`: ask `MB.isTab`.
 - **Tests:** `tests/questions.rs` (keyboard, texts), `questions` in `tests/engine.rs` (that "no" is a no for the page). Playwright's keys don't reach the panel while a message is open: use real ones.
 
+### Updates turned off
+
+`updates.autoCheck` is the switch "Automatic updates". Off means that no request leaves by itself: `updater::first_check` plans nothing, `may_check` lets only a click through, a change of the channel checks nothing, and `update_choices_changed` ends an automatic download that is under way (the `stop` flag of `update_install::spawn`, read before each request and between reads) and takes a staged version back. A report of that download that is already on its way is dropped in `on_update_step`. "Check now" and installing by hand work as always, and don't turn the switch on. Try it with `MB_UPDATE_SERVER` and a server that logs its requests.
+
 ### Security round (audit of 2026-12-27)
 
 - **Scripts of the person** go only into views of websites (`ViewKind::Web`), never by the address alone. Tokens of the page scripts are written by hand into the message: `JSON.stringify` on an object of ours calls a `toJSON` that the page can put on `Object.prototype`.

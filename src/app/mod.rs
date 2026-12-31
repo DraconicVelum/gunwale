@@ -96,7 +96,7 @@ use crate::tabs::{
 };
 use crate::uninstaller::UninstallError;
 use crate::update_install;
-use crate::updater::{self, UpdateOutcome};
+use crate::updater::UpdateOutcome;
 use crate::timemachine::library::Handle;
 use crate::userscripts::UserScriptStore;
 use crate::vault::{PasswordEntry, Vault};
@@ -6141,10 +6141,7 @@ impl Browser {
             self.cards.clear();
         }
         if auto_check_changed {
-            self.schedule_update_check(updater::STARTUP_DELAY_SECS);
-            if !self.config.updates.is_automatic() {
-                self.call_off_staged();
-            }
+            self.update_choices_changed();
         }
         self.sync_theme_watch();
         if energy_mode_changed {
