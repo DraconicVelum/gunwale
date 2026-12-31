@@ -139,6 +139,14 @@ jobs:
         shell: bash
         run: python benchmarks/time_machine.py target/debug/gunwale.exe
 
+      # Each interface font keeps its name in the language picked, in what the closed field shows too.
+      - name: Font names while the language changes
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        timeout-minutes: 6
+        shell: bash
+        run: python benchmarks/settings_language.py target/debug/gunwale.exe
+
       # A picture of the taskbar for each icon style, printed for a person to look at.
       - name: The icon of a style in the taskbar
         if: runner.os == 'Windows'
