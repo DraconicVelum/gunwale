@@ -6,7 +6,7 @@
   A calm, lightweight desktop browser built in Rust on your OS web engine.
 </p>
 <p align="center">
-  1.0-b8 &bull; Keel (Open Sea) &middot; MIT &middot; <a href="https://github.com/Hansolox80/gunwale/releases">Releases</a> &middot; <a href="VERSIONING.md">Versioning</a> &middot; <a href="design.md">Design</a>
+  1.0-b8 &bull; Keel (Open Sea) &middot; MIT &middot; <a href="https://apps.microsoft.com/detail/9ncj4p9cd14q">Microsoft Store</a> &middot; <a href="https://github.com/Hansolox80/gunwale/releases">Releases</a> &middot; <a href="VERSIONING.md">Versioning</a> &middot; <a href="design.md">Design</a>
 </p>
 
 Gunwale is an open-source desktop browser written in Rust (`tao` + `wry`, edition 2024). Instead of bundling Chromium, it uses the web engine already installed on your system (WebView2 on Windows, WebKitGTK 4.1 on Linux, WKWebView on macOS) behind a frameless interface made of plain embedded HTML, CSS, and JavaScript. The Windows release binary is about **7 MB** (`lto = "fat"`, stripped, no executable packer) with no Electron, Node.js, React, bundler, telemetry, or background update daemon.
@@ -63,6 +63,14 @@ Gunwale is an open-source desktop browser written in Rust (`tao` + `wry`, editio
 
 ## Installation
 
+### Microsoft Store (Windows)
+
+**[Get Gunwale from the Microsoft Store](https://apps.microsoft.com/detail/9ncj4p9cd14q).** That copy is signed by Microsoft, and the Store keeps it up to date, so it doesn't look for updates by itself. A new version arrives there after Microsoft has certified it, which can be later than here. It starts with a profile of its own and doesn't take over the data of a copy installed from GitHub.
+
+### Downloads from GitHub
+
+The installer and the other files below stay for who prefers them.
+
 Pre-built binaries for `v1.0.0-beta.8` (**Gunwale 1.0-b8 — Keel**, Open Sea channel) are in [GitHub Releases](https://github.com/Hansolox80/gunwale/releases):
 
 | OS | Format | File |
@@ -96,7 +104,7 @@ If something is missing, the AppImage says what, with the command for your syste
 
 ### Check your download
 
-Gunwale has **no commercial signature yet** (a version for the Microsoft Store, which signs it, was submitted), so your system can't tell who made it. Two checks can.
+The files on GitHub have **no commercial signature**, so your system can't tell who made them. Two checks can. (The copy from the [Microsoft Store](#microsoft-store-windows) is signed by Microsoft.)
 
 **1. Where it was built.** From `1.0-b4` on, every file of a release, `SHA256SUMS.txt` included, carries a signed [attestation](https://docs.github.com/en/actions/concepts/security/artifact-attestations): proof that the [release workflow](.github/workflows/release.yml) of this repository built it from public code. With the [GitHub CLI](https://cli.github.com), signed in:
 
@@ -573,7 +581,7 @@ cargo test
 Gunwale uses **Harbor** (Stable / *Latest*), **Open Sea** (Beta & RC / *Pre-release*), and future **Storm** (Nightly) channels with nautical codenames backed by SemVer 2.0.0. See [`VERSIONING.md`](VERSIONING.md).
 
 - **Current — `1.0-b8` (Keel, `1.0.0-beta.8`, Open Sea):** the Time Machine, editable shortcuts, search keywords, 18 themes, New Tab layouts and one file for the whole customization, links behind the page, no administrator rights on Windows, less RAM at rest, full screen that fills the screen, workspaces, sites installed as apps (first phase, Windows), Linux files for ARM64, French and Russian, search in Settings, page videos in screen recordings and optional SmartScreen on Windows, automatic updates, addresses completed as you type, every ad-block rule on Linux, build attestations, frameless chrome, multi-part Rust downloader & native Downloads popover, open-canvas `gunwale://error` with on-demand diagnostics, local `gunwale://stats`, native context menus with toolbar hide/restore, public AdBlock list tiers, live 2-column New Tab Mini-Preview, encrypted local vault & smart login popup, in-app uninstaller, Migration v3 with Undo, Custom Theme Studio, Vertical Sidebar, Tab Groups, Split View, and `en` / `pt-BR` / `fr` / `ru`.
-- **Next:** the Microsoft Store release (submitted) and signed installers, live macOS/Linux benchmark verification, additional community locales, and optional end-to-end encrypted sync.
+- **Next:** signed installers for the files on GitHub, live macOS/Linux benchmark verification, additional community locales, and optional end-to-end encrypted sync.
 
 ## Contributing
 
