@@ -4,7 +4,7 @@ Guidance for anyone (human or AI) working on this repository.
 
 ## What this is
 
-A lightweight, open-source (MIT) desktop web browser written in Rust named **Gunwale** (current line: **1.0-b8 — Keel**, `1.0.0-beta.8`, **Open Sea** channel; see `VERSIONING.md`). Goals, in priority order:
+A lightweight, open-source (MIT) desktop web browser written in Rust named **Gunwale** (current line: **1.0-b9 — Keel**, `1.0.0-beta.9`, **Open Sea** channel; see `VERSIONING.md`). Goals, in priority order:
 
 1. **Low memory use.** Drastically less RAM than Chrome/Edge/Brave. Every change
    must keep memory low: no background preloading, no speculative work, no
@@ -78,7 +78,7 @@ src/
   public_suffix.rs registrable-domain lookup over a compact table built from filters/public_suffixes.txt
   protocol.rs      internal scheme: embedded minified assets, CSP, immutable vector SVG & Quick Link assets, favicon/wallpaper routes, error/stats/welcome/https-warning
   ipc.rs           typed messages (camelCase) + capability-based authorisation (incl. ErrorPageAction, Stats, TabGroupContextMenu, NewTabContextMenu, ToolbarContextMenu, ContextMenuAction, ToggleOpenWhenDone, RetryDownload, OpenDownloadsFolder, PauseAllDownloads, LoginEvent, PasswordPrompt, UninstallApp)
-  i18n.rs          partitioned, compressed locale loading (`en`, `pt-BR`, `fr`, `ru`, `tr`, `hi`; only the language in use stays in memory), live locale metadata, 100% key-parity tests of every file (2,087 keys), {app} placeholder
+  i18n.rs          partitioned, compressed locale loading (`en`, `pt-BR`, `fr`, `ru`, `tr`, `hi`; only the language in use stays in memory), live locale metadata, 100% key-parity tests of every file (2,095 keys), {app} placeholder
   adblock.rs       ContentFilter trait + `adblock` engine (public list tiers compact/balanced/full, `balanced` is written `standard` in the settings: Peter Lowe, EasyList, EasyPrivacy, uBlock Filters, EasyList Cookie, Fanboy Annoyances; same-site guard, MBAB/MBAC snapshots, cosmetic CSS, ad-redirect clean target extractor)
   extensions/      extensions of Chrome and Edge (Windows): `mod.rs` (the list, and the next step of the engine), `package.rs` (`.crx`, `.zip`, signature), `manifest.rs` (what it may do, what is new in a version), `install.rs` (stores, files, folders), `compat.js` (what the engine doesn't answer), `store.js` (the buttons of both stores)
   fullscreen.rs    full screen: who asked for it (the person or a page), and when it ends
