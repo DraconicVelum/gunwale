@@ -62,7 +62,7 @@ function tell(what) { fetch("/said?" + what); }
 var kinds = { aac: 'audio/mp4; codecs="mp4a.40.2"', h264: 'video/mp4; codecs="avc1.4d401f"', opus: 'audio/webm; codecs="opus"', vp9: 'video/webm; codecs="vp9"' };
 tell("decodes=" + Object.keys(kinds).filter(function (k) { return MediaSource.isTypeSupported(kinds[k]); }).join("+"));
 v.onerror = function () { tell("error=" + v.error.code); };
-v.ontimeupdate = function () { if (v.currentTime > 0.5) { v.ontimeupdate = null; tell("played"); } };
+v.ontimeupdate = function () { if (v.currentTime > 0.5) { v.ontimeupdate = null; tell(v.videoWidth ? "played" : "sound-only"); } };
 v.play().catch(function () {});
 </script>"""
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -103,23 +103,31 @@ look() {
   wait "${picture}"
   echo "${name}: $(tr '\n' ' ' <"${OUT}/server.log")"
 }
-command_in() { sed -n 's/.*a video needs codecs of the system: //p' "${OUT}/$1.log" | head -n 1; }
+# What the browser said, in the setup and beside a video.
+command_in() { sed -n 's/.*\(a video needs codecs of the system\|the system lacks codecs for videos\): //p' "${OUT}/$1.log" | head -n 1; }
 played() { grep -qx played "${OUT}/server.log"; }
 
 say "As the system comes"
 look setup-before false
 look film-before true http://127.0.0.1:8000/
-COMMAND="$(command_in film-before)"
+COMMAND="$(command_in setup-before)"
+BESIDE="$(command_in film-before)"
 if played; then
-  check "the film plays, and nothing is said" test -z "${COMMAND}"
+  check "the film plays, and nothing is said" test -z "${COMMAND}${BESIDE}"
 else
-  check "the film doesn't play, and the browser says what to run: ${COMMAND}" grep -q '^sudo ' <<<"${COMMAND}"
+  check "the film doesn't play, and the setup says what to run: ${COMMAND}" grep -q '^sudo ' <<<"${COMMAND}"
+  if grep -qx sound-only "${OUT}/server.log"; then
+    # Without H.264 a page can't tell this film from a file that has only sound: nothing is proven.
+    check "a film without its picture says nothing beside it" test -z "${BESIDE}"
+  else
+    check "beside the film it says the same" test "${BESIDE}" = "${COMMAND}"
+  fi
   check "the command works" install "${COMMAND}"
   say "With that command"
   look setup-after false
   look film-after true http://127.0.0.1:8000/
-  check "the film plays" played
-  check "nothing is said any more" test -z "$(command_in film-after)"
+  check "the film plays, with its picture" played
+  check "nothing is said any more" test -z "$(command_in setup-after)$(command_in film-after)"
 fi
 kill "${SERVER}" "${SCREEN}"
 exit "${FAILED}"

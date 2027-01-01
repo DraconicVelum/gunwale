@@ -3490,7 +3490,6 @@ impl Browser {
         if let Err(e) = owner_only::create_file(&self.paths.codecs_told_file()) {
             return tracing::warn!("could not note that the missing codecs were named: {e}");
         }
-        // `packaging/linux/try_codecs.sh` runs this very command.
         tracing::info!("a video needs codecs of the system: {}", missing.command.as_deref().unwrap_or("no command"));
         self.on_question(tab, Question { id: hold(|_| {}), address, ask: Ask::Codecs(missing) });
     }
@@ -4765,7 +4764,12 @@ impl Browser {
             }
             IpcMessage::GetVideoPackages => {
                 if let Some(id) = source_tab {
-                    let answer = serde_json::json!({ "type": "videoPackages", "missing": platform::missing_codecs() });
+                    let missing = platform::missing_codecs();
+                    if let Some(command) = missing.as_ref().and_then(|missing| missing.command.as_deref()) {
+                        // `packaging/linux/try_codecs.sh` runs this very command.
+                        tracing::info!("the system lacks codecs for videos: {command}");
+                    }
+                    let answer = serde_json::json!({ "type": "videoPackages", "missing": missing });
                     self.send_to_page(id, cap, &answer);
                 }
             }
