@@ -853,9 +853,13 @@ impl WorkPool {
         let end = if let Some(at) = self.queue.iter().position(|&(start, _)| start == next) {
             self.queue.swap_remove(at).1
         } else {
-            let late = self.active.iter_mut().find(|slice| slice.cursor == next && slice.is_late() && slice.end >= next)?;
+            // Also one that isn't late yet: a server that refuses it may say so only after this one is done,
+            // and a link for one request can't be asked again.
+            let waiting = self.active.iter_mut().find(|slice| {
+                slice.active && slice.cursor == next && slice.waits.is_some() && slice.end >= next
+            })?;
             // It finds nothing left to do once its answer comes.
-            std::mem::replace(&mut late.end, next - 1)
+            std::mem::replace(&mut waiting.end, next - 1)
         };
         self.active[worker_id].end = end;
         Some(end)
@@ -2560,6 +2564,8 @@ mod tests {
         OnlyOneAnswers,
         /// A link for one request.
         Once,
+        /// The same, and the others hear about it only when the first one is done with its part.
+        OnceSaidLate,
         /// Never more than so many bytes for a range.
         Short(usize),
         /// No size.
@@ -2619,6 +2625,10 @@ mod tests {
             Odd::OnlyOne(status) if others > 0 => return say(&format!("{status} No"), empty),
             Odd::OnlyOneAnswers if others > 0 => return wait(stream),
             Odd::Once if turn > 1 => return say("403 Forbidden", empty),
+            Odd::OnceSaidLate if turn > 1 => {
+                std::thread::sleep(Duration::from_millis(600));
+                return say("403 Forbidden", empty);
+            }
             Odd::Redirects if !asked.contains("there") => return say("302 Found", &format!("Location: /there\r\n{empty}")),
             _ => {}
         }
@@ -2678,7 +2688,7 @@ mod tests {
     fn a_file_comes_whole_from_any_server() {
         use Odd::*;
         let servers = [
-            OnlyOne(503), OnlyOne(429), OnlyOne(403), OnlyOneAnswers, Once, Short(100_000), NoLength, Cuts, CutsOnce,
+            OnlyOne(503), OnlyOne(429), OnlyOne(403), OnlyOneAnswers, Once, OnceSaidLate, Short(100_000), NoLength, Cuts, CutsOnce,
             StopsOnce, NoRange, Redirects,
         ];
         let tries: Vec<_> = servers
