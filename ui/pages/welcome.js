@@ -1,4 +1,5 @@
-// First-run setup in 5 steps, with live theme and language changes.
+// First-run setup in 5 steps, with live theme and language changes. A Linux system that lacks a package
+// for videos has a sixth and last one.
 (function () {
   "use strict";
 
@@ -7,7 +8,6 @@
 
   var config = null;
   var step = 1;
-  var TOTAL_STEPS = 5;
   var powerStatus = { hasBattery: false, onBattery: false, batteryPercent: null };
   var availableEnergyModes = ["off", "always"];
 
@@ -105,9 +105,13 @@
     if (!c.performance.energySaver) c.performance.energySaver = { mode: "off", showToolbarIndicator: true };
   }
 
+  function totalSteps() {
+    return videos && videos.wasMissing() ? 6 : 5;
+  }
+
   function setStep(next) {
-    step = Math.max(1, Math.min(TOTAL_STEPS, next));
-    for (var i = 1; i <= TOTAL_STEPS; i++) $("w-step-" + i).hidden = i !== step;
+    step = Math.max(1, Math.min(totalSteps(), next));
+    for (var i = 1; i <= 6; i++) $("w-step-" + i).hidden = i !== step;
     $("welcome-scroll").scrollTop = 0;
     renderSteps();
     if (step === 4 && !browsersScanned) scanBrowsers();
@@ -121,14 +125,20 @@
     var next = $("w-next");
     next.dataset.i18n = waits ? "welcome.nextWithout" : "welcome.next";
     next.textContent = MB.t(next.dataset.i18n);
-    // One strong button at a time: while a package is missing, the one that copies its command.
-    next.classList.toggle("primary", !waits && !(step === 1 && videos && videos.hasCommand()));
+    next.classList.toggle("primary", !waits);
     $("w-import-btn").classList.toggle("primary", waits);
     $("w-import-btn").disabled = importing || saysScanning || !selectedBrowser();
-    $("welcome-skip").hidden = step === TOTAL_STEPS;
+    var last = step === totalSteps();
+    $("welcome-skip").hidden = last;
     $("w-back").hidden = step === 1;
-    next.hidden = step === TOTAL_STEPS;
-    $("w-finish").hidden = step !== TOTAL_STEPS;
+    next.hidden = last;
+    var finish = $("w-finish");
+    finish.hidden = !last;
+    // While a package is still missing the way out says so, and the strong button copies its command.
+    var without = step === 6 && videos.isMissing();
+    finish.dataset.i18n = without ? "videos.goOn" : "welcome.finish";
+    finish.textContent = MB.t(finish.dataset.i18n);
+    finish.classList.toggle("primary", !(without && videos.hasCommand()));
     document.querySelectorAll(".welcome-footer button, #welcome-skip, #w-scan-browsers, [data-step-dot]").forEach(function (button) {
       button.disabled = importing || (button.id === "w-scan-browsers" && scanningBrowsers);
     });
@@ -138,10 +148,11 @@
     $("welcome-dots").setAttribute("aria-label", MB.t("welcome.progress"));
     document.querySelectorAll("[data-step-dot]").forEach(function (dot) {
       var n = Number(dot.dataset.stepDot);
+      dot.hidden = n > totalSteps();
       dot.classList.toggle("done", n < step);
       if (n === step) dot.setAttribute("aria-current", "step");
       else dot.removeAttribute("aria-current");
-      dot.title = MB.t("welcome.stepOf", { n: n, total: TOTAL_STEPS });
+      dot.title = MB.t("welcome.stepOf", { n: n, total: totalSteps() });
       dot.setAttribute("aria-label", dot.title);
     });
   }
@@ -650,7 +661,7 @@
   $("w-finish").addEventListener("click", function () { MB.send({ cmd: "completeOnboarding" }); });
   var defaultBrowser = MB.defaultBrowser($("default-browser-state"), $("default-browser"));
   // Only Linux plays videos with packages of the system.
-  var videos = MB.meta.platform === "linux" ? MB.videos($("w-videos"), { goOn: function () { setStep(2); } }) : null;
+  var videos = MB.meta.platform === "linux" ? MB.videos($("w-videos"), { setup: true }) : null;
 
   // ------------------------------------------------------------------
   // Locale & IPC
@@ -733,6 +744,7 @@
 
     if (msg.type === "videoPackages") {
       if (videos) videos.receive(msg);
+      renderSteps();
       renderNavigation();
       return;
     }

@@ -1,6 +1,6 @@
-// The package that a Linux system lacks to play videos: the same in the setup and in Settings. The system
-// is asked when the place appears and when the person comes back to the window. It is said only when a
-// file is missing on the disk and the engine of this page says too that it can't decode.
+// The package that a Linux system lacks to play videos: the same in the last step of the setup and in
+// Settings. The system is asked when the page opens and when the person comes back to its window. It is said
+// only when a file is missing on the disk and the engine of this page says too that it can't decode.
 (function () {
   "use strict";
 
@@ -28,16 +28,16 @@
   }
 
   // Writes into `place`, which is hidden while there is nothing to say.
-  //   goOn: what "Continue anyway" does. Without it there is no such button.
+  //   setup: the step of the setup, which says that it is nobody's fault and has the strong button.
   //   none: says that nothing is missing, instead of hiding.
   // Returns what to do with the answer, and with a new language.
   MB.videos = function (place, o) {
-    var known = false, missing = null, wasMissing = false, leftOut = false;
+    var known = false, missing = null, wasMissing = false;
 
     function ask() { MB.send({ cmd: "getVideoPackages" }); }
 
     function copyButton() {
-      var copy = el("button", o.goOn ? "btn primary" : "btn", t("copy"));
+      var copy = el("button", o.setup ? "btn primary" : "btn", t("copy"));
       copy.type = "button";
       copy.addEventListener("click", function () {
         MB.send({ cmd: "copyVideoCommand" });
@@ -50,33 +50,20 @@
     function render() {
       if (!known) return;
       place.textContent = "";
-      place.hidden = leftOut || !(missing || wasMissing || o.none);
+      place.hidden = !(missing || wasMissing || o.none);
       if (place.hidden) return;
       if (!missing) {
         place.appendChild(el("p", "", t(wasMissing ? "installed" : "none")));
         return;
       }
-      var row = el("div", "btn-row");
-      if (o.goOn) place.appendChild(el("h3", "", t("title"))); // in Settings the row has a name
-      place.append(
-        el("p", "", t("text", { system: missing.system || t("thisSystem"), packages: missing.packages.join(", ") })),
-        el("p", "", t(missing.command ? "run" : "noCommand"))
-      );
+      place.appendChild(el("p", "", t("text", { system: missing.system || t("thisSystem"), packages: missing.packages.join(", ") })));
+      if (o.setup) place.appendChild(el("p", "", t("notAFault")));
+      place.appendChild(el("p", "", t(missing.command ? "run" : "noCommand")));
       if (missing.command) {
-        place.appendChild(el("code", "", missing.command));
+        var row = el("div", "btn-row");
         row.appendChild(copyButton());
+        place.append(el("code", "", missing.command), row);
       }
-      if (o.goOn) {
-        var on = el("button", "btn", t("goOn"));
-        on.type = "button";
-        on.addEventListener("click", function () {
-          leftOut = true;
-          render();
-          o.goOn();
-        });
-        row.appendChild(on);
-      }
-      if (row.children.length) place.appendChild(row);
     }
 
     window.addEventListener("focus", ask);
@@ -84,7 +71,10 @@
 
     return {
       render: render,
-      hasCommand: function () { return !place.hidden && !!missing && !!missing.command; },
+      hasCommand: function () { return !!missing && !!missing.command; },
+      isMissing: function () { return !!missing; },
+      // Also after it was installed: the place stays and says what to do next.
+      wasMissing: function () { return wasMissing; },
       receive: function (msg) {
         var now = msg.missing && engineLacks() ? msg.missing : null;
         // The same answer again: a button that has the keyboard stays.

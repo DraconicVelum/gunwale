@@ -24,6 +24,7 @@
         <button type="button" class="welcome-step" data-step-dot="3"></button>
         <button type="button" class="welcome-step" data-step-dot="4"></button>
         <button type="button" class="welcome-step" data-step-dot="5"></button>
+        <button type="button" class="welcome-step" data-step-dot="6" hidden></button>
       </div>
       <button type="button" class="btn ghost" id="welcome-skip" data-i18n="welcome.skip"></button>
     </header>
@@ -36,7 +37,6 @@
           <h1 data-i18n="welcome.title"></h1>
           <p data-i18n="welcome.subtitle"></p>
         </header>
-        <div class="welcome-videos" id="w-videos" role="status" hidden></div>
         <div class="welcome-group">
           <h3 id="w-lang-label" data-i18n="welcome.stepLang"></h3>
           <div class="choice-grid" id="w-lang-grid" role="radiogroup" aria-labelledby="w-lang-label"></div>
@@ -169,6 +169,14 @@
           <p class="welcome-hint two-lines" id="default-browser-state" role="status"></p>
           <button type="button" class="btn" id="default-browser" hidden></button>
         </div>
+      </section>
+
+      <!-- Step 6: only on a Linux system that lacks a package for videos -->
+      <section class="welcome-body" id="w-step-6" hidden>
+        <header class="welcome-header">
+          <h2 data-i18n="videos.title"></h2>
+        </header>
+        <div class="welcome-videos" id="w-videos" role="status" hidden></div>
       </section>
     </div>
 

@@ -1822,11 +1822,12 @@
     "all": "Tüm dosyalar"
   },
   "videos": {
-    "title": "Videolar için sisteminizde bir şey eksik",
-    "text": "Eksik olan ({system}): {packages}. Bu olmadan YouTube’daki ve diğer sitelerdeki birçok video oynatılamaz.",
+    "title": "Videoların oynaması için bir şey eksik",
+    "text": "{system} üzerinde bir sistem paketi eksik: {packages}. O olmadan YouTube ve diğer sitelerdeki birçok video oynamaz.",
+    "notAFault": "Bu, {app} veya bilgisayarınızla ilgili bir hata değil.",
     "thisSystem": "bu sistem",
-    "run": "Bu komutu bir terminalde çalıştırın. Sonra tüm pencereleri kapatıp {app} uygulamasını yeniden açın.",
-    "noCommand": "Sisteminizde programları nasıl yüklüyorsanız öyle yükleyin. Sonra tüm pencereleri kapatıp {app} uygulamasını yeniden açın.",
+    "run": "Bu komutu bir uçbirimde çalıştırın. Sonra tüm {app} pencerelerini kapatıp yeniden açın: web motoru yeni paketi ancak yeniden başlatınca görür.",
+    "noCommand": "Bu adı sisteminizin paket yöneticisinde arayıp kurun. Sonra tüm {app} pencerelerini kapatıp yeniden açın: web motoru yeni paketi ancak yeniden başlatınca görür.",
     "copy": "Komutu kopyala",
     "copied": "Kopyalandı",
     "goOn": "Yine de devam et",

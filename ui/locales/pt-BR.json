@@ -1822,11 +1822,12 @@
     "all": "Todos os arquivos"
   },
   "videos": {
-    "title": "Os vídeos precisam de mais uma coisa do seu sistema",
-    "text": "Falta em {system}: {packages}. Sem isso, muitos vídeos não tocam, no YouTube e em outros sites.",
+    "title": "Falta uma coisa para os vídeos tocarem",
+    "text": "Falta em {system} um pacote do sistema: {packages}. Sem ele, muitos vídeos não tocam, no YouTube e em outros sites.",
+    "notAFault": "Não é defeito do {app} nem do seu computador.",
     "thisSystem": "este sistema",
-    "run": "Rode este comando em um terminal. Depois feche todas as janelas e abra o {app} de novo.",
-    "noCommand": "Instale do jeito que o seu sistema instala programas. Depois feche todas as janelas e abra o {app} de novo.",
+    "run": "Rode este comando em um terminal. Depois feche todas as janelas do {app} e abra de novo: o motor só enxerga o pacote novo com o navegador reiniciado.",
+    "noCommand": "Procure este nome no gerenciador de pacotes do seu sistema e instale. Depois feche todas as janelas do {app} e abra de novo: o motor só enxerga o pacote novo com o navegador reiniciado.",
     "copy": "Copiar comando",
     "copied": "Copiado",
     "goOn": "Continuar mesmo assim",

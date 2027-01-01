@@ -10,7 +10,7 @@
 
 - **Icon style on Windows:** the shortcuts now follow the style you choose, so the taskbar (pinned too), the Start menu and the desktop show it. 1.0-b9 changed them only with a separate button.
 - **Two limits:** the Microsoft Store copy keeps the Store icon, and on Windows 11 an open window that isn’t pinned changes only after you reopen the browser. Settings says both.
-- **Videos on Linux:** YouTube and MP4 need a codec package that most distributions don’t install. The `.deb` brings it. In the other copies the first setup now names it and gives the command for your system; Settings has it too, and a video that can’t play for that reason says so once.
+- **Videos on Linux:** YouTube and MP4 need a codec package that most distributions don’t install. The `.deb` brings it. In the other copies the first setup ends with a step that names it and gives the command for your system; Settings has it too, and a video that can’t play for that reason says so once.
 
 ---
 

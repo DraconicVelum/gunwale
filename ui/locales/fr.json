@@ -1822,11 +1822,12 @@
     "all": "Tous les fichiers"
   },
   "videos": {
-    "title": "Il manque une chose à votre système pour les vidéos",
-    "text": "Il manque sur {system} : {packages}. Sans cela, beaucoup de vidéos ne se lisent pas, sur YouTube et ailleurs.",
+    "title": "Il manque une chose pour lire les vidéos",
+    "text": "Il manque sur {system} un paquet du système : {packages}. Sans lui, beaucoup de vidéos ne se lisent pas, sur YouTube et d’autres sites.",
+    "notAFault": "Ce n’est ni un défaut de {app} ni de votre ordinateur.",
     "thisSystem": "ce système",
-    "run": "Exécutez cette commande dans un terminal. Fermez ensuite toutes les fenêtres et rouvrez {app}.",
-    "noCommand": "Installez ce qui manque comme les autres programmes de votre système. Fermez ensuite toutes les fenêtres et rouvrez {app}.",
+    "run": "Lancez cette commande dans un terminal. Fermez ensuite toutes les fenêtres de {app} et rouvrez-le : le moteur web ne voit le nouveau paquet qu’après un redémarrage.",
+    "noCommand": "Cherchez ce nom dans le gestionnaire de paquets de votre système et installez-le. Fermez ensuite toutes les fenêtres de {app} et rouvrez-le : le moteur web ne voit le nouveau paquet qu’après un redémarrage.",
     "copy": "Copier la commande",
     "copied": "Copié",
     "goOn": "Continuer quand même",

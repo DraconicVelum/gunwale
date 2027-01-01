@@ -100,7 +100,7 @@ Gunwale shows websites with the web engine of your system, **WebKitGTK 4.1**, an
 If something is missing, the AppImage says what, with the command for your system, in the terminal or in a window. An automatic test runs that command and starts the program on eight systems: Arch, CachyOS, Fedora, openSUSE Tumbleweed, Debian 12 and 13, Ubuntu 22.04 and 24.04. On Arch and CachyOS it opens a page too.
 
 - **The AppImage says that it can't mount itself:** install `fuse3`, or start it with `--appimage-extract-and-run`.
-- **YouTube and MP4 video** need codec packages that most distributions don't install with the web engine. The `.deb` brings them. With the AppImage, the tarball or a copy built by hand, the first setup looks for them, and when one is missing it shows the command for your system with a button to copy it; the same is in `Settings → Performance & memory → Videos`. In case you need it here:
+- **YouTube and MP4 video** need codec packages that most distributions don't install with the web engine. The `.deb` brings them. With the AppImage, the tarball or a copy built by hand, the first setup looks for them, and when one is missing its last step shows the command for your system with a button to copy it; the same is in `Settings → Performance & memory → Videos`. In case you need it here:
   - Debian, Ubuntu, Mint: `sudo apt install gstreamer1.0-libav`
   - Arch, CachyOS, Manjaro: `sudo pacman -S --needed gst-libav gst-plugins-good`
   - Fedora: `sudo dnf install gstreamer1-plugin-libav gstreamer1-plugin-openh264`

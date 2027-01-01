@@ -1822,11 +1822,12 @@
     "all": "All files"
   },
   "videos": {
-    "title": "Videos need one more thing from your system",
-    "text": "Missing on {system}: {packages}. Without it, many videos won’t play, on YouTube and other sites.",
+    "title": "One thing is missing for videos to play",
+    "text": "Missing on {system}: a system package, {packages}. Without it, many videos won’t play, on YouTube and other sites.",
+    "notAFault": "This isn’t a fault of {app} or of your computer.",
     "thisSystem": "this system",
-    "run": "Run this command in a terminal. Then close all windows and open {app} again.",
-    "noCommand": "Install it the way your system installs programs. Then close all windows and open {app} again.",
+    "run": "Run this command in a terminal. Then close all {app} windows and open it again: the web engine only sees the new package after a restart.",
+    "noCommand": "Search for this name in your system’s package manager and install it. Then close all {app} windows and open it again: the web engine only sees the new package after a restart.",
     "copy": "Copy command",
     "copied": "Copied",
     "goOn": "Continue anyway",
