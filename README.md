@@ -142,26 +142,26 @@ Gunwale looks for a new version a few seconds after it opens, on the channel you
 
 ## Security scans
 
-Each link below is the [VirusTotal](https://www.virustotal.com) analysis of one file of the `1.0-b8` release; the count is how many engines flagged it when the file was checked. The files with 1 or 2 detections out of 60+ engines (the macOS arm64 `.dmg` and the Windows setup and `.exe`) are most likely the false positives that unsigned programs often get. That has not been confirmed: the files have no commercial code signature yet. See [Check your download](#check-your-download).
+Each link below is the [VirusTotal](https://www.virustotal.com) analysis of one file of the `1.0-b9` release, checked on 2027-01-01; the count is how many engines flagged it. Twelve of the sixteen files have no detections, including every Windows and macOS file. The four loose Linux files, the single binary and the AppImage on both architectures, have one detection each, always from the same engine (Microsoft, `Trojan:Script/Wacatac`), the heuristic false positive unsigned programs often get; the same contents packed in the `.deb` and `.tar.gz` files have none. The files on GitHub have no commercial code signature; the copy in the [Microsoft Store](#microsoft-store-windows) is signed by Microsoft. See [Check your download](#check-your-download).
 
 | File | Detections | Report |
 |------|-----------:|--------|
-| `gunwale-v1.0.0-beta.8-linux-aarch64` | 0/65 | [VirusTotal](https://www.virustotal.com/gui/file/edeeacd0b72ad27e11321e1d209b4f1b10874a29a02f6f9b57ded23199de1c2b) |
-| `Gunwale-v1.0.0-beta.8-linux-aarch64.AppImage` | 0/65 | [VirusTotal](https://www.virustotal.com/gui/file/d0e13b1bac5a7ace06efdedd78ef8972c33b8c496d1989984b231aaa0cc54e28) |
-| `gunwale-v1.0.0-beta.8-linux-aarch64.tar.gz` | 0/61 | [VirusTotal](https://www.virustotal.com/gui/file/00119b92a7be974446ed961f390bcb0a227af28bc742fdbf68713fde262d519e) |
-| `gunwale-v1.0.0-beta.8-linux-x86_64` | 0/57 | [VirusTotal](https://www.virustotal.com/gui/file/af94a380634307fb2cf0b70aabbdd364a6c5ade21c01f772aa10275981e7d2a5) |
-| `Gunwale-v1.0.0-beta.8-linux-x86_64.AppImage` | 0/65 | [VirusTotal](https://www.virustotal.com/gui/file/f20074a0c757baae91c4a52f9f566d5d3e0d2fbfe26056175a01e298d1b96377) |
-| `gunwale-v1.0.0-beta.8-linux-x86_64.tar.gz` | 0/63 | [VirusTotal](https://www.virustotal.com/gui/file/401225f1b851641ea3d2a80ff8c018ccbbf70f30611e5db417165dd679046df2) |
-| `Gunwale-v1.0.0-beta.8-macos-arm64.dmg` | 1/62 | [VirusTotal](https://www.virustotal.com/gui/file/620e03c4b95e799d0ec444f22964c49c6f361037cce8904cfd3f697bae8a388c) |
-| `Gunwale-v1.0.0-beta.8-macos-arm64.zip` | 0/66 | [VirusTotal](https://www.virustotal.com/gui/file/7dc500655adfb2f0e079596420825e626741caf3f2500a5142c70e48b64c72f2) |
-| `Gunwale-v1.0.0-beta.8-macos-x86_64.dmg` | 0/61 | [VirusTotal](https://www.virustotal.com/gui/file/811a1b6e21503f6dc0a3ba66cc1f17ee8d08d35198c963b2dafd172fac13eec0) |
-| `Gunwale-v1.0.0-beta.8-macos-x86_64.zip` | 0/65 | [VirusTotal](https://www.virustotal.com/gui/file/d4350050a655de5c64fabbc1b8ee1914838c3eb9daa677b4957190eaccd7b140) |
-| `gunwale-v1.0.0-beta.8-windows-x64-portable.zip` | 0/67 | [VirusTotal](https://www.virustotal.com/gui/file/f42704ea3935b01048b56cf07c5126826a8c41fd06182200468e51458b8a6b35) |
-| `gunwale-v1.0.0-beta.8-windows-x64-setup.exe` | 2/70 | [VirusTotal](https://www.virustotal.com/gui/file/352fa31834608540775267e76d8c40cf0f6b4e130a278d7b880c411d56096e14) |
-| `gunwale-v1.0.0-beta.8-windows-x64.exe` | 2/70 | [VirusTotal](https://www.virustotal.com/gui/file/eddeec17b8e1c33fe0d697eaf0eab0299245228319d8270660c81531aa20be7f) |
-| `gunwale_1.0.0-beta.8_amd64.deb` | 0/62 | [VirusTotal](https://www.virustotal.com/gui/file/91b18146f2284ed406098aad374c9ecd63030d663569d9693515af71a19dacd4) |
-| `gunwale_1.0.0-beta.8_arm64.deb` | 0/62 | [VirusTotal](https://www.virustotal.com/gui/file/5adeeb1dbe3de134ec04c0a9a08fdb63c3a060ebc1468ffa8ae0a5659fac09e6) |
-| `SHA256SUMS.txt` | 0/61 | [VirusTotal](https://www.virustotal.com/gui/file/632ed53bf48e6236e41293850f4b38354683a2d0345a4d2ef948af73fc445ffc) |
+| `gunwale-v1.0.0-beta.9-windows-x64-setup.exe` | 0/70 | [VirusTotal](https://www.virustotal.com/gui/file/a3fab89a8e678f8fcd7901b05c6a6057e891bd11995680c5f608a805f8028b1d/detection) |
+| `gunwale-v1.0.0-beta.9-windows-x64-portable.zip` | 0/67 | [VirusTotal](https://www.virustotal.com/gui/file/79917fa470525c8b7e5276bd55174932298bec88806cc4ec92db81a74bdf26d1/detection) |
+| `gunwale-v1.0.0-beta.9-windows-x64.exe` | 0/68 | [VirusTotal](https://www.virustotal.com/gui/file/8076231d375ff176b83c45faff5596458006b3922a31847d17f020ed8fe7aef9/detection) |
+| `gunwale_1.0.0-beta.9_amd64.deb` | 0/62 | [VirusTotal](https://www.virustotal.com/gui/file/e0e756cebfc169e24a8e44b02234c0c6ec48f4f951f5cb5755c7216c7c454ad6/detection) |
+| `Gunwale-v1.0.0-beta.9-linux-x86_64.AppImage` | 1/65 | [VirusTotal](https://www.virustotal.com/gui/file/8545cc98aa4e285530cd472bb2a5a393bbcbcb7ac27be4e4061093059b5d020c/detection) |
+| `gunwale-v1.0.0-beta.9-linux-x86_64.tar.gz` | 0/62 | [VirusTotal](https://www.virustotal.com/gui/file/4a9415c0062910a600d9d88ea2e33090b82ca8aa79d18309512c5775c554a24d/detection) |
+| `gunwale-v1.0.0-beta.9-linux-x86_64` | 1/64 | [VirusTotal](https://www.virustotal.com/gui/file/9b73197a18350df8dd7c7efb3cdd49b50d24adaaf8cade2907f21778c5aa40cd/detection) |
+| `gunwale_1.0.0-beta.9_arm64.deb` | 0/62 | [VirusTotal](https://www.virustotal.com/gui/file/c9a4335f6c524bb44ea7662f4e4ac235dfecfbf39bf11ba140cbe100fee28bbe/detection) |
+| `Gunwale-v1.0.0-beta.9-linux-aarch64.AppImage` | 1/65 | [VirusTotal](https://www.virustotal.com/gui/file/a33d09859188c7829d1d4d814d5fa3faa990d2cf3b379546dc0549618bd3ede3/detection) |
+| `gunwale-v1.0.0-beta.9-linux-aarch64.tar.gz` | 0/63 | [VirusTotal](https://www.virustotal.com/gui/file/6e5e13a82b9859f4db98709e6c724178b57799bcd1959ebaea5afe785da782a1/detection) |
+| `gunwale-v1.0.0-beta.9-linux-aarch64` | 1/65 | [VirusTotal](https://www.virustotal.com/gui/file/082175f10a3ed37900c93f3ec4b1dded7ade82154be30a2e0f0bbdb863d28dd8/detection) |
+| `Gunwale-v1.0.0-beta.9-macos-arm64.dmg` | 0/62 | [VirusTotal](https://www.virustotal.com/gui/file/237f9a4901da53b3859b44d8200551b8c2b5b79ea192059add7ccc9912eaf775/detection) |
+| `Gunwale-v1.0.0-beta.9-macos-arm64.zip` | 0/66 | [VirusTotal](https://www.virustotal.com/gui/file/b9688001ce69a5a15740da6456b35b2cd59f4bbac4fcc01e1f40ba238fe2b52f/detection) |
+| `Gunwale-v1.0.0-beta.9-macos-x86_64.dmg` | 0/62 | [VirusTotal](https://www.virustotal.com/gui/file/c8df3ed95436ad4860642035fe6100f0ce854d9c55cf06c99825de9858edca38/detection) |
+| `Gunwale-v1.0.0-beta.9-macos-x86_64.zip` | 0/67 | [VirusTotal](https://www.virustotal.com/gui/file/1166d43fa581e2cccc40744cff230b7d044d99cb9a10b6c1147ea00e613515b5/detection) |
+| `SHA256SUMS.txt` | 0/61 | [VirusTotal](https://www.virustotal.com/gui/file/0e6e2b2dd9b3ed5db94564c4d7c76b66433614c753850400e8f587eb00a882c0/detection) |
 
 ## Screenshots
 
@@ -582,7 +582,7 @@ cargo test
 Gunwale uses **Harbor** (Stable / *Latest*), **Open Sea** (Beta & RC / *Pre-release*), and future **Storm** (Nightly) channels with nautical codenames backed by SemVer 2.0.0. See [`VERSIONING.md`](VERSIONING.md).
 
 - **Current — `1.0-b9` (Keel, `1.0.0-beta.9`, Open Sea):** extensions of Chrome and Edge on Windows, a main menu, dark colors on websites, Turkish and Hindi, profiles, tabs that move between windows, files opened by what they are, the Microsoft Store, and from `1.0-b8` the Time Machine (off until you turn it on), editable shortcuts, search keywords, 18 themes, New Tab layouts and one file for the whole customization, links behind the page, no administrator rights on Windows, less RAM at rest, full screen that fills the screen, workspaces, sites installed as apps (first phase, Windows), Linux files for ARM64, French and Russian, search in Settings, page videos in screen recordings and optional SmartScreen on Windows, automatic updates that can be turned off, addresses completed as you type, every ad-block rule on Linux, build attestations, frameless chrome, multi-part Rust downloader & native Downloads popover, open-canvas `gunwale://error` with on-demand diagnostics, local `gunwale://stats`, native context menus with toolbar hide/restore, public AdBlock list tiers, live 2-column New Tab Mini-Preview, encrypted local vault & smart login popup, in-app uninstaller, Migration v3 with Undo, Custom Theme Studio, Vertical Sidebar, Tab Groups, Split View, and `en` / `pt-BR` / `fr` / `ru` / `tr` / `hi`.
-- **Next:** signed installers for the files on GitHub, live macOS/Linux benchmark verification, additional community locales, and optional end-to-end encrypted sync.
+- **Next:** extensions on Linux and macOS, Spanish and more community languages, Firefox-style containers, a browser-only proxy with a quick toggle, community add-ons only once signing, review and revoking are in place, and clearer error messages when installing and opening.
 
 ## Contributing
 
