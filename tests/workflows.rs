@@ -57,6 +57,8 @@ fn commands_never_hold_what_someone_typed() {
 #[test]
 fn nothing_is_published_before_every_file_was_opened() {
     let (_, text) = workflows().into_iter().find(|(file, _)| file == "release.yml").unwrap();
+    // Git checks the file out with CRLF on Windows.
+    let text = text.replace("\r\n", "\n");
     let needs = |job: &str| {
         let body = text.split_once(&format!("\n  {job}:\n")).unwrap_or_else(|| panic!("no job {job}")).1;
         body.lines().find_map(|line| line.trim().strip_prefix("needs: ")).unwrap_or_default()
