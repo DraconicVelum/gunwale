@@ -101,7 +101,7 @@ If something is missing, the AppImage says what, with the command for your syste
 
 - **The AppImage says that it can't mount itself:** install `fuse3`, or start it with `--appimage-extract-and-run`.
 - **YouTube and MP4 video** need a codec package: `gst-libav` (Arch), `gstreamer1.0-libav` (Debian, Ubuntu; the `.deb` installs it), `gstreamer1-plugin-libav` (Fedora) or `gstreamer-plugins-libav` (openSUSE). Without it the AppImage or a copy built by hand shows YouTube's player black or with a message that the browser can't play the video, and an MP4 address is downloaded instead of played. Gunwale says so when it sees that.
-- **An empty window or a flickering page** comes from some graphics drivers: start Gunwale with `WEBKIT_DISABLE_DMABUF_RENDERER=1` in front of its name.
+- **An empty window or a flickering page** comes from some graphics drivers: start Gunwale with `WEBKIT_DISABLE_DMABUF_RENDERER=1` in front of its name. Keep it only if you need it: it makes the processor convert every picture of a video. Measured on a laptop with Intel and NVIDIA graphics, a 1080p video at 60 pictures a second showed about 25 in a window and 15 in full screen with it, and 60 without it.
 
 ### Check your download
 
