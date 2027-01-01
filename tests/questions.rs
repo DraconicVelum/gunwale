@@ -34,11 +34,11 @@ const HELPERS: &str = r#"
     { kind: "outside", scheme: "mailto", message: "mailto:a@b.c", remember: true },
     { kind: "outside", scheme: "zoommtg", message: "zoommtg://x", remember: true });
   var OTHERS = [{ kind: "message", message: "Hi" }, { kind: "confirm", message: "Sure?" },
-    { kind: "input", message: "Name?", text: "Ana" }, { kind: "leave" }, { kind: "signIn", message: "Router" }];
+    { kind: "input", message: "Name?", text: "Ana" }, { kind: "leave" }, { kind: "codecs" }, { kind: "signIn", message: "Router" }];
 "#;
 
 fn run_in(language: &str, scenario: &str) {
-    let texts = std::fs::read_to_string(format!("ui/locales/{language}.json")).expect("the texts");
+    let texts = std::fs::read_to_string(format!("ui/locales/{language}.json")).expect("the texts").replace("{app}", "Browser");
     let start = format!("var FIELDS = {{}}, MB_I18N = {texts}, MB_META = {{ language: '{language}', platform: 'linux', scheme: 'x', hosts: [] }};");
     let context = Context::new();
     for (name, code) in [

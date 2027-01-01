@@ -1819,6 +1819,8 @@
     "all": "Tous les fichiers"
   },
   "dialogs": {
+    "codecs": "{site} ne peut pas encore lire de vidéos sur cet ordinateur",
+    "codecsText": "Il manque à votre système un paquet qui décode le son et la vidéo. Installez gstreamer1.0-libav (Arch : gst-libav ; Fedora : gstreamer1-plugin-libav ; openSUSE : gstreamer-plugins-libav). Fermez ensuite toutes les fenêtres et rouvrez {app}.",
     "leave": "Quitter {site} ?",
     "leaveText": "Ce que vous y avez écrit peut être perdu.",
     "stay": "Rester",

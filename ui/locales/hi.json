@@ -1819,6 +1819,8 @@
     "all": "सभी फ़ाइलें"
   },
   "dialogs": {
+    "codecs": "{site} इस कंप्यूटर पर अभी वीडियो नहीं चला सकता",
+    "codecsText": "आपके सिस्टम में वह पैकेज नहीं है जो ध्वनि और वीडियो को डिकोड करता है। gstreamer1.0-libav इंस्टॉल करें (Arch: gst-libav; Fedora: gstreamer1-plugin-libav; openSUSE: gstreamer-plugins-libav)। फिर सभी विंडो बंद करके {app} दोबारा खोलें।",
     "leave": "{site} छोड़ें?",
     "leaveText": "वहाँ आपका लिखा खो सकता है।",
     "stay": "रुकें",

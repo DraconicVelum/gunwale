@@ -1819,6 +1819,8 @@
     "all": "Все файлы"
   },
   "dialogs": {
+    "codecs": "{site} пока не может воспроизводить видео на этом компьютере",
+    "codecsText": "В системе нет пакета, который декодирует звук и видео. Установите gstreamer1.0-libav (Arch: gst-libav; Fedora: gstreamer1-plugin-libav; openSUSE: gstreamer-plugins-libav). Затем закройте все окна и снова откройте {app}.",
     "leave": "Покинуть {site}?",
     "leaveText": "То, что вы там написали, может быть потеряно.",
     "stay": "Остаться",

@@ -134,6 +134,8 @@ pub enum Ask {
     SignIn { realm: String },
     /// An extension wants more rights, or to be removed. Not a page: the tab only shows it.
     Extension(Box<OfExtension>),
+    /// The system has nothing that decodes the sound of videos. Not a page: the browser says so.
+    Codecs,
 }
 
 /// What an extension asks, as the browser knows it.
@@ -173,6 +175,7 @@ impl Ask {
             Self::Leave => "leave",
             Self::SignIn { .. } => "signIn",
             Self::Extension(_) => "extension",
+            Self::Codecs => "codecs",
         }
     }
 
@@ -265,7 +268,7 @@ impl Waiting {
                     set("text", json!(cut(text, MESSAGE_LIMIT)));
                 }
             }
-            Ask::Leave => {}
+            Ask::Leave | Ask::Codecs => {}
             Ask::Extension(asked) => {
                 set("icon", json!(asked.icon));
                 set("source", json!(asked.source));

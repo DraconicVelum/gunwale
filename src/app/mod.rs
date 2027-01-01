@@ -43,6 +43,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, Hasher};
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
@@ -166,6 +167,8 @@ pub enum ScriptKind {
     Plays,
     /// Whether the page is a file that the engine shows by itself.
     PageFile,
+    /// Whether the engine can decode the sound of videos ([`page_scripts::CODECS_PROBE`]).
+    Codecs,
     /// How far down the page is, for a click on its tab.
     ScrollTop,
     Find,
@@ -179,6 +182,9 @@ pub enum ScriptKind {
     /// The title of the page that stayed.
     Title,
 }
+
+/// Whether the engine has been asked about the codecs of the system and has answered.
+static CODECS_KNOWN: AtomicBool = AtomicBool::new(false);
 
 /// Tabs already replaced by another one, where views can be put over each other.
 #[derive(Debug, Default)]
@@ -3409,6 +3415,9 @@ impl Browser {
             let scroll = t.scroll;
             if self.views.kind(tab) == Some(ViewKind::Web) {
                 self.views.eval_tab_with_result(tab, page_scripts::FILE_PROBE, ScriptKind::PageFile);
+                if platform::CODECS_MAY_BE_MISSING && !CODECS_KNOWN.load(Ordering::Relaxed) {
+                    self.views.eval_tab_with_result(tab, page_scripts::CODECS_PROBE, ScriptKind::Codecs);
+                }
             }
             // While an error shows, the tab keeps the address that failed: nothing was visited.
             // Nor when the first load of the tab was stopped or had nothing to show.
@@ -3459,6 +3468,21 @@ impl Browser {
             }
         }
         self.mark_changed();
+    }
+
+    /// The answer of [`page_scripts::CODECS_PROBE`]. What the system lacks is said once in a run.
+    fn on_codecs(&mut self, tab: TabId, result: &str) {
+        let can = match result.trim() {
+            "true" => true,
+            "false" => false,
+            _ => return,
+        };
+        if CODECS_KNOWN.swap(true, Ordering::Relaxed) || can {
+            return;
+        }
+        if let Some(address) = self.tabs.get(tab).map(|t| t.url.clone()) {
+            self.on_question(tab, Question { id: hold(|_| {}), address, ask: Ask::Codecs });
+        }
     }
 
     /// The page of a tab asks for another tab. `click`: what the engine knows about how the person
@@ -3798,6 +3822,7 @@ impl Browser {
                     _ => {}
                 }
             }
+            ScriptKind::Codecs => self.on_codecs(tab, result),
             ScriptKind::Plays => {
                 // It may be back, or do something else by now: then this is asked again when that is over.
                 let quiet = self.tabs.get(tab).is_some_and(|t| !t.playing_audio && !t.loading);

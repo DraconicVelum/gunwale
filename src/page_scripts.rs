@@ -228,6 +228,14 @@ return false;}})()"
     )
 }
 
+/// Asks a page with videos whether the engine can decode their sound at all. `false`: it can't, as with a
+/// system without its codec packages, where YouTube only says that this browser can't play the video.
+/// `true`: it can. `null`: the page has nothing to say.
+pub const CODECS_PROBE: &str = r#"(function(){var m=window.MediaSource;if(!m)return null;
+if(m.isTypeSupported('audio/mp4; codecs="mp4a.40.2"')||m.isTypeSupported('audio/webm; codecs="opus"'))return true;
+return /(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname)||
+document.querySelector('video,iframe[src*="youtube.com/embed/"],iframe[src*="youtube-nocookie.com/embed/"]')?false:null;})()"#;
+
 /// Asks a page whether it is a file that the engine put into a page of its own: a text, or a picture that
 /// is broken, which engines show as a white page with a small sign.
 pub const FILE_PROBE: &str = r#"(function(){var t=document.contentType||"",i=document.images[0];
