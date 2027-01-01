@@ -6,7 +6,7 @@
   A calm, lightweight desktop browser built in Rust on your OS web engine.
 </p>
 <p align="center">
-  1.0-b9 &bull; Keel (Open Sea) &middot; MIT &middot; <a href="https://apps.microsoft.com/detail/9ncj4p9cd14q">Microsoft Store</a> &middot; <a href="https://github.com/Hansolox80/gunwale/releases">Releases</a> &middot; <a href="VERSIONING.md">Versioning</a> &middot; <a href="design.md">Design</a>
+  1.0-b9.1 &bull; Keel (Open Sea) &middot; MIT &middot; <a href="https://apps.microsoft.com/detail/9ncj4p9cd14q">Microsoft Store</a> &middot; <a href="https://github.com/Hansolox80/gunwale/releases">Releases</a> &middot; <a href="VERSIONING.md">Versioning</a> &middot; <a href="design.md">Design</a>
 </p>
 
 Gunwale is an open-source desktop browser written in Rust (`tao` + `wry`, edition 2024). Instead of bundling Chromium, it uses the web engine already installed on your system (WebView2 on Windows, WebKitGTK 4.1 on Linux, WKWebView on macOS) behind a frameless interface made of plain embedded HTML, CSS, and JavaScript. The Windows release binary is about **7 MB** (`lto = "fat"`, stripped, no executable packer) with no Electron, Node.js, React, bundler, telemetry, or background update daemon.
@@ -22,7 +22,7 @@ Gunwale is an open-source desktop browser written in Rust (`tao` + `wry`, editio
 - **Local statistics (`gunwale://stats`):** 100% local SQLite dashboard (schema v6) (`Today`, `7d`, `30d`, `All`) with zero chart libraries, zero telemetry, live Rust RAM readout, blocked/visited domain breakdowns, daily activity, time-of-day distribution, and download stats. Private Browsing is never recorded.
 - **Native styled context menus:** rendered in the shared `overlay` view (zero extra WebViews) across tabs, tab groups, web pages, New Tab, and toolbar icons — right-click optional toolbar icons (Downloads, Private Window, Statistics, etc.) to hide or restore them directly from the bar or Settings.
 - **Public AdBlock lists (`src/filter_lists.rs`, `src/adblock.rs`):** Peter Lowe's Ad and Tracking Server List, EasyList, EasyPrivacy, uBlock Origin Filters, EasyList Cookie, and Fanboy's Annoyances in 3 selectable sizes (**Compact**, **Balanced**, **Full**). Lazy-loaded binary snapshots keep idle RAM at zero, read in the background and paired with a strict same-site first-party guard, cosmetic CSS, weekly `ETag`/`304` updates for each list by itself, custom rules, and per-site exceptions. A list that didn't come is named in Settings and in the shield, with the reason, and asked for again minutes later. Ads inside YouTube videos are taken out too (`src/video_ads.rs`). On Linux and macOS, where WebKit takes at most 150,000 rules per list, larger sets are split into several native lists, so none is ignored; on Windows the built-in engine checks each request and has no such limit.
-- **Clean New Tab & deep customization:** three complete New Tab pages to start from (Zen, Classic, Dashboard), a blank page or a site of yours, with patterns, a blurred photo, clock and notes, a **live New Tab preview** inside `Settings → New Tab page`, 18 curated pure-CSS themes (one for light and one for dark, following the system) plus **Custom Theme Studio** (live WCAG contrast check & JSON import/export), an accent colour for any theme, 3 densities, a **Vertical Sidebar** (`Ctrl+B`) that can stay as icons and open over the page under the pointer, **Tab Groups** with drag-and-drop, **Split View** (`Ctrl+Alt+S`), **Workspaces** (the tabs and groups of a window under a name, asleep until you click them), **sites as apps** (Windows: a window of its own and a shortcut, nothing runs while it is closed), **Tab Search** (`Ctrl+Shift+A`), **tab cards** with a picture and the memory of the page, **Energy Saver**, opt-in **Page Preloading** (off by default), and live `en` / `pt-BR` / `fr` / `ru` / `tr` / `hi` switching (**2,096 keys**, exact parity tested).
+- **Clean New Tab & deep customization:** three complete New Tab pages to start from (Zen, Classic, Dashboard), a blank page or a site of yours, with patterns, a blurred photo, clock and notes, a **live New Tab preview** inside `Settings → New Tab page`, 18 curated pure-CSS themes (one for light and one for dark, following the system) plus **Custom Theme Studio** (live WCAG contrast check & JSON import/export), an accent colour for any theme, 3 densities, a **Vertical Sidebar** (`Ctrl+B`) that can stay as icons and open over the page under the pointer, **Tab Groups** with drag-and-drop, **Split View** (`Ctrl+Alt+S`), **Workspaces** (the tabs and groups of a window under a name, asleep until you click them), **sites as apps** (Windows: a window of its own and a shortcut, nothing runs while it is closed), **Tab Search** (`Ctrl+Shift+A`), **tab cards** with a picture and the memory of the page, **Energy Saver**, opt-in **Page Preloading** (off by default), and live `en` / `pt-BR` / `fr` / `ru` / `tr` / `hi` switching (**2,098 keys**, exact parity tested).
 - **Shortcuts, search engines & one file for all of it (`src/keys.rs`, `src/customization.rs`):** 50 commands with keys you can change and a check for conflicts, search engines of your own with a keyword in the address bar (`yt rust`, `gh gunwale`), and export/import of the whole customization as one JSON file without passwords, history or privacy choices.
 - **Links behind the page & their address in a corner:** middle click, `Ctrl`+click and *Open link in new tab* load in the background on the three systems (`Shift` brings the tab to the front), and the address of the link under the pointer shows in a corner, with the host never cut.
 - **Profiles (`src/profiles.rs`):** *Profiles…* in the menu of a tab keeps work and home apart, or two people at one computer: each profile has its own sign-ins, history, bookmarks, passwords, extensions and settings, in a folder and a process of its own. The window says which one it is. A closed profile is only files; an open one costs more than a second window (35 MB of private memory instead of 16 on Linux), because nothing that could mix them is shared.
@@ -72,18 +72,18 @@ Gunwale is an open-source desktop browser written in Rust (`tao` + `wry`, editio
 
 The installer and the other files below stay for who prefers them.
 
-Pre-built binaries for `v1.0.0-beta.9` (**Gunwale 1.0-b9 — Keel**, Open Sea channel) are in [GitHub Releases](https://github.com/Hansolox80/gunwale/releases):
+Pre-built binaries for `v1.0.0-beta.9.1` (**Gunwale 1.0-b9.1 — Keel**, Open Sea channel) are in [GitHub Releases](https://github.com/Hansolox80/gunwale/releases):
 
 | OS | Format | File |
 |----|--------|------|
-| Windows (x64) | NSIS Installer (per-user or all-users) | `gunwale-v1.0.0-beta.9-windows-x64-setup.exe` |
-| Windows (x64) | Portable archive | `gunwale-v1.0.0-beta.9-windows-x64-portable.zip` |
-| Linux (x86_64) | Debian / Ubuntu (`.deb`) | `gunwale_1.0.0-beta.9_amd64.deb` |
-| Linux (x86_64) | AppImage | `Gunwale-v1.0.0-beta.9-linux-x86_64.AppImage` |
-| Linux (x86_64) | Tarball (`.tar.gz`) | `gunwale-v1.0.0-beta.9-linux-x86_64.tar.gz` |
-| Linux (ARM64) | `.deb`, AppImage, tarball | `gunwale_1.0.0-beta.9_arm64.deb`, `Gunwale-v1.0.0-beta.9-linux-aarch64.AppImage`, `gunwale-v1.0.0-beta.9-linux-aarch64.tar.gz` |
-| macOS (Apple Silicon) | Disk Image (`.dmg`) / App Bundle (`.zip`) | `Gunwale-v1.0.0-beta.9-macos-arm64.dmg` / `.zip` |
-| macOS (Intel) | Disk Image (`.dmg`) / App Bundle (`.zip`) | `Gunwale-v1.0.0-beta.9-macos-x86_64.dmg` / `.zip` |
+| Windows (x64) | NSIS Installer (per-user or all-users) | `gunwale-v1.0.0-beta.9.1-windows-x64-setup.exe` |
+| Windows (x64) | Portable archive | `gunwale-v1.0.0-beta.9.1-windows-x64-portable.zip` |
+| Linux (x86_64) | Debian / Ubuntu (`.deb`) | `gunwale_1.0.0-beta.9.1_amd64.deb` |
+| Linux (x86_64) | AppImage | `Gunwale-v1.0.0-beta.9.1-linux-x86_64.AppImage` |
+| Linux (x86_64) | Tarball (`.tar.gz`) | `gunwale-v1.0.0-beta.9.1-linux-x86_64.tar.gz` |
+| Linux (ARM64) | `.deb`, AppImage, tarball | `gunwale_1.0.0-beta.9.1_arm64.deb`, `Gunwale-v1.0.0-beta.9.1-linux-aarch64.AppImage`, `gunwale-v1.0.0-beta.9.1-linux-aarch64.tar.gz` |
+| macOS (Apple Silicon) | Disk Image (`.dmg`) / App Bundle (`.zip`) | `Gunwale-v1.0.0-beta.9.1-macos-arm64.dmg` / `.zip` |
+| macOS (Intel) | Disk Image (`.dmg`) / App Bundle (`.zip`) | `Gunwale-v1.0.0-beta.9.1-macos-x86_64.dmg` / `.zip` |
 | All | SHA-256 Checksums | `SHA256SUMS.txt` |
 
 ### What Linux needs
@@ -110,7 +110,7 @@ The files on GitHub have **no commercial signature**, so your system can't tell 
 **1. Where it was built.** From `1.0-b4` on, every file of a release, `SHA256SUMS.txt` included, carries a signed [attestation](https://docs.github.com/en/actions/concepts/security/artifact-attestations): proof that the [release workflow](.github/workflows/release.yml) of this repository built it from public code. With the [GitHub CLI](https://cli.github.com), signed in:
 
 ```sh
-gh attestation verify gunwale-v1.0.0-beta.9-windows-x64-setup.exe --repo Hansolox80/gunwale
+gh attestation verify gunwale-v1.0.0-beta.9.1-windows-x64-setup.exe --repo Hansolox80/gunwale
 ```
 
 **2. That it arrived whole.** Put `SHA256SUMS.txt` next to the file:
@@ -124,7 +124,7 @@ shasum -a 256 -c SHA256SUMS.txt --ignore-missing
 
 ```powershell
 # Windows (PowerShell): compare with the line of the file in SHA256SUMS.txt
-Get-FileHash .\gunwale-v1.0.0-beta.9-windows-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\gunwale-v1.0.0-beta.9.1-windows-x64-setup.exe -Algorithm SHA256
 ```
 
 The built-in updater makes the second check by itself and refuses a file that doesn't match.
@@ -552,7 +552,7 @@ src/
   favicons.rs, downloads.rs, zoom.rs, page_scripts.rs, wallpaper.rs, pictures.rs
   platform/            Windows (WebView2/DWM), Linux (WebKitGTK), macOS (WKWebView)
 ui/
-  locales/             en, pt-BR, fr, ru, tr & hi (2,096 keys, exact parity tested)
+  locales/             en, pt-BR, fr, ru, tr & hi (2,098 keys, exact parity tested)
   shared/              tokens.css, motion.css, common.js, newtab.js
   chrome/              Frameless top bar, vertical sidebar, Tab Groups, Split View, clean NTP
   overlay/             Shared overlay: popovers, 368px Downloads popover, native context menus, login popups

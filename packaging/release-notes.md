@@ -1,99 +1,16 @@
-# Gunwale 1.0-b9 — Keel (Open Sea)
+# Gunwale 1.0-b9.1 — Keel (Open Sea)
 
-**Gunwale 1.0-b9** brings extensions on Windows, a main menu, Turkish and Hindi, and dark colors for websites. It is also in the Microsoft Store, where Microsoft signs it.
+**Gunwale 1.0-b9.1** is a small fix for 1.0-b9: the chosen icon style now shows on the Windows taskbar, and Linux says which package is missing when videos can’t play. No new features.
 
-> **Channel:** **Open Sea** (`Pre-release`) · **Codename:** **Keel** · **Technical SemVer:** `1.0.0-beta.9`. Feedback and bug reports are very welcome in [Issues](https://github.com/Hansolox80/gunwale/issues).
+> **Channel:** **Open Sea** (`Pre-release`) · **Codename:** **Keel** · **Technical SemVer:** `1.0.0-beta.9.1`. Feedback and bug reports are very welcome in [Issues](https://github.com/Hansolox80/gunwale/issues).
 
 ---
 
 ## Highlights
 
-### Extensions on Windows
-- **Extensions of Chrome and Edge:** from both stores, a file or a folder. You read what each one may do before it is added.
-- **What they can have:** a button on the toolbar with its number, their keyboard shortcuts, a New Tab page and a side panel. The last two stay off until you turn them on. An open side panel costs about 20 MB of RAM, plus what its own page needs.
-- **More access is asked for:** a newer version or an extension that wants more waits for your answer.
-- **What doesn't work:** scripts that you add to an extension never run, so Tampermonkey installs and opens but runs nothing; the browser says so before you add it. Extensions don't run in private windows, and the first one needs a restart. A side panel shows the same page on every tab. Picking a screen to record, signing in through the browser's identity window and accepting a download marked as dangerous aren't available to extensions, nor is a request made from a frame inside their own pages.
-
-### Time Machine
-- **Off until you turn it on:** also if you used it before. Going back to 1.0-b8 makes it save again.
-- **What you saved stays:** you can read and delete it while saving is off.
-
-### Main menu and looks
-- **A main menu:** the button with three lines opens tabs, windows, bookmarks, history, downloads, zoom, print and settings.
-- **Dark colors on websites:** off until you turn it on, with exceptions by site and an optional toolbar button. Photos and videos keep their colors.
-- **Twenty icon styles** for the browser, all with the ship of the logo.
-- **The address bar is in the middle** of the window; buttons without room go into a menu.
-- **Larger text in Windows** no longer makes the page cover the toolbar or cuts the panels.
-
-### Languages
-- **Turkish and Hindi:** the browser now speaks six languages.
-
-### Microsoft Store
-- **Signed by Microsoft:** Gunwale is in the [Microsoft Store](https://apps.microsoft.com/detail/9ncj4p9cd14q). That copy is updated by the Store; the installer here stays for who prefers it.
-
-### Tabs, windows and profiles
-- **A tab leaves its window:** drag it out or into another window without loading it again. `Ctrl+N` opens a window on Windows.
-- **Profiles:** keep work and home apart, each with its own sign-ins, history, passwords and extensions.
-- **Bring your open tabs:** the import saves the tabs of your other browser as a workspace, and finds Helium, Arc on macOS and the new folder of Zen.
-- **Default browser:** Settings shows what the system says, and Windows lets you choose it again after a refusal.
-
-### Files and downloads
-- **Files open by what they are:** a PDF, picture, text, sound or video with the wrong label opens in a tab, and a file the browser can't show is no longer copied without a word.
-- **Downloads no longer stand at 1 %** when a server falls silent: the browser asks once more or says why it ended.
-
-### Privacy and control
-- **Automatic updates off means off:** a download under way stops and nothing waits to be installed. *Check now* still works.
-- **One switch for the ad blocker** on every site, in the shield.
-- **Questions of sites** come in one panel of the browser, and Settings lists your answers so you can take them back.
-- **Memory in the statistics** now counts every process of the browser and says how.
-
-### Fixes
-- **Windows:** *View page source* shows the source; the middle button closes tabs in a long list; films, calls and playlists go on in a tab behind; sign-in windows without a size get their answer; the right password of an HTTP sign-in opens the page; a second start on another virtual desktop opens a window there; no grey flash before a site.
-- **Linux:** no blank pages with WebKitGTK 2.54; sound and video open on Arch and CachyOS; no empty window with older NVIDIA drivers; no dark holes on X11; films in full screen have a picture without a graphics card; pictures can be pasted; a site asks before it reads the clipboard; pages nobody sees give memory back; links open here on XFCE.
-- **macOS:** windows to sign in talk to the page that opened them; the tabs of a private window are one session; the window follows the mouse when dragged by the row of tabs; `http://` opens for names of a local network; sites are told that passkeys don't work here, and ask another way.
-- **Bookmarks:** every bookmark can be reached and moved, a new folder can be made from the bar, and clicks in a row remove one bookmark each.
-- **Ads in YouTube videos** that came another way are taken out too.
-
----
-
-## Going back to 1.0-b8
-
-**Time Machine saves pages again in 1.0-b8.** In 1.0-b9 it is off until you turn it on, also if you used it before. 1.0-b8 has no such switch, so after going back it saves pages as before, in the way you had chosen (by itself, unless you changed that). The copies you already have stay. 1.0-b8 forgets the switch, so it is off again when you return to 1.0-b9.
-
-## Memory on Linux, next to WebKit's MiniBrowser
-
-Gunwale takes a little more than the engine's own test browser with little open, and less with many sites or after closing tabs. Memory is PSS in MB of the browser and every engine process (video memory not counted): median of three rounds, lowest to highest in brackets.
-
-| Case | Gunwale | MiniBrowser |
-| --- | --- | --- |
-| New Tab page | 216 (215–220) | 203 (203–204) |
-| Two Wikipedia pages | 479 (473–483) | 469 (463–473) |
-| Ten real sites | 1,889 (1,812–1,915) | 2,527 (2,294–2,568) |
-| Two minutes after closing the ten sites | 289 (287–289) | 1,407 (1,344–1,409) |
-| Thirty local pages | 1,795 (1,793–1,800) | 1,917 (1,906–1,924) |
-| Two minutes after closing the thirty | 259 (258–262) | 285 (285–286) |
-
-**How it was measured**
-
-- One computer: Dell Alienware 14, Intel i5-4200M held at 798 MHz, 16 GB, pages drawn by Intel HD 4600, X11, WebKitGTK 2.50.3 (Ubuntu 24.04 packages), window of 1100 × 760.
-- Gunwale: a release build of commit `4f85713` with a profile of its own and its ad blocker on, as it comes. This was before 1.0-b9 was finished: Time Machine was still on by default. For Gunwale the first three rows have four rounds.
-- MiniBrowser: from the same system package, private window, no ad blocker. Both ran with `WEBKIT_DMABUF_RENDERER_FORCE_SHM=1`, which Gunwale sets by itself on this computer.
-- Read from `/proc/PID/smaps_rollup`, 25 seconds on the New Tab page and 30 seconds after the last site or tab.
-- Sites: wikipedia.org, Wikipedia's article "Web browser", GitHub, BBC News, YouTube, Stack Overflow, Reddit, The Guardian, Hacker News and MDN. They change from day to day.
-- After its tabs are closed MiniBrowser keeps 12 engine processes, which is where its 1.4 GB come from.
-- The difference with ten sites has not been traced to the ad blocker: with it off Gunwale took 1,894 MB (1,694 to 2,183).
-
----
-
-## New contributors and thanks
-
-To [@ItzKubass](https://github.com/ItzKubass) for the pull requests [#55](https://github.com/Hansolox80/gunwale/pull/55) (View page source on Windows), [#63](https://github.com/Hansolox80/gunwale/pull/63) (the empty row in private New Tab pages) and [#66](https://github.com/Hansolox80/gunwale/pull/66) (playlists in background tabs). 1.0-b9 corrects the three with code of its own.
-
-To [@emreucar0402](https://github.com/emreucar0402) for the Turkish translation ([#67](https://github.com/Hansolox80/gunwale/pull/67)), reviewed and completed for 1.0-b9, and for first versions of extensions ([#34](https://github.com/Hansolox80/gunwale/pull/34)) and of tabs that move between windows ([#48](https://github.com/Hansolox80/gunwale/pull/48)).
-
-To [@abhirukprashan](https://github.com/abhirukprashan) for virtual desktops ([#21](https://github.com/Hansolox80/gunwale/pull/21)) and bookmark folders ([#39](https://github.com/Hansolox80/gunwale/pull/39)), to [@Sqv1nx](https://github.com/Sqv1nx) for pasted pictures ([#41](https://github.com/Hansolox80/gunwale/pull/41)), and to [@Priinc3](https://github.com/Priinc3), who found the macOS defects that nobody here could see and proposed fixes ([#70](https://github.com/Hansolox80/gunwale/pull/70), [#71](https://github.com/Hansolox80/gunwale/pull/71), [#72](https://github.com/Hansolox80/gunwale/pull/72)).
-
-And to those who reported what this version corrects or asked for what it adds: @1stBM, @Sayyedhash888, @kikomoth, @DeadLyBro, @itzLachko, @FireDev0, @kdkk123456, @meyt, @suhailmohad42-star, @patrickfiolet, @shemesz, @paulgegenyi, @rodrigotrevelin, @ameeroz1995, @unOmni, @vmhomelab and @dexyytm.
+- **Icon style on Windows:** the shortcuts now follow the style you choose, so the taskbar (pinned too), the Start menu and the desktop show it. 1.0-b9 changed them only with a separate button.
+- **Two limits:** the Microsoft Store copy keeps the Store icon, and on Windows 11 an open window that isn’t pinned changes only after you reopen the browser. Settings says both.
+- **YouTube on Linux:** without the codec package videos don’t play. The browser now names the package (`gstreamer1.0-libav` on Debian and Ubuntu; the `.deb` installs it) instead of failing without a word.
 
 ---
 
@@ -104,39 +21,39 @@ And to those who reported what this version corrects or asked for what it adds: 
 
 | File | Description |
 |------|-------------|
-| `gunwale-v1.0.0-beta.9-windows-x64-setup.exe` | **Installer (recommended)** — per-user by default (no admin required), optional Default Browser registration. |
-| `gunwale-v1.0.0-beta.9-windows-x64-portable.zip` | Portable archive — extract anywhere and run `gunwale.exe`. |
-| `gunwale-v1.0.0-beta.9-windows-x64.exe` | Standalone release executable. |
+| `gunwale-v1.0.0-beta.9.1-windows-x64-setup.exe` | **Installer (recommended)** — per-user by default (no admin required), optional Default Browser registration. |
+| `gunwale-v1.0.0-beta.9.1-windows-x64-portable.zip` | Portable archive — extract anywhere and run `gunwale.exe`. |
+| `gunwale-v1.0.0-beta.9.1-windows-x64.exe` | Standalone release executable. |
 
 ### Linux (x86_64)
 > **Requirement:** WebKitGTK 4.1 and OpenSSL 3. The `.deb` installs them; for the other files, [one command for your system](https://github.com/Hansolox80/gunwale#what-linux-needs) does.
 
 | File | Description |
 |------|-------------|
-| `gunwale_1.0.0-beta.9_amd64.deb` | Debian / Ubuntu package (`sudo apt install ./gunwale_1.0.0-beta.9_amd64.deb`). |
-| `Gunwale-v1.0.0-beta.9-linux-x86_64.AppImage` | Portable AppImage (`chmod +x` and run). |
-| `gunwale-v1.0.0-beta.9-linux-x86_64.tar.gz` | Tarball with binary, `.desktop` entry, icons, and docs. |
-| `gunwale-v1.0.0-beta.9-linux-x86_64` | Standalone release binary. |
+| `gunwale_1.0.0-beta.9.1_amd64.deb` | Debian / Ubuntu package (`sudo apt install ./gunwale_1.0.0-beta.9.1_amd64.deb`). |
+| `Gunwale-v1.0.0-beta.9.1-linux-x86_64.AppImage` | Portable AppImage (`chmod +x` and run). |
+| `gunwale-v1.0.0-beta.9.1-linux-x86_64.tar.gz` | Tarball with binary, `.desktop` entry, icons, and docs. |
+| `gunwale-v1.0.0-beta.9.1-linux-x86_64` | Standalone release binary. |
 
 ### Linux (ARM64)
 > **Requirement:** the same as above, on Ubuntu 24.04, Debian 13 or a system as new as those.
 
 | File | Description |
 |------|-------------|
-| `gunwale_1.0.0-beta.9_arm64.deb` | Debian / Ubuntu package. |
-| `Gunwale-v1.0.0-beta.9-linux-aarch64.AppImage` | Portable AppImage (`chmod +x` and run). |
-| `gunwale-v1.0.0-beta.9-linux-aarch64.tar.gz` | Tarball with binary, `.desktop` entry, icons, and docs. |
-| `gunwale-v1.0.0-beta.9-linux-aarch64` | Standalone release binary. |
+| `gunwale_1.0.0-beta.9.1_arm64.deb` | Debian / Ubuntu package. |
+| `Gunwale-v1.0.0-beta.9.1-linux-aarch64.AppImage` | Portable AppImage (`chmod +x` and run). |
+| `gunwale-v1.0.0-beta.9.1-linux-aarch64.tar.gz` | Tarball with binary, `.desktop` entry, icons, and docs. |
+| `gunwale-v1.0.0-beta.9.1-linux-aarch64` | Standalone release binary. |
 
 ### macOS
 > **Requirement:** macOS 11 or newer.
 
 | File | Architecture | Description |
 |------|--------------|-------------|
-| `Gunwale-v1.0.0-beta.9-macos-arm64.dmg` | Apple Silicon | Disk image installer. |
-| `Gunwale-v1.0.0-beta.9-macos-arm64.zip` | Apple Silicon | Zipped `.app` bundle. |
-| `Gunwale-v1.0.0-beta.9-macos-x86_64.dmg` | Intel | Disk image installer. |
-| `Gunwale-v1.0.0-beta.9-macos-x86_64.zip` | Intel | Zipped `.app` bundle. |
+| `Gunwale-v1.0.0-beta.9.1-macos-arm64.dmg` | Apple Silicon | Disk image installer. |
+| `Gunwale-v1.0.0-beta.9.1-macos-arm64.zip` | Apple Silicon | Zipped `.app` bundle. |
+| `Gunwale-v1.0.0-beta.9.1-macos-x86_64.dmg` | Intel | Disk image installer. |
+| `Gunwale-v1.0.0-beta.9.1-macos-x86_64.zip` | Intel | Zipped `.app` bundle. |
 
 ---
 
@@ -147,7 +64,7 @@ The files of this release have **no commercial signature**. The copy in the [Mic
 **Where it was built** ([GitHub CLI](https://cli.github.com), signed in):
 
 ```sh
-gh attestation verify gunwale-v1.0.0-beta.9-windows-x64-setup.exe --repo Hansolox80/gunwale
+gh attestation verify gunwale-v1.0.0-beta.9.1-windows-x64-setup.exe --repo Hansolox80/gunwale
 ```
 
 **That it arrived whole**, with `SHA256SUMS.txt` in the same folder:
@@ -161,7 +78,7 @@ shasum -a 256 -c SHA256SUMS.txt --ignore-missing
 
 ```powershell
 # Windows (PowerShell): compare with the line of the file in SHA256SUMS.txt
-Get-FileHash -Algorithm SHA256 .\gunwale-v1.0.0-beta.9-windows-x64-setup.exe
+Get-FileHash -Algorithm SHA256 .\gunwale-v1.0.0-beta.9.1-windows-x64-setup.exe
 ```
 
 ### Install Warnings on First Run
@@ -171,6 +88,8 @@ Get-FileHash -Algorithm SHA256 .\gunwale-v1.0.0-beta.9-windows-x64-setup.exe
 ---
 
 ## Known Beta Limitations
+- A striped or garbled video picture was reported. We could not reproduce it, we don't know the cause, and we don't claim it is fixed.
+- Nothing in this version was tried by hand on a Mac. macOS remains the least tested system.
 - Installers and binaries have no commercial signature, so Windows SmartScreen, macOS Gatekeeper or an antivirus may show a warning.
 - macOS builds pass compilation, lint and automated tests, but have not yet been tested by hand on physical macOS hardware. That includes updates there.
 - On macOS, WebKit has no way to send the Global Privacy Control and Do Not Track headers, and the vault key is kept in a protected file.
@@ -187,51 +106,41 @@ Get-FileHash -Algorithm SHA256 .\gunwale-v1.0.0-beta.9-windows-x64-setup.exe
 **License:** MIT · **Repository:** https://github.com/Hansolox80/gunwale
 
 <!-- pt-BR
-**Gunwale 1.0-b9** traz extensões no Windows, um menu principal, turco e hindi e cores escuras para os sites. Também está na Microsoft Store, onde a Microsoft o assina.
+**Gunwale 1.0-b9.1** é uma correção pequena da 1.0-b9: o estilo de ícone escolhido agora aparece na barra de tarefas do Windows, e o Linux diz qual pacote falta quando os vídeos não tocam. Sem funções novas.
 
-- **Extensões do Chrome e do Edge no Windows:** das duas lojas, de um arquivo ou de uma pasta. Você lê o que cada uma pode fazer antes de adicionar.
-- **Máquina do Tempo desligada:** até você ligar, mesmo se já usava. Voltar para a 1.0-b8 faz ela salvar de novo.
-- **Menu principal:** o botão de três linhas abre abas, janelas, favoritos, histórico, downloads, zoom, impressão e configurações.
-- **Turco e hindi:** o navegador agora fala seis idiomas.
-- **Assinado pela Microsoft:** a versão da Microsoft Store é atualizada pela Store. O instalador do GitHub continua existindo.
+- **Ícone no Windows:** os atalhos agora acompanham o estilo escolhido, então a barra de tarefas (fixado também), o menu Iniciar e a área de trabalho o mostram.
+- **Dois limites:** a versão da Microsoft Store mantém o ícone da loja, e no Windows 11 uma janela aberta sem fixar só troca ao reabrir o navegador.
+- **YouTube no Linux:** sem o pacote de codecs os vídeos não tocam. O navegador agora diz o nome do pacote; o .deb já o instala.
 -->
 
 <!-- fr
-**Gunwale 1.0-b9** apporte les extensions sous Windows, un menu principal, le turc et l’hindi, et des couleurs sombres pour les sites. Il est aussi dans le Microsoft Store, où Microsoft le signe.
+**Gunwale 1.0-b9.1** est un petit correctif de la 1.0-b9 : le style d’icône choisi apparaît maintenant dans la barre des tâches de Windows, et sous Linux le paquet manquant est nommé quand les vidéos ne se lisent pas. Aucune nouvelle fonction.
 
-- **Extensions de Chrome et d’Edge sous Windows :** depuis les deux boutiques, un fichier ou un dossier. Vous lisez ce que chacune peut faire avant de l’ajouter.
-- **Machine à remonter le temps désactivée :** jusqu’à ce que vous l’activiez, même si vous l’utilisiez. Revenir à la 1.0-b8 la fait enregistrer à nouveau.
-- **Menu principal :** le bouton à trois traits ouvre onglets, fenêtres, favoris, historique, téléchargements, zoom, impression et paramètres.
-- **Turc et hindi :** le navigateur parle maintenant six langues.
-- **Signé par Microsoft :** la version du Microsoft Store est mise à jour par le Store. L’installateur de GitHub reste disponible.
+- **Icône sous Windows:** les raccourcis suivent maintenant le style choisi : la barre des tâches (épinglé aussi), le menu Démarrer et le bureau l’affichent.
+- **Deux limites:** la version du Microsoft Store garde l’icône du Store, et sous Windows 11 une fenêtre ouverte non épinglée ne change qu’à la réouverture du navigateur.
+- **YouTube sous Linux:** sans le paquet de codecs les vidéos ne se lisent pas. Le navigateur nomme maintenant le paquet ; le .deb l’installe.
 -->
 
 <!-- ru
-**Gunwale 1.0-b9** приносит расширения в Windows, главное меню, турецкий и хинди и тёмные цвета для сайтов. Он также есть в Microsoft Store, где его подписывает Microsoft.
+**Gunwale 1.0-b9.1** — небольшое исправление 1.0-b9: выбранный стиль значка теперь виден на панели задач Windows, а в Linux браузер называет недостающий пакет, если видео не воспроизводится. Новых функций нет.
 
-- **Расширения Chrome и Edge в Windows:** из обоих магазинов, из файла или папки. Перед добавлением вы видите, что каждое из них сможет делать.
-- **Машина времени выключена:** пока вы её не включите, даже если пользовались ею. После возврата к 1.0-b8 она снова сохраняет страницы.
-- **Главное меню:** кнопка с тремя полосками открывает вкладки, окна, закладки, историю, загрузки, масштаб, печать и настройки.
-- **Турецкий и хинди:** теперь в браузере шесть языков.
-- **Подпись Microsoft:** версию из Microsoft Store обновляет сам Store. Установщик на GitHub остаётся.
+- **Значок в Windows:** ярлыки теперь следуют выбранному стилю, поэтому его видно на панели задач (и на закреплённой кнопке), в меню «Пуск» и на рабочем столе.
+- **Два ограничения:** копия из Microsoft Store сохраняет значок Store, а в Windows 11 открытое незакреплённое окно меняет значок только после перезапуска браузера.
+- **YouTube в Linux:** без пакета кодеков видео не воспроизводится. Теперь браузер называет этот пакет; .deb устанавливает его сам.
 -->
 
 <!-- tr
-**Gunwale 1.0-b9** Windows’a uzantıları, bir ana menüyü, Türkçe ve Hintçeyi ve web siteleri için koyu renkleri getiriyor. Ayrıca Microsoft Store’da; orada Microsoft imzalıyor.
+**Gunwale 1.0-b9.1**, 1.0-b9 için küçük bir düzeltmedir: seçilen simge stili artık Windows görev çubuğunda görünüyor ve Linux’ta videolar oynamadığında eksik paket söyleniyor. Yeni özellik yok.
 
-- **Windows’ta Chrome ve Edge uzantıları:** iki mağazadan, bir dosyadan veya klasörden. Eklemeden önce her birinin neler yapabileceğini okursunuz.
-- **Zaman Makinesi kapalı:** daha önce kullansanız bile siz açana kadar kapalıdır. 1.0-b8’e dönmek yeniden kaydetmesine yol açar.
-- **Ana menü:** üç çizgili düğme sekmeleri, pencereleri, yer imlerini, geçmişi, indirmeleri, yakınlaştırmayı, yazdırmayı ve ayarları açar.
-- **Türkçe ve Hintçe:** tarayıcı artık altı dil konuşuyor.
-- **Microsoft imzalı:** Microsoft Store sürümünü Store günceller. GitHub’daki yükleyici duruyor.
+- **Windows’ta simge:** kısayollar artık seçtiğiniz stili izliyor; görev çubuğu (sabitlenmiş düğme de), Başlat menüsü ve masaüstü onu gösteriyor.
+- **İki sınır:** Microsoft Store sürümü Store simgesini korur; Windows 11’de sabitlenmemiş açık pencerenin simgesi ancak tarayıcı yeniden açılınca değişir.
+- **Linux’ta YouTube:** codec paketi olmadan videolar oynamaz. Tarayıcı artık paketin adını söylüyor; .deb onu kendisi kurar.
 -->
 
 <!-- hi
-**Gunwale 1.0-b9** Windows पर एक्सटेंशन, एक मेन मेन्यू, तुर्की और हिन्दी, और वेबसाइटों के लिए गहरे रंग लाता है। यह Microsoft Store पर भी है, जहाँ Microsoft इस पर हस्ताक्षर करता है।
+**Gunwale 1.0-b9.1** 1.0-b9 का एक छोटा सुधार है: चुनी हुई आइकन शैली अब Windows टास्कबार पर दिखती है, और Linux पर वीडियो न चलने पर गुम पैकेज का नाम बताया जाता है। कोई नई सुविधा नहीं है।
 
-- **Windows पर Chrome और Edge के एक्सटेंशन:** दोनों स्टोर से, किसी फ़ाइल या फ़ोल्डर से। जोड़ने से पहले आप पढ़ते हैं कि हर एक्सटेंशन क्या कर सकता है।
-- **टाइम मशीन बंद है:** जब तक आप उसे चालू न करें, चाहे आप पहले उसे इस्तेमाल करते रहे हों। 1.0-b8 पर लौटने से वह फिर से सेव करने लगती है।
-- **मेन मेन्यू:** तीन रेखाओं वाला बटन टैब, विंडो, बुकमार्क, इतिहास, डाउनलोड, ज़ूम, प्रिंट और सेटिंग खोलता है।
-- **तुर्की और हिन्दी:** ब्राउज़र अब छह भाषाएँ बोलता है।
-- **Microsoft के हस्ताक्षर:** Microsoft Store वाले संस्करण को Store अपडेट करता है। GitHub वाला इंस्टॉलर बना रहता है।
+- **Windows पर आइकन:** शॉर्टकट अब आपकी चुनी शैली अपनाते हैं, इसलिए टास्कबार (पिन किया हुआ भी), Start मेन्यू और डेस्कटॉप पर वही दिखती है।
+- **दो सीमाएँ:** Microsoft Store वाली प्रति Store का आइकन रखती है, और Windows 11 पर बिना पिन वाली खुली विंडो का आइकन ब्राउज़र दोबारा खोलने पर ही बदलता है।
+- **Linux पर YouTube:** कोडेक पैकेज के बिना वीडियो नहीं चलते। ब्राउज़र अब पैकेज का नाम बताता है; .deb उसे खुद इंस्टॉल करता है।
 -->

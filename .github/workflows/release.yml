@@ -291,7 +291,7 @@ jobs:
     timeout-minutes: 30
     env:
       VERSION: ${{ needs.check-version.outputs.version }}
-      PREVIOUS: "1.0.0-beta.8"
+      PREVIOUS: "1.0.0-beta.9"
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -331,7 +331,7 @@ jobs:
           python packaging/release_check.py $env:VERSION --commit $env:GITHUB_SHA "$inside/gunwale.exe"
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
-      - name: The installer, new and over 1.0-b8
+      - name: The installer, new and over 1.0-b9
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -391,7 +391,7 @@ jobs:
     timeout-minutes: 30
     env:
       VERSION: ${{ needs.check-version.outputs.version }}
-      PREVIOUS: "1.0.0-beta.8"
+      PREVIOUS: "1.0.0-beta.9"
       ARCH: ${{ matrix.arch }}
       DEB_ARCH: ${{ matrix.deb }}
       GDK_BACKEND: x11
@@ -423,7 +423,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb xauth dbus-x11
 
-      - name: The Debian package, new and over 1.0-b8
+      - name: The Debian package, new and over 1.0-b9
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
