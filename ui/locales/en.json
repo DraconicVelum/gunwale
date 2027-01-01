@@ -786,7 +786,7 @@
       "newTab": "Use its page for new tabs",
       "newTabHint": "Each new tab then opens a page of this extension, which uses memory like a website. The New Tab page of {app} doesn't.",
       "side": "Side panel",
-      "sideHint": "Shows the page of this extension beside the websites. While it is open it uses memory like a website; closed, it uses none."
+      "sideHint": "Shows the page of this extension beside the websites. While it is open it keeps about 20 MB of RAM in use, plus what its page needs."
     },
     "about": {
       "autoInstall": "Download and install by itself",
@@ -2184,7 +2184,7 @@
     "keep": "Keep the version I have",
     "cancel": "Cancel",
     "added": "{name} was added",
-    "sideOffer": "{name} has a side panel. While it is open it uses memory like a website.",
+    "sideOffer": "{name} has a side panel. While it is open it keeps about 20 MB of RAM in use, plus what its page needs.",
     "sideTurnOn": "Turn it on",
     "where": "Use it from the puzzle piece in the toolbar. Pin it there to keep its button in view.",
     "waits": "Extensions start together with {app}. Restart it to use them. Your tabs come back.",

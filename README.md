@@ -411,7 +411,7 @@ The ad blocker takes them out since `1.0-b8` (tried on Windows), whatever the si
 **Can I install extensions, such as an ad blocker?**
 On Windows, yes, after `1.0-b8`. Open the page of the extension in the Chrome Web Store or in Edge Add-ons and choose **Add to Gunwale** in the address bar, or take a `.crx`, a `.zip` or a folder in `Settings → Extensions`. You read what it may do before it is added, and again when a newer version wants more. The first one needs a restart of the browser, because the engine is started without extensions while there are none. They never run in private windows.
 
-The engine (WebView2) doesn't know everything that Chrome does: keyboard shortcuts of extensions, side panels, numbers on the button, user scripts and New Tab pages of their own are missing. Tried so far: Dark Reader, uBlock Origin Lite, Bitwarden, SponsorBlock and Vimium. Each one takes memory of its own: `Settings → Extensions` says how much.
+Their keyboard shortcuts, the number on their button, a side panel and a New Tab page work too; the last two stay off until you turn them on, and an open side panel keeps about 20 MB of RAM in use, plus what its page needs. The engine (WebView2) doesn't know everything that Chrome does: scripts that you add to an extension, as with Tampermonkey, never run. Tried so far: Dark Reader, uBlock Origin Lite, Bitwarden, SponsorBlock and Vimium. Each one takes memory of its own: `Settings → Extensions` says how much.
 
 On Linux and macOS, no: WebKit doesn't run them. The ad blocker is built in everywhere, and `Settings → Site scripts & styles` runs small scripts and styles of your own.
 

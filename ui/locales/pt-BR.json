@@ -786,7 +786,7 @@
       "newTab": "Usar a página dela nas novas abas",
       "newTabHint": "Cada nova aba passa a abrir uma página desta extensão, que usa memória como um site. A página Nova aba do {app} não usa.",
       "side": "Painel lateral",
-      "sideHint": "Mostra a página desta extensão ao lado dos sites. Enquanto está aberto, usa memória como um site; fechado, não usa nada."
+      "sideHint": "Mostra a página desta extensão ao lado dos sites. Enquanto está aberto, mantém cerca de 20 MB de RAM em uso, além do que a página precisar."
     },
     "about": {
       "autoInstall": "Baixar e instalar sozinho",
@@ -2184,7 +2184,7 @@
     "keep": "Manter a versão que tenho",
     "cancel": "Cancelar",
     "added": "{name} foi adicionada",
-    "sideOffer": "{name} tem um painel lateral. Enquanto está aberto, ele usa memória como um site.",
+    "sideOffer": "{name} tem um painel lateral. Enquanto está aberto, ele mantém cerca de 20 MB de RAM em uso, além do que a página dele precisar.",
     "sideTurnOn": "Ativar",
     "where": "Use pela peça de quebra-cabeça na barra de ferramentas. Fixe ali para deixar o botão dela sempre à vista.",
     "waits": "As extensões começam junto com o {app}. Reinicie para usá-las. Suas abas voltam.",

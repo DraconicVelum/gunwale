@@ -786,7 +786,7 @@
       "newTab": "Utiliser sa page pour les nouveaux onglets",
       "newTabHint": "Chaque nouvel onglet ouvre alors une page de cette extension, qui utilise de la mémoire comme un site web. La page Nouvel onglet de {app} n’en utilise pas.",
       "side": "Panneau latéral",
-      "sideHint": "Affiche la page de cette extension à côté des sites. Tant qu'il est ouvert, il utilise de la mémoire comme un site ; fermé, il n'en utilise pas."
+      "sideHint": "Affiche la page de cette extension à côté des sites. Tant qu'il est ouvert, il occupe environ 20 Mo de RAM, en plus de ce que demande sa page."
     },
     "about": {
       "autoInstall": "Télécharger et installer seul",
@@ -2184,7 +2184,7 @@
     "keep": "Garder ma version",
     "cancel": "Annuler",
     "added": "{name} a été ajoutée",
-    "sideOffer": "{name} a un panneau latéral. Tant qu'il est ouvert, il utilise de la mémoire comme un site.",
+    "sideOffer": "{name} a un panneau latéral. Tant qu'il est ouvert, il occupe environ 20 Mo de RAM, en plus de ce que demande sa page.",
     "sideTurnOn": "Activer",
     "where": "Utilisez-la depuis la pièce de puzzle de la barre d’outils. Épinglez-la pour garder son bouton visible.",
     "waits": "Les extensions démarrent avec {app}. Redémarrez-le pour les utiliser. Vos onglets reviennent.",

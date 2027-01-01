@@ -786,7 +786,7 @@
       "newTab": "Yeni sekmelerde onun sayfasını kullan",
       "newTabHint": "Her yeni sekme bu uzantının bir sayfasını açar ve bu sayfa bir web sitesi gibi bellek kullanır. {app} uygulamasının Yeni sekme sayfası kullanmaz.",
       "side": "Yan panel",
-      "sideHint": "Bu uzantının sayfasını sitelerin yanında gösterir. Açıkken bir site gibi bellek kullanır; kapalıyken hiç kullanmaz."
+      "sideHint": "Bu uzantının sayfasını sitelerin yanında gösterir. Açıkken yaklaşık 20 MB RAM kullanır; sayfasının gerektirdiği de buna eklenir."
     },
     "about": {
       "autoInstall": "Kendiliğinden indirip kur",
@@ -2184,7 +2184,7 @@
     "keep": "Elimdeki sürümde kal",
     "cancel": "İptal",
     "added": "{name} eklendi",
-    "sideOffer": "{name} uzantısının bir yan paneli var. Açıkken bir site gibi bellek kullanır.",
+    "sideOffer": "{name} uzantısının bir yan paneli var. Açıkken yaklaşık 20 MB RAM kullanır; sayfasının gerektirdiği de buna eklenir.",
     "sideTurnOn": "Aç",
     "where": "Araç çubuğundaki yapboz parçasından kullanın. Düğmesinin hep görünmesi için oradan sabitleyin.",
     "waits": "Uzantılar {app} ile birlikte başlar. Kullanmak için yeniden başlatın. Sekmeleriniz geri gelir.",
