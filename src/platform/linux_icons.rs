@@ -32,15 +32,20 @@ pub fn set_shortcut_icons(_data: &Path, ship: ShipIcon) -> io::Result<Shortcuts>
 fn change(data: &Path, packaged: bool, ship: ShipIcon) -> io::Result<Shortcuts> {
     let theme = data.join("icons/hicolor");
     let place = |side: u32, name: &str| theme.join(format!("{side}x{side}/apps/{name}.png"));
-    let mut done = Shortcuts::default();
+    let (mut done, mut wrote) = (Shortcuts::default(), false);
     if packaged {
         let pictures = all_sides(ship)?;
         let free = pictures.iter().all(|(side, _)| is_free(&place(*side, PACKAGED_ICON)));
         for (side, png) in pictures.into_iter().filter(|_| free) {
             let file = place(side, PACKAGED_ICON);
             if ship != ShipIcon::Classic {
-                write_whole(&file, &[&png, OURS].concat())?;
+                let picture = [&png, OURS].concat();
+                if fs::read(&file).ok() != Some(picture.clone()) {
+                    write_whole(&file, &picture)?;
+                    wrote = true;
+                }
             } else if file.exists() {
+                wrote = true;
                 fs::remove_file(file)?;
             }
         }
@@ -48,11 +53,15 @@ fn change(data: &Path, packaged: bool, ship: ShipIcon) -> io::Result<Shortcuts> 
     }
     // The entry that this copy wrote for itself names its picture by the whole path.
     if data.join("applications").join(own_entry()).exists() {
-        write_whole(&place(256, branding::APP_ID), ship.png(256).unwrap_or_default())?;
+        let (file, picture) = (place(256, branding::APP_ID), ship.png(256).unwrap_or_default());
+        if fs::read(&file).ok().as_deref() != Some(picture) {
+            write_whole(&file, picture)?;
+            wrote = true;
+        }
         done.changed += 1;
     }
     // Desktops read the theme again when its folder is newer than what they remember.
-    if let Ok(folder) = fs::File::open(&theme) {
+    if wrote && let Ok(folder) = fs::File::open(&theme) {
         let _ = folder.set_modified(SystemTime::now());
     }
     Ok(done)

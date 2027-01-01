@@ -91,6 +91,7 @@ use crate::storage::{
     Bookmark, BookmarkFolder, DownloadRecord, ImportBatchSummary, Job,
     Query, SiteAnswer, StorageEvent, StorageHandle, Tag, unix_now,
 };
+use crate::ship_icon::ShipIcon;
 use crate::tabs::{
     self, Activation, DraftField, Placement, SOUND_MAY_COME_BACK, SplitOrientation, TabGroupColor, TabGroupId, TabId,
     TabManager, TabState,
@@ -118,6 +119,8 @@ use updates::Updates;
 
 /// How often to look at the battery where the system may not report changes.
 const POWER_CHECK_INTERVAL: Duration = Duration::from_secs(60);
+/// The window is up and the first page is drawn by then.
+const SHORTCUTS_AFTER_START: Duration = Duration::from_secs(4);
 /// Minimum time between two session writes.
 const SESSION_SAVE_DELAY: Duration = Duration::from_secs(3);
 /// Minimum interval between batched local statistics flushes to SQLite.
@@ -782,6 +785,9 @@ pub struct Browser {
     number: u32,
     /// Looks for updates and new lists, for all of them.
     leads: bool,
+    /// A style that was chosen before this start: the shortcuts are looked at once. An earlier version
+    /// changed them only on a click of their own, and the installer writes them with its icon again.
+    shortcuts_due: Option<Instant>,
     last_session_save: Instant,
     next_memory_check: Instant,
     updates: Updates,
@@ -1025,6 +1031,8 @@ impl Browser {
         let is_private = storage_policy.is_ephemeral();
         // One of the windows with tabs does it.
         let leads = app.is_none() && beside.is_none_or(|b| !b.is_normal());
+        let restyled = leads && !is_private && config.appearance.icon != ShipIcon::Classic;
+        let shortcuts_due = restyled.then(|| Instant::now() + SHORTCUTS_AFTER_START);
         let look = config.appearance.of_window(app.is_some(), is_private).into_owned();
         let adblock = Rc::new(AdBlocker::new(config.adblock.enabled, &config.privacy.paused_sites));
         let tier = config.adblock.tier;
@@ -1315,6 +1323,7 @@ impl Browser {
             windows,
             number,
             leads,
+            shortcuts_due,
             last_session_save: now,
             next_memory_check: now + memory::CHECK_INTERVAL,
             updates: Updates::default(),
@@ -4725,10 +4734,11 @@ impl Browser {
                 }
             }
             IpcMessage::SetShortcutIcons => {
-                if let Some(id) = source_tab {
-                    let done = platform::set_shortcut_icons(&self.paths.data_dir, self.config.appearance.icon)
-                        .inspect_err(|e| tracing::warn!("the shortcuts keep their icon: {e}"));
-                    self.send_to_page(id, cap, &serde_json::json!({ "type": "shortcutIcons", "done": done.ok() }));
+                if let Some(id) = source_tab
+                    && self.gives_shortcut_icons()
+                {
+                    let done = self.give_shortcut_icons();
+                    self.send_to_page(id, cap, &done);
                 }
             }
             IpcMessage::CompleteOnboarding => {
@@ -6173,6 +6183,7 @@ impl Browser {
         let picture = |prefs: &NewTabPrefs| (prefs.has_wallpaper, prefs.image_blur);
         let picture_changed = picture(&next.new_tab) != picture(&self.config.new_tab);
         let dark_sites_changed = next.dark_sites != self.config.dark_sites;
+        let icon_changed = next.appearance.icon != self.config.appearance.icon;
         self.config = next;
         if lists_choice_changed {
             self.other_lists();
@@ -6213,6 +6224,12 @@ impl Browser {
         if dark_sites_changed {
             self.views.change_dark_sites(&self.config.dark_sites);
         }
+        if icon_changed && own && self.gives_shortcut_icons() {
+            let done = self.give_shortcut_icons();
+            for tab in self.tabs_showing(InternalPage::Settings) {
+                self.send_to_page(tab, Capability::Settings, &done);
+            }
+        }
         if keys_changed {
             keys::use_changes(&self.config.shortcuts);
             self.show_new_keys();
@@ -6238,6 +6255,18 @@ impl Browser {
             self.session_dirty = true;
         }
         self.chrome_dirty = true;
+    }
+
+    /// The shortcuts of the system open the main profile, and a private window changes nothing of it.
+    fn gives_shortcut_icons(&self) -> bool {
+        platform::ICON_SHORTCUTS && !self.is_private() && crate::profiles::here().is_none()
+    }
+
+    /// The shortcuts get the chosen icon, which is the one the taskbar shows. Says what Settings has to tell.
+    fn give_shortcut_icons(&self) -> serde_json::Value {
+        let done = platform::set_shortcut_icons(&self.paths.data_dir, self.config.appearance.icon)
+            .inspect_err(|e| tracing::warn!("the shortcuts keep their icon: {e}"));
+        serde_json::json!({ "type": "shortcutIcons", "done": done.ok() })
     }
 
     /// Serialise and write a file on the storage thread (atomic write).
@@ -6268,6 +6297,17 @@ impl Browser {
                 self.refresh_power_status();
             }
             push_deadline(self.next_power_check);
+        }
+
+        if let Some(at) = self.shortcuts_due {
+            if now < at {
+                push_deadline(at);
+            } else {
+                self.shortcuts_due = None;
+                if self.gives_shortcut_icons() {
+                    self.give_shortcut_icons();
+                }
+            }
         }
 
         self.rest_app();

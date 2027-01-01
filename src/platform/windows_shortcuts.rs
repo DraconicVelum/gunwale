@@ -4,12 +4,16 @@
 use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+use std::thread::JoinHandle;
+use std::time::Duration;
 
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IPersistFile, STGM, STGM_READ, STGM_READWRITE};
 use windows::Win32::UI::Shell::{
     FOLDERID_CommonPrograms, FOLDERID_Desktop, FOLDERID_Programs, FOLDERID_PublicDesktop, FOLDERID_RoamingAppData,
-    IShellLinkW, KF_FLAG_DEFAULT, SHCNE_UPDATEITEM, SHCNF_PATHW, SHChangeNotify, SHGetKnownFolderPath, ShellLink,
+    IShellLinkW, KF_FLAG_DEFAULT, SHCNE_CREATE, SHCNE_DELETE, SHCNE_ID, SHCNE_UPDATEITEM, SHCNF_FLUSH, SHCNF_PATHW,
+    SHChangeNotify, SHGetKnownFolderPath, ShellLink,
 };
 use windows::core::{GUID, HSTRING, Interface};
 
@@ -48,38 +52,155 @@ pub const ICON_SHORTCUTS: bool = !branding::FROM_STORE;
 
 /// Gives the shortcuts that open this program, and nothing with it, the icon `ship`: on the desktop, in the
 /// Start menu and on the taskbar. Classic is what the installer wrote. `data` is the folder of the profile,
-/// which keeps the file. Shortcuts of sites and of other copies stay as they are.
+/// which keeps the file. Shortcuts of sites and of other copies stay as they are, and so does one with a
+/// picture that the person chose. One that has the icon already isn't written again.
+///
+/// The taskbar shows the icon of such a shortcut, not that of the window, so without this a chosen style
+/// is seen only inside the browser.
 pub fn set_shortcut_icons(data: &Path, ship: ShipIcon) -> io::Result<Shortcuts> {
+    // A file that is away for its button must be back before the shortcuts are looked for.
+    finish_redraws();
     let program = std::env::current_exe()?;
-    let folder = data.join("icons");
+    let links = own_shortcuts(&program);
+    give(&links, &program, &data.join("icons"), ship)
+}
+
+/// `folder` keeps the files of the styles.
+fn give(links: &[PathBuf], program: &Path, folder: &Path, ship: ShipIcon) -> io::Result<Shortcuts> {
+    let mut done = Shortcuts::default();
+    if links.is_empty() {
+        return Ok(done);
+    }
     let icon = if ship == ShipIcon::Classic {
-        Some(program.with_file_name("gunwale.ico")).filter(|file| file.exists()).unwrap_or_else(|| program.clone())
+        Some(program.with_file_name("gunwale.ico")).filter(|file| file.exists()).unwrap_or_else(|| program.into())
     } else {
         // Windows remembers a picture by the name of its file: another picture has another name.
         let file = folder.join(format!("{}.ico", ship.id()));
-        owner_only::create_dir(&folder)?;
-        std::fs::write(&file, ship.ico())?;
+        if std::fs::read(&file).ok().as_deref() != Some(ship.ico()) {
+            owner_only::create_dir(folder)?;
+            std::fs::write(&file, ship.ico())?;
+        }
         file
     };
-    let mut done = Shortcuts::default();
-    for link in own_shortcuts(&program) {
-        match set_icon(&link, &icon) {
-            Ok(()) => done.changed += 1,
+    for link in links {
+        match icon_of(link) {
+            Ok(old) if same_path(&old, &icon) => done.changed += 1,
+            Ok(old) if !is_ours(&old, program, folder) => done.refused += 1,
+            Ok(_) => match set_icon(link, &icon) {
+                Ok(()) => {
+                    done.changed += 1;
+                    if is_pin(link) {
+                        draw_again(link.clone());
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!("a shortcut keeps its icon: {e}");
+                    done.refused += 1;
+                }
+            },
             Err(e) => {
-                tracing::warn!("a shortcut keeps its icon: {e}");
+                tracing::warn!("a shortcut could not be read: {e}");
                 done.refused += 1;
             }
         }
     }
-    // Nothing names the files of the styles before any more, unless a shortcut could not be changed.
+    // Nothing names the files of the styles before any more, unless a shortcut was left as it was.
     if done.refused == 0 {
-        for file in std::fs::read_dir(&folder).into_iter().flatten().flatten().map(|file| file.path()) {
+        for file in std::fs::read_dir(folder).into_iter().flatten().flatten().map(|file| file.path()) {
             if file != icon {
                 let _ = std::fs::remove_file(file);
             }
         }
     }
     Ok(done)
+}
+
+/// Whether the file is the one of a button on the taskbar.
+fn is_pin(link: &Path) -> bool {
+    let named = |folder: Option<&Path>, name: &str| {
+        folder.and_then(Path::file_name).is_some_and(|found| found.eq_ignore_ascii_case(name))
+    };
+    named(link.parent(), "TaskBar") && named(link.parent().and_then(Path::parent), "User Pinned")
+}
+
+/// How long the file of a button stays away: Windows takes the news in after the call that brings it, and
+/// a file that is back by then changes nothing.
+const AWAY: Duration = Duration::from_millis(1000);
+
+/// The button whose file is away right now.
+static REDRAW: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
+
+/// Takes the file of a button away and puts the same bytes back, on a thread of its own. A button on the
+/// taskbar keeps the picture that it had when it was made, whatever Windows is told about the file, until
+/// the file is there anew.
+fn draw_again(file: PathBuf) {
+    finish_redraws();
+    let thread = std::thread::spawn(move || {
+        if let Err(e) = made_again(&file) {
+            tracing::warn!("the taskbar may show the icon from before until the next sign-in: {e}");
+        }
+    });
+    *REDRAW.lock().unwrap_or_else(PoisonError::into_inner) = Some(thread);
+}
+
+/// Waits until no file is away. The program doesn't end before this: the button is the person's.
+pub fn finish_redraws() {
+    let thread = REDRAW.lock().unwrap_or_else(PoisonError::into_inner).take();
+    if let Some(thread) = thread {
+        let _ = thread.join();
+    }
+}
+
+fn made_again(file: &Path) -> io::Result<()> {
+    let bytes = std::fs::read(file)?;
+    std::fs::remove_file(file)?;
+    told(SHCNE_DELETE, file);
+    std::thread::sleep(AWAY);
+    let back = std::fs::write(file, &bytes).or_else(|_| std::fs::write(file, &bytes));
+    told(SHCNE_CREATE, file);
+    back
+}
+
+/// Tells Windows what happened to a file, and waits until it was handed on.
+fn told(what: SHCNE_ID, file: &Path) {
+    let name = HSTRING::from(file);
+    // SAFETY: the text lives until the call ends.
+    unsafe { SHChangeNotify(what, SHCNF_PATHW | SHCNF_FLUSH, Some(name.as_ptr().cast()), None) }
+}
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    let plain = |path: &Path| path.to_string_lossy().trim_start_matches(r"\\?\").to_lowercase();
+    plain(a) == plain(b)
+}
+
+/// Whether the picture of a shortcut is one that we or the installer put there: none, the program itself,
+/// the installer's file or a file of a style, of this profile or of another.
+fn is_ours(icon: &Path, program: &Path, folder: &Path) -> bool {
+    let name = |path: &Path| path.file_name().map(|name| name.to_string_lossy().to_lowercase());
+    icon.as_os_str().is_empty()
+        || same_path(icon, program)
+        || name(icon).as_deref() == Some("gunwale.ico")
+        || icon.parent().is_some_and(|parent| same_path(parent, folder))
+        || of_a_style(icon)
+}
+
+/// A file of a style in the folder of another profile, which may be gone by now: the name of a style, in a
+/// folder "icons", and nothing there or that style's picture.
+fn of_a_style(icon: &Path) -> bool {
+    let named = |part: Option<&std::ffi::OsStr>, text: &str| part.is_some_and(|part| part.eq_ignore_ascii_case(text));
+    named(icon.parent().and_then(Path::file_name), "icons")
+        && named(icon.extension(), "ico")
+        && ShipIcon::ALL.iter().any(|style| {
+            named(icon.file_stem(), style.id())
+                && std::fs::read(icon).map_or_else(|e| e.kind() == io::ErrorKind::NotFound, |bytes| bytes == style.ico())
+        })
+}
+
+fn icon_of(file: &Path) -> windows::core::Result<PathBuf> {
+    let (mut text, mut index) = ([0u16; 1024], 0);
+    // SAFETY: the buffer is as long as the call is told.
+    unsafe { read_shortcut(file, STGM_READ)?.GetIconLocation(&mut text, &mut index)? };
+    Ok(PathBuf::from(String::from_utf16_lossy(text.split(|&c| c == 0).next().unwrap_or_default())))
 }
 
 fn own_shortcuts(program: &Path) -> Vec<PathBuf> {
@@ -191,5 +312,79 @@ mod tests {
         assert_eq!((String::from_utf16_lossy(&text).trim_end_matches('\0'), index), (&*icon.to_string_lossy(), 0));
         assert!(opens_only(&own, &program), "it still opens the same");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_style_is_written_to_a_file_that_the_shortcuts_name() {
+        // SAFETY: once for the thread of this test, which ends with it.
+        unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.ok().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let (program, folder) = (dir.path().join("gunwale.exe"), dir.path().join("data").join("icons"));
+        let installers = dir.path().join("gunwale.ico");
+        std::fs::write(&program, b"").unwrap();
+        std::fs::write(&installers, ShipIcon::Classic.ico()).unwrap();
+        let make = |name: &str, icon: &Path| write_shortcut(dir.path(), name, &program, "", Some(icon)).unwrap();
+        let links = [make("Start menu", &installers), make("Desktop", &program)];
+        let icon = |link: &Path| icon_of(link).unwrap();
+
+        for ship in [ShipIcon::Outline, ShipIcon::Poster, ShipIcon::Minimal] {
+            let file = folder.join(format!("{}.ico", ship.id()));
+            assert_eq!(give(&links, &program, &folder, ship).unwrap(), Shortcuts { changed: 2, refused: 0 });
+            assert_eq!(std::fs::read(&file).unwrap(), ship.ico());
+            assert!(links.iter().all(|link| same_path(&icon(link), &file)), "{ship:?}");
+            assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1, "the file of the style before is gone");
+        }
+        // Again: nothing is written a second time.
+        let written = || std::fs::metadata(&links[0]).unwrap().modified().unwrap();
+        let before = written();
+        assert_eq!(give(&links, &program, &folder, ShipIcon::Minimal).unwrap(), Shortcuts { changed: 2, refused: 0 });
+        assert_eq!(written(), before);
+        assert_eq!(give(&links, &program, &folder, ShipIcon::Classic).unwrap(), Shortcuts { changed: 2, refused: 0 });
+        assert!(links.iter().all(|link| same_path(&icon(link), &installers)));
+
+        // A picture of the person stays, and the answer says so.
+        let mine = dir.path().join("mine.ico");
+        set_icon(&links[1], &mine).unwrap();
+        assert_eq!(give(&links, &program, &folder, ShipIcon::Forest).unwrap(), Shortcuts { changed: 1, refused: 1 });
+        assert!(same_path(&icon(&links[1]), &mine));
+
+        // A style that another profile gave is still ours, also when that folder is gone.
+        let other = dir.path().join("other").join("icons").join("forest.ico");
+        for link in &links {
+            set_icon(link, &other).unwrap();
+        }
+        assert_eq!(give(&links, &program, &folder, ShipIcon::Classic).unwrap(), Shortcuts { changed: 2, refused: 0 });
+        std::fs::create_dir_all(other.parent().unwrap()).unwrap();
+        std::fs::write(&other, b"a picture of the person, under the name of a style").unwrap();
+        set_icon(&links[1], &other).unwrap();
+        assert_eq!(give(&links, &program, &folder, ShipIcon::Classic).unwrap(), Shortcuts { changed: 1, refused: 1 });
+
+        // One that can't be written, as those of an installation for all users, is counted as left.
+        let locked = make("Locked", &installers);
+        let lock = |on: bool| {
+            let mut rights = std::fs::metadata(&locked).unwrap().permissions();
+            rights.set_readonly(on);
+            std::fs::set_permissions(&locked, rights).unwrap();
+        };
+        lock(true);
+        let both = [links[0].clone(), locked.clone()];
+        assert_eq!(give(&both, &program, &folder, ShipIcon::Forest).unwrap(), Shortcuts { changed: 1, refused: 1 });
+        assert!(same_path(&icon(&locked), &installers));
+        lock(false);
+
+        // The file of a button on the taskbar is made anew, and stays a shortcut with the style.
+        let pins = dir.path().join("User Pinned").join("TaskBar");
+        std::fs::create_dir_all(&pins).unwrap();
+        let pin = [write_shortcut(&pins, "Pinned", &program, "", Some(&installers)).unwrap()];
+        assert!(is_pin(&pin[0]) && !is_pin(&links[0]));
+        assert_eq!(give(&pin, &program, &folder, ShipIcon::Forest).unwrap(), Shortcuts { changed: 1, refused: 0 });
+        finish_redraws();
+        assert!(same_path(&icon(&pin[0]), &folder.join("forest.ico")));
+
+        // A folder that can't be written is an error, never silence.
+        let blocked = dir.path().join("mine.ico");
+        std::fs::write(&blocked, b"a file where the folder would be").unwrap();
+        assert!(give(&links, &program, &blocked.join("icons"), ShipIcon::Forest).is_err());
+        assert_eq!(give(&[], &program, &blocked.join("icons"), ShipIcon::Forest).unwrap(), Shortcuts::default());
     }
 }

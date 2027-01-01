@@ -743,17 +743,20 @@
       shortcutsRow.remove();
       shortcutsRow = null;
     }
+    // Rust gives the shortcuts the style as soon as it is chosen, and says here what became of them.
     var shortcutsSaid = "";
+    var shortcutsAsked = false;
     if (shortcutsRow) {
-      onClick("icon-shortcuts", MB.single(function () { MB.send({ cmd: "setShortcutIcons" }); }));
       handlers.shortcutIcons = function (msg) {
         var done = msg.done;
         var parts = [];
         if (done && done.changed) parts.push(MB.t("settings.appearance.iconChanged", { count: done.changed }));
         if (done && done.refused) parts.push(MB.t("settings.appearance.iconRefused", { count: done.refused }));
         if (!parts.length) parts.push(MB.t(done ? "settings.appearance.iconNone" : "settings.appearance.iconFailed"));
+        // Windows keeps the picture of the button of a window that isn't pinned until the program starts again.
+        if (done && done.changed && MB.meta.platform === "windows") parts.push(MB.t("settings.appearance.iconReopen"));
         shortcutsSaid = parts.join(" ");
-        renderIcon();
+        if (config) renderIcon();
       };
     }
 
@@ -769,10 +772,14 @@
         if (img.getAttribute("src") !== bar) img.src = bar;
       });
       if (!shortcutsRow) return;
+      shortcutsRow.hidden = !!state.isPrivate;
       var hint = MB.meta.platform === "windows" ? "iconShortcutsWindows" : "iconShortcutsLinux";
       $("icon-shortcuts-hint").textContent = shortcutsSaid || MB.t("settings.appearance." + hint);
-      var classic = config.appearance.icon === "classic";
-      $("icon-shortcuts").textContent = MB.t("settings.appearance." + (classic ? "iconRestore" : "iconUse"));
+      // A choice of an older version may not have reached them yet.
+      if (!shortcutsAsked && !state.isPrivate) {
+        shortcutsAsked = true;
+        MB.send({ cmd: "setShortcutIcons" });
+      }
     }
 
     function usesCustom() {
@@ -3864,6 +3871,14 @@
   }
   dropForeign(document);
   Object.keys(SECTIONS).forEach(function (id) { dropForeign(sectionRoot(id)); });
+
+  // Where the icon of the system can't follow the style, the group says so.
+  var iconNote = MB.meta.fromStore ? "iconNoteStore" : MB.meta.platform === "macos" ? "iconNoteMac"
+    : MB.meta.otherProfile ? "iconNoteProfile" : "";
+  if (iconNote) {
+    var iconGroup = sectionRoot("appearance").querySelector('[data-note="settings.appearance.iconNote"]');
+    if (iconGroup) iconGroup.dataset.note = "settings.appearance." + iconNote;
+  }
 
   document.title = MB.t("settings.title");
   MB.applyI18n();

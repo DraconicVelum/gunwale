@@ -105,8 +105,9 @@ impl ShipIcon {
 /// What became of the shortcuts of the system that open this program.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
 pub struct Shortcuts {
+    /// Those that have the icon now.
     pub changed: u32,
-    /// Those that only an administrator can change.
+    /// Those left as they were: only an administrator can change them, or the person chose their picture.
     pub refused: u32,
 }
 
