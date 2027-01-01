@@ -104,6 +104,46 @@
   margin: 12px 0 16px;
 }
 
+/* What a Linux system lacks to play videos: before anything else of the first step. */
+.welcome-videos {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+}
+
+.welcome-videos[hidden] {
+  display: none;
+}
+
+.welcome-videos h3 {
+  font-size: var(--text-md);
+  letter-spacing: 0;
+}
+
+.welcome-videos p {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.welcome-videos code {
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: var(--bg-page);
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.welcome-videos .btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
 .welcome-group {
   display: flex;
   flex-direction: column;

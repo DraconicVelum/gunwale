@@ -51,6 +51,7 @@ src/
     prompts.rs     when the panel shows a question of a page, and what the answer does
     updates.rs     the update a person sees: check, card state, automatic updates (when a restart may happen), "Update and restart", restart once every window is closed
     render.rs      state snapshots sent to the top bar (tabs, groups, split, sidebar, NTP/Private NTP, energy/update pills, password key indicator, window controls)
+  codecs.rs        the package that a Linux system lacks to play videos, and its command (`packaging/linux/codecs.txt`), and the script that proves it in a page
   config.rs        config.json + session.json (serde, 18 themes + custom, settings version 2, one unreadable value costs only itself, ColorMode, WebFonts, ToolbarButtons.stats, clean NTP default hide_customize_trigger=true, energy/preload/autofill/startup/downloads accel prefs)
   customization.rs the whole customization as one JSON file (`PARTS`), and back: never passwords, history or privacy choices
   default_browser.rs the default browser: what the system says, what can be done from here, and the entry for the desktop of Linux
@@ -78,7 +79,7 @@ src/
   public_suffix.rs registrable-domain lookup over a compact table built from filters/public_suffixes.txt
   protocol.rs      internal scheme: embedded minified assets, CSP, immutable vector SVG & Quick Link assets, favicon/wallpaper routes, error/stats/welcome/https-warning
   ipc.rs           typed messages (camelCase) + capability-based authorisation (incl. ErrorPageAction, Stats, TabGroupContextMenu, NewTabContextMenu, ToolbarContextMenu, ContextMenuAction, ToggleOpenWhenDone, RetryDownload, OpenDownloadsFolder, PauseAllDownloads, LoginEvent, PasswordPrompt, UninstallApp)
-  i18n.rs          partitioned, compressed locale loading (`en`, `pt-BR`, `fr`, `ru`, `tr`, `hi`; only the language in use stays in memory), live locale metadata, 100% key-parity tests of every file (2,098 keys), {app} placeholder
+  i18n.rs          partitioned, compressed locale loading (`en`, `pt-BR`, `fr`, `ru`, `tr`, `hi`; only the language in use stays in memory), live locale metadata, 100% key-parity tests of every file (2,113 keys), {app} placeholder
   adblock.rs       ContentFilter trait + `adblock` engine (public list tiers compact/balanced/full, `balanced` is written `standard` in the settings: Peter Lowe, EasyList, EasyPrivacy, uBlock Filters, EasyList Cookie, Fanboy Annoyances; same-site guard, MBAB/MBAC snapshots, cosmetic CSS, ad-redirect clean target extractor)
   extensions/      extensions of Chrome and Edge (Windows): `mod.rs` (the list, and the next step of the engine), `package.rs` (`.crx`, `.zip`, signature), `manifest.rs` (what it may do, what is new in a version), `install.rs` (stores, files, folders), `compat.js` (what the engine doesn't answer), `store.js` (the buttons of both stores)
   fullscreen.rs    full screen: who asked for it (the person or a page), and when it ends
@@ -574,6 +575,14 @@ Windows 11). Linux: `libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev`.
 - **Comparing two builds.** A copied profile compiles its lists again (the key has the path of the file in it) and shows 40 MB for a second. Settle a profile for each build in a fixed folder and measure from the second start on.
 - **Search in Settings.** Whole words come before parts of words: `ram` led to `enquadramento`. The words that people know and we don't use ("adblock", "antivirus", "tampermonkey") are in `settings.words`, and a test reads the rows from the page.
 - **A green tick says nothing about the engine test.** Its step doesn't decide the build (`continue-on-error`), and a failure on macOS went unseen for four runs that way. Read its lines after every push, on the 3 systems: `gh run view <run> --job <job> --log | grep "engine:"`. That one was the test's own server: WebKit opens a connection ahead of the request, and a server that takes one at a time waited for it (a thread for each connection now). Let a check say what it saw, or the first explanation is a guess.
+
+### Codecs of the system (Linux, `codecs.rs`)
+
+- **WebKitGTK decodes with GStreamer**, and the plugins for AAC and H.264 are packages that few distributions install with the engine. `packaging/linux/codecs.txt` has the command of each family. `appimage.yml` runs `try_codecs.sh` in containers ("Videos on …"): a clean profile, a page with an MP4, the command that the browser names, word for word, and the same page again. Change a line there only with that run.
+- **Two proofs, or nothing is said:** a plugin of those packages is missing on the disk (`platform::missing_codecs`, next to the GStreamer that the engine has loaded; Nix and `GST_PLUGIN_*` mean that nothing is known), and the engine itself says that it can't decode (`MediaSource.isTypeSupported`). The engine is asked only after a file is missing: the question makes it load GStreamer.
+- **Where:** the first step of the setup (`MB.videos` in `ui/pages/videos.js`), a row in Settings, and one panel beside a video, once in a profile (`codecs-told` in its folder), never in a private window. `VIDEO_FAILED_SCRIPT` is in a page only while a package is missing and the panel was never shown. A file that the site refused, a protected one or another format says nothing; YouTube never hands a file to the engine, so there it is the address and neither AAC nor Opus.
+- **No command is guessed:** an unknown system, Red Hat's relatives and systems that can't be written to (Silverblue, SteamOS) get the names of the packages only. The page never sends the text that is copied.
+- **openSUSE and Fedora need a second package for H.264:** their FFmpeg has none, and `openh264` does it. openSUSE's plugin is in `gstreamer-plugins-bad`.
 
 ### Questions of pages (`prompts.rs`)
 

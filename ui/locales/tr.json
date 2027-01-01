@@ -1047,6 +1047,7 @@
       "open": "Patreon'da destekle"
     },
     "words": {
+      "codecs": "kodek codec mp4 h264 aac youtube gstreamer widevine drm netflix spotify",
       "support": "destek destekle bağış sponsor patreon para proje",
       "themes": "karanlık mod gece gündüz siyah beyaz palet renkler görünüm görünüş dark mode koyu tema",
       "icon": "logo gemi resim görev çubuğu rıhtım uygulama simgesi ikon kısayol",
@@ -1820,9 +1821,24 @@
     "accepted": "Kabul edilen dosyalar",
     "all": "Tüm dosyalar"
   },
+  "videos": {
+    "title": "Videolar için sisteminizde bir şey eksik",
+    "text": "Eksik olan ({system}): {packages}. Bu olmadan YouTube’daki ve diğer sitelerdeki birçok video oynatılamaz.",
+    "thisSystem": "bu sistem",
+    "run": "Bu komutu bir terminalde çalıştırın. Sonra tüm pencereleri kapatıp {app} uygulamasını yeniden açın.",
+    "noCommand": "Sisteminizde programları nasıl yüklüyorsanız öyle yükleyin. Sonra tüm pencereleri kapatıp {app} uygulamasını yeniden açın.",
+    "copy": "Komutu kopyala",
+    "copied": "Kopyalandı",
+    "goOn": "Yine de devam et",
+    "installed": "Yüklendi. Videoların oynatılması için tüm pencereleri kapatıp {app} uygulamasını yeniden açın.",
+    "none": "Eksik paket bulunamadı.",
+    "group": "Videolar",
+    "packages": "Video paketleri",
+    "protected": "Kopya korumalı filmler ve müzikler",
+    "protectedText": "Netflix, Spotify ve Widevine gerektiren diğer hizmetler Linux’ta çalışmaz. Buradaki web motorunda Widevine yoktur ve hiçbir paket onu eklemez."
+  },
   "dialogs": {
     "codecs": "{site} bu bilgisayarda henüz video oynatamıyor",
-    "codecsText": "Sisteminizde sesi ve videoyu çözen bir paket eksik. gstreamer1.0-libav paketini yükleyin (Arch: gst-libav; Fedora: gstreamer1-plugin-libav; openSUSE: gstreamer-plugins-libav). Sonra tüm pencereleri kapatıp {app} uygulamasını yeniden açın.",
     "leave": "{site} sayfasından çıkılsın mı?",
     "leaveText": "Orada yazdıklarınız kaybolabilir.",
     "stay": "Kal",

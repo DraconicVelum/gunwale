@@ -52,6 +52,7 @@ use super::{
     linux_questions::{self, PermissionAnswers},
 };
 use crate::adblock::NativeFilter;
+use crate::codecs::Missing;
 use crate::config::Paths;
 use crate::drawer;
 use crate::energy::PowerStatus;
@@ -2229,17 +2230,35 @@ fn set_features(settings: &webkit2gtk::Settings, names: &[&CStr], on: bool) {
     }
 }
 
+/// The plugins of the GStreamer that the engine uses. None where they aren't next to its library (Nix) or
+/// the person names another folder: nothing is known then.
+fn media_plugins() -> Option<PathBuf> {
+    if ["GST_PLUGIN_SYSTEM_PATH_1_0", "GST_PLUGIN_SYSTEM_PATH", "GST_PLUGIN_PATH_1_0", "GST_PLUGIN_PATH"].iter().any(|name| std::env::var_os(name).is_some()) {
+        return None;
+    }
+    let maps = std::fs::read_to_string("/proc/self/maps").ok()?;
+    let library = maps.lines().find_map(|line| line.find('/').map(|at| &line[at..]).filter(|path| path.contains("/libgstreamer-1.0.so")))?;
+    Some(Path::new(library).parent()?.join("gstreamer-1.0")).filter(|plugins| plugins.is_dir())
+}
+
 /// Whether GStreamer has the plugin that finds the sound card. WebKitGTK ends the process of a page
-/// with sound or video without it, and on Arch and openSUSE it is a package of its own. Where the
-/// plugins aren't next to the library (Nix) this says yes: nothing is known then.
+/// with sound or video without it, and on Arch and openSUSE it is a package of its own.
 fn plays_sound() -> bool {
-    let maps = std::fs::read_to_string("/proc/self/maps").unwrap_or_default();
-    let library = maps.lines().find_map(|line| line.find("/").map(|at| &line[at..]).filter(|path| path.contains("/libgstreamer-1.0.so")));
-    let Some(plugins) = library.and_then(|path| Path::new(path).parent()).map(|folder| folder.join("gstreamer-1.0")) else {
-        return true;
+    media_plugins().is_none_or(|plugins| plugins.join("libgstautodetect.so").exists())
+}
+
+/// The package that the system lacks to play videos, by the files on the disk. None: nothing is missing,
+/// or nothing is known. It only looks: a few files, when a page with videos or a page of ours asks.
+pub fn missing_codecs() -> Option<Missing> {
+    let plugins = media_plugins()?;
+    let os_release = std::fs::read_to_string("/etc/os-release").or_else(|_| std::fs::read_to_string("/usr/lib/os-release")).unwrap_or_default();
+    // SAFETY: `statvfs` fills the structure when it returns 0, and only then it is read.
+    let sealed = unsafe {
+        let mut of_usr = std::mem::MaybeUninit::<libc::statvfs>::zeroed();
+        libc::statvfs(c"/usr".as_ptr(), of_usr.as_mut_ptr()) == 0 && of_usr.assume_init().f_flag & libc::ST_RDONLY != 0
     };
-    let elsewhere = std::env::var_os("GST_PLUGIN_SYSTEM_PATH_1_0").is_some() || std::env::var_os("GST_PLUGIN_PATH_1_0").is_some();
-    elsewhere || !plugins.is_dir() || plugins.join("libgstautodetect.so").exists()
+    let read_only = sealed || Path::new("/run/ostree-booted").exists();
+    crate::codecs::missing(&os_release, read_only, |plugin| plugins.join(plugin).exists())
 }
 
 /// Lean per-tab settings: no legacy storage APIs, no hyperlink auditing pings,

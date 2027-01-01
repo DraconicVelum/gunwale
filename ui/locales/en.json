@@ -1047,6 +1047,7 @@
       "open": "Support on Patreon"
     },
     "words": {
+      "codecs": "codec mp4 h264 aac youtube gstreamer widevine drm netflix spotify",
       "support": "support donate donation sponsor patreon money project",
       "themes": "dark mode night light day black white palette colors appearance look",
       "icon": "logo ship picture taskbar dock app icon shortcut",
@@ -1820,9 +1821,24 @@
     "accepted": "Accepted files",
     "all": "All files"
   },
+  "videos": {
+    "title": "Videos need one more thing from your system",
+    "text": "Missing on {system}: {packages}. Without it, many videos won’t play, on YouTube and other sites.",
+    "thisSystem": "this system",
+    "run": "Run this command in a terminal. Then close all windows and open {app} again.",
+    "noCommand": "Install it the way your system installs programs. Then close all windows and open {app} again.",
+    "copy": "Copy command",
+    "copied": "Copied",
+    "goOn": "Continue anyway",
+    "installed": "Installed. Close all windows and open {app} again so that videos play.",
+    "none": "No missing package was found.",
+    "group": "Videos",
+    "packages": "Video packages",
+    "protected": "Films and music with copy protection",
+    "protectedText": "Netflix, Spotify and other services that need Widevine don’t play on Linux. The web engine here doesn’t have it, and no package adds it."
+  },
   "dialogs": {
     "codecs": "{site} can’t play videos on this computer yet",
-    "codecsText": "Your system is missing a package that decodes sound and video. Install gstreamer1.0-libav (Arch: gst-libav; Fedora: gstreamer1-plugin-libav; openSUSE: gstreamer-plugins-libav). Then close all windows and open {app} again.",
     "leave": "Leave {site}?",
     "leaveText": "What you wrote there may be lost.",
     "stay": "Stay",

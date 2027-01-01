@@ -1047,6 +1047,7 @@
       "open": "Soutenir sur Patreon"
     },
     "words": {
+      "codecs": "codec mp4 h264 aac youtube gstreamer widevine drm netflix spotify lecture",
       "support": "soutenir soutien don donner sponsor patreon argent projet",
       "themes": "mode sombre nuit clair jour noir blanc palette couleurs apparence",
       "icon": "logo navire image barre des tâches application raccourci",
@@ -1820,9 +1821,24 @@
     "accepted": "Fichiers acceptés",
     "all": "Tous les fichiers"
   },
+  "videos": {
+    "title": "Il manque une chose à votre système pour les vidéos",
+    "text": "Il manque sur {system} : {packages}. Sans cela, beaucoup de vidéos ne se lisent pas, sur YouTube et ailleurs.",
+    "thisSystem": "ce système",
+    "run": "Exécutez cette commande dans un terminal. Fermez ensuite toutes les fenêtres et rouvrez {app}.",
+    "noCommand": "Installez ce qui manque comme les autres programmes de votre système. Fermez ensuite toutes les fenêtres et rouvrez {app}.",
+    "copy": "Copier la commande",
+    "copied": "Copié",
+    "goOn": "Continuer quand même",
+    "installed": "C’est installé. Fermez toutes les fenêtres et rouvrez {app} pour lire les vidéos.",
+    "none": "Aucun paquet manquant n’a été trouvé.",
+    "group": "Vidéos",
+    "packages": "Paquets pour les vidéos",
+    "protected": "Films et musique protégés contre la copie",
+    "protectedText": "Netflix, Spotify et les autres services qui exigent Widevine ne fonctionnent pas sous Linux. Le moteur web n’en dispose pas ici, et aucun paquet ne l’ajoute."
+  },
   "dialogs": {
     "codecs": "{site} ne peut pas encore lire de vidéos sur cet ordinateur",
-    "codecsText": "Il manque à votre système un paquet qui décode le son et la vidéo. Installez gstreamer1.0-libav (Arch : gst-libav ; Fedora : gstreamer1-plugin-libav ; openSUSE : gstreamer-plugins-libav). Fermez ensuite toutes les fenêtres et rouvrez {app}.",
     "leave": "Quitter {site} ?",
     "leaveText": "Ce que vous y avez écrit peut être perdu.",
     "stay": "Rester",

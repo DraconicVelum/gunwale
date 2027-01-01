@@ -14,6 +14,7 @@
   <script src="/shared/question.js" defer></script>
   <script src="/shared/newtab.js" defer></script>
   <script src="/default-browser.js" defer></script>
+  <script src="/videos.js" defer></script>
   <script src="/settings-search.js" defer></script>
   <script src="/settings.js" defer></script>
 </head>
@@ -704,6 +705,15 @@
             <label class="setting" data-os="windows" data-switch="performance.captureVideos" data-requires="performance.hardwareAcceleration" data-label="settings.performance.captureVideos" data-hint="settings.performance.captureVideosHint">
               <div class="hint warn" data-restart="captureVideos" data-i18n="settings.performance.restartRequired" hidden></div>
             </label>
+          </div>
+        </div>
+
+        <div class="group" data-os="linux" data-title="videos.group">
+          <div class="card">
+            <div class="setting" data-label="videos.packages" data-search="settings.words.codecs">
+              <div class="hint video-packages" id="video-packages" role="status"></div>
+            </div>
+            <div class="setting" data-label="videos.protected" data-hint="videos.protectedText"></div>
           </div>
         </div>
       </template></section>

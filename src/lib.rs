@@ -10,6 +10,7 @@ pub mod autocomplete;
 pub mod autofill;
 pub mod bookmarks_bar;
 pub mod branding;
+pub mod codecs;
 pub mod config;
 pub mod consumption;
 pub mod customization;

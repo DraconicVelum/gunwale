@@ -132,6 +132,13 @@ body::after {
   user-select: text;
 }
 
+.said.command {
+  flex: none;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 .said.address {
   max-height: 84px;
   font-size: var(--text-sm);

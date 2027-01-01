@@ -1650,6 +1650,23 @@ a.kv {
   -webkit-user-select: text;
 }
 
+.video-packages p {
+  margin: 0 0 6px;
+}
+
+.video-packages p:last-child {
+  margin: 0;
+}
+
+.video-packages code {
+  display: block;
+  margin: 2px 0 10px;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
 /* ---------- Dialogs ---------- */
 /* What a file with settings would change. */
 .modal.wide {

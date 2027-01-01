@@ -1,0 +1,9 @@
+# What a system needs so that WebKitGTK plays the usual videos (AAC sound, H.264 picture).
+# Read by src/codecs.rs, which shows the command. packaging/linux/try_codecs.sh runs what the browser
+# shows on fresh systems, word for word, and plays the same film before and after.
+#
+# ID of /etc/os-release (or one of ID_LIKE) | plugins that these packages bring | command | packages
+debian ubuntu | libgstlibav.so | sudo apt install | gstreamer1.0-libav
+arch | libgstlibav.so libgstisomp4.so | sudo pacman -S --needed | gst-libav gst-plugins-good
+fedora | libgstlibav.so libgstopenh264.so | sudo dnf install | gstreamer1-plugin-libav gstreamer1-plugin-openh264
+opensuse | libgstlibav.so libgstopenh264.so | sudo zypper install | gstreamer-plugins-libav gstreamer-plugins-bad

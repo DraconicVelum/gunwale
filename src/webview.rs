@@ -39,6 +39,7 @@ use wry::{
 
 use crate::dark_sites::DarkSites;
 use crate::adblock::AdBlocker;
+use crate::codecs::VIDEO_FAILED_SCRIPT;
 use crate::loads::LoadSeq;
 use crate::app::{ScriptKind, UserEvent};
 use crate::branding::PROTOCOL_SCHEME;
@@ -193,6 +194,8 @@ pub struct TabPrivacyOptions {
     pub block_webgl: bool,
     pub webrtc_ip_protection: bool,
     pub site_databases: bool,
+    /// The page says when a video fails for want of a codec ([`VIDEO_FAILED_SCRIPT`]).
+    pub tells_lack: bool,
 }
 
 /// One view among all that this program made: a tab gets another one when it wakes or changes kind.
@@ -663,8 +666,8 @@ impl Opener {
 /// The first key that writes in a field is told too, once for each page and without the key: the Memory
 /// Saver has to know that there may be something to lose.
 /// Where the engine doesn't say how a link was clicked, the page does ([`LINK_CLICK_SCRIPT`]).
-/// `stores`: the buttons of the two stores of extensions work.
-fn shortcut_script(token: &str, used_until: u64, stores: bool) -> String {
+/// `stores`: the buttons of the two stores of extensions work. `tells_lack`: see [`VIDEO_FAILED_SCRIPT`].
+fn shortcut_script(token: &str, used_until: u64, stores: bool, tells_lack: bool) -> String {
     let mut handlers = String::new();
     if !platform::OWN_QUESTIONS.is_empty() {
         handlers.push_str(HANDLER_SCRIPT);
@@ -673,6 +676,9 @@ fn shortcut_script(token: &str, used_until: u64, stores: bool) -> String {
         handlers.push_str(&crate::extensions::store_script(&crate::ipc::store_name(token)));
     }
     handlers.push_str(FILE_SCRIPT);
+    if tells_lack {
+        handlers.push_str(VIDEO_FAILED_SCRIPT);
+    }
     page_script(
         token,
         if platform::TELLS_LINK_CLICKS { "" } else { LINK_CLICK_SCRIPT },
@@ -1145,7 +1151,7 @@ impl Views {
         let view_id = ViewId::next();
         let token = new_token();
         let stores = platform::EXTENSIONS && kind == ViewKind::Web && !self.is_private;
-        let shortcuts = shortcut_script(&token, self.used_until, stores);
+        let shortcuts = shortcut_script(&token, self.used_until, stores, privacy_opts.tells_lack);
         let dark_script = if platform::DARKENS_BY_ITSELF { String::new() } else { self.dark_sites.script() };
         let options = EngineOptions {
             switches: self.switches,
@@ -2432,7 +2438,7 @@ mod tests {
 
     #[test]
     fn shortcut_script_embeds_the_token() {
-        let s = shortcut_script("abc123", 0, false);
+        let s = shortcut_script("abc123", 0, false, false);
         assert!(s.contains("\"abc123\""));
         assert!(s.contains("isTrusted"));
         assert!(s.contains("window.opener"), "popups get no shortcuts");
@@ -2529,6 +2535,84 @@ mod tests {
         assert_eq!(of_the_engine.len(), 2, "what it kept from before goes: {of_the_engine:?}");
     }
 
+    /// The panel about the missing package comes only when that is the cause. Each line is a page, what its
+    /// engine can decode, and whether it tells.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn only_a_video_that_lacks_its_codec_is_told() {
+        use javascriptcore::{Context, ContextExt, ExceptionExt};
+        const PAGE: &str = r#"
+            var sent, listeners, later, tell, EMBED;
+            function open(host, path, can, embeds) {
+              sent = []; listeners = {}; later = []; tell = null; EMBED = embeds;
+              var on = function (kind, run) { (listeners[kind] = listeners[kind] || []).push(run); };
+              document = { addEventListener: on, querySelector: function () { return EMBED ? {} : null; } };
+              location = { hostname: host, pathname: path };
+              window = {
+                addEventListener: on,
+                MediaSource: can && { isTypeSupported: function (type) { return can.some(function (c) { return type.indexOf(c) > 0; }); } },
+                webkit: { messageHandlers: { ipc: { postMessage: function (text) { sent.push(JSON.parse(text).cmd); } } } }
+              };
+              run();
+            }
+            var document, location, window;
+            function setTimeout(go) { later.push(go); }
+            function URL(address) { this.pathname = address.replace(/^\w+:\/\/[^\/]+|[?#].*$/g, ""); }
+            function PerformanceObserver(seen) { this.observe = function () { tell = function (e) { seen({ getEntries: function () { return [e]; } }); }; }; }
+            function fire(kind, target, trusted) {
+              (listeners[kind] || []).forEach(function (go) { go({ isTrusted: trusted !== false, target: target }); });
+            }
+            // A file that the page gives to a player. `o.entry`: what the network says about it.
+            function play(src, o) {
+              var player = Object.assign({ tagName: "VIDEO", networkState: 3, currentSrc: src }, o.player);
+              fire("loadstart", player);
+              if (o.entry !== null) tell(Object.assign({ name: src }, o.entry));
+              fire("error", o.source ? { tagName: "SOURCE", src: src, parentNode: player } : player, o.trusted);
+              later.splice(0).forEach(function (go) { go(); });
+              return sent.length;
+            }
+            var NONE = ["vp9"], BOTH = ["mp4a", "avc1", "opus"], MP4 = "https://a.com/film.MP4?x=1";"#;
+        const TEST: &str = r#"
+            var said = [];
+            function check(what, is, want) { if (is !== want) said.push(what + ": " + is); }
+            function file(can, src, o) { open("a.com", "/", can); return play(src, o || {}); }
+            check("no codec", file(NONE, MP4), 1);
+            check("no picture", file(["mp4a", "opus"], MP4), 1);
+            check("a source", file(NONE, MP4, { source: true }), 1);
+            check("only sound", file(["avc1", "opus"], "https://a.com/song.m4a", { player: { tagName: "AUDIO" } }), 1);
+            check("sound that plays", file(["mp4a"], "https://a.com/song.m4a", { player: { tagName: "AUDIO" } }), 0);
+            check("both there", file(BOTH, MP4), 0);
+            check("not arrived", file(NONE, MP4, { entry: null }), 0);
+            check("refused", file(NONE, MP4, { entry: { responseStatus: 403 } }), 0);
+            check("protected", file(NONE, MP4, { player: { mediaKeys: {} } }), 0);
+            check("another source plays", file(NONE, MP4, { source: true, player: { networkState: 1 } }), 0);
+            check("another kind of file", file(NONE, "https://a.com/film.webm"), 0);
+            check("made by a script", file(NONE, MP4, { trusted: false }), 0);
+            check("an engine that can't be asked", (open("a.com", "/", null), fire("loadstart", {}), fire("load"), sent.length), 0);
+            check("twice", (file(NONE, MP4), play(MP4, {})), 1);
+            function visit(host, path, can, embeds) { open(host, path, can, embeds); fire("load"); return sent.length; }
+            check("watch", visit("www.youtube.com", "/watch", NONE), 1);
+            check("short", visit("m.youtube.com", "/shorts/abc", NONE), 1);
+            check("with opus", visit("www.youtube.com", "/watch", ["opus"]), 0);
+            check("start page", visit("www.youtube.com", "/", NONE), 0);
+            check("then a video", (location.pathname = "/watch", fire("yt-navigate-finish"), sent.length), 1);
+            check("player in a page", visit("blog.example", "/", NONE, true), 1);
+            check("no player", visit("blog.example", "/", NONE), 0);
+            check("looks alike", visit("notyoutube.com", "/watch", NONE), 0);
+            said.join("\n");"#;
+        let script = format!("function run() {{ {} }}", page_script("t", "", "", VIDEO_FAILED_SCRIPT, ""));
+        let context = Context::new();
+        let mut answer = String::new();
+        for code in [PAGE, &script, TEST] {
+            answer = context.evaluate(code).map(|a| a.to_string()).unwrap_or_default();
+            if let Some(e) = context.exception() {
+                panic!("{}", e.report().unwrap_or_default());
+            }
+        }
+        assert_eq!(answer, "");
+        assert!(!shortcut_script("t", 0, false, false).contains("videoFailed"), "nothing in a page while nothing is missing");
+    }
+
     #[test]
     fn a_script_of_ours_is_no_gesture_of_the_person() {
         let (now, ago) = (Instant::now(), |secs| Instant::now().checked_sub(Duration::from_secs(secs)));
@@ -2552,7 +2636,7 @@ mod tests {
         strict.apply_profile(PrivacyProfile::Strict);
         let look = crate::link_preview::Look::of(WindowThemeColors::default());
         let scripts = [
-            shortcut_script("abc123", unix_millis() + 60_000, true),
+            shortcut_script("abc123", unix_millis() + 60_000, true, true),
             crate::link_preview::script(look, false),
             crate::autofill::build_login_detector_script("abc123"),
             build_protection_script(&strict, None, 1),

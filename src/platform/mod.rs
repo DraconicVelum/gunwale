@@ -284,8 +284,11 @@ compile_error!("This browser currently supports Windows, Linux and macOS only.")
 /// belongs to the engine's process: there a script in each page tells (`webview::used_script`).
 pub const SEES_INPUT: bool = cfg!(not(target_os = "windows"));
 
-/// The engine decodes with the packages of the system (GStreamer), and some of them can be missing.
-pub const CODECS_MAY_BE_MISSING: bool = cfg!(target_os = "linux");
+/// The engine decodes by itself: only on Linux does it need packages of the system.
+#[cfg(not(target_os = "linux"))]
+pub fn missing_codecs() -> Option<crate::codecs::Missing> {
+    None
+}
 
 static LAST_INPUT: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 

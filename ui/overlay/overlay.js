@@ -1603,7 +1603,20 @@
       });
     } else if (kind === "codecs") {
       yes = { label: d("ok"), kind: "primary", first: true, run: yes.run };
-      ask({ glyph: icon("warning"), title: d("codecs"), content: [d("codecsText")], answers: [yes] });
+      var v = function (key, more) { return MB.t("videos." + key, more); };
+      var copy = { label: v("copy"), run: function () {
+        MB.send({ cmd: "copyVideoCommand" });
+        refs.buttons[0].textContent = v("copied");
+      } };
+      ask({
+        glyph: icon("warning"), title: d("codecs"),
+        content: [
+          v("text", { system: content.system || v("thisSystem"), packages: content.packages.join(", ") }),
+          v(content.command ? "run" : "noCommand"),
+          content.command && el("code", "said command", content.command),
+        ],
+        answers: content.command ? [copy, yes] : [yes],
+      });
     } else if (kind === "leave") {
       no = { label: d("stay"), kind: "primary", run: no.run };
       yes = { label: d("leaveNow"), run: yes.run };

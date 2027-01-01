@@ -1047,6 +1047,7 @@
       "open": "Apoiar no Patreon"
     },
     "words": {
+      "codecs": "codec mp4 h264 aac youtube gstreamer widevine drm netflix spotify tocar reproduzir",
       "support": "apoiar apoio doar doação patrocinar patreon dinheiro projeto",
       "themes": "modo escuro noturno claro dia preto branco paleta cores aparência visual",
       "icon": "logo navio imagem barra de tarefas aplicativo atalho personalizar",
@@ -1820,9 +1821,24 @@
     "accepted": "Arquivos aceitos",
     "all": "Todos os arquivos"
   },
+  "videos": {
+    "title": "Os vídeos precisam de mais uma coisa do seu sistema",
+    "text": "Falta em {system}: {packages}. Sem isso, muitos vídeos não tocam, no YouTube e em outros sites.",
+    "thisSystem": "este sistema",
+    "run": "Rode este comando em um terminal. Depois feche todas as janelas e abra o {app} de novo.",
+    "noCommand": "Instale do jeito que o seu sistema instala programas. Depois feche todas as janelas e abra o {app} de novo.",
+    "copy": "Copiar comando",
+    "copied": "Copiado",
+    "goOn": "Continuar mesmo assim",
+    "installed": "Instalado. Feche todas as janelas e abra o {app} de novo para os vídeos tocarem.",
+    "none": "Nenhum pacote em falta foi encontrado.",
+    "group": "Vídeos",
+    "packages": "Pacotes de vídeo",
+    "protected": "Filmes e músicas com proteção contra cópia",
+    "protectedText": "Netflix, Spotify e outros serviços que precisam do Widevine não tocam no Linux. O motor web daqui não tem o Widevine, e nenhum pacote resolve isso."
+  },
   "dialogs": {
     "codecs": "{site} ainda não consegue tocar vídeos neste computador",
-    "codecsText": "Falta no seu sistema um pacote que decodifica som e vídeo. Instale gstreamer1.0-libav (Arch: gst-libav; Fedora: gstreamer1-plugin-libav; openSUSE: gstreamer-plugins-libav). Depois feche todas as janelas e abra o {app} de novo.",
     "leave": "Sair de {site}?",
     "leaveText": "O que você escreveu ali pode se perder.",
     "stay": "Ficar",

@@ -1665,6 +1665,11 @@ impl Paths {
         self.config_dir.join("workspaces.json")
     }
 
+    /// Exists once a video that couldn't play has led to the word about the missing package.
+    pub fn codecs_told_file(&self) -> PathBuf {
+        self.data_dir.join("codecs-told")
+    }
+
     /// The sites that have a window of their own.
     pub fn apps_file(&self) -> PathBuf {
         self.config_dir.join("apps.json")

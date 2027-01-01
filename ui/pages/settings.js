@@ -1815,6 +1815,9 @@
   SECTIONS.performance = function () {
     var renderedModes = "";
     onClick("sleep-now", function () { MB.send({ cmd: "sleepInactiveTabs" }); });
+    // Only Linux plays videos with packages of the system.
+    var videos = $("video-packages") ? MB.videos($("video-packages"), { none: true }) : null;
+    handlers.videoPackages = function (msg) { if (videos) videos.receive(msg); };
 
     function powerText() {
       var power = state.powerStatus;
@@ -1850,6 +1853,7 @@
         if (state.stats) {
           setText($("tab-status"), MB.t("settings.performance.status", { awake: state.stats.awake, sleeping: state.stats.sleeping }));
         }
+        if (videos) videos.render();
       },
     };
   };

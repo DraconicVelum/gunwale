@@ -9,6 +9,7 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
+use crate::codecs::Missing;
 use crate::dialogs::{Dialog, DialogGuard, MESSAGE_LIMIT};
 use crate::extensions::manifest::Line;
 use crate::extensions::{self, Source};
@@ -134,8 +135,8 @@ pub enum Ask {
     SignIn { realm: String },
     /// An extension wants more rights, or to be removed. Not a page: the tab only shows it.
     Extension(Box<OfExtension>),
-    /// The system has nothing that decodes the sound of videos. Not a page: the browser says so.
-    Codecs,
+    /// The system lacks a package that videos need. Not a page: the browser says so.
+    Codecs(Missing),
 }
 
 /// What an extension asks, as the browser knows it.
@@ -175,7 +176,7 @@ impl Ask {
             Self::Leave => "leave",
             Self::SignIn { .. } => "signIn",
             Self::Extension(_) => "extension",
-            Self::Codecs => "codecs",
+            Self::Codecs(_) => "codecs",
         }
     }
 
@@ -268,7 +269,12 @@ impl Waiting {
                     set("text", json!(cut(text, MESSAGE_LIMIT)));
                 }
             }
-            Ask::Leave | Ask::Codecs => {}
+            Ask::Leave => {}
+            Ask::Codecs(missing) => {
+                set("system", json!(missing.system));
+                set("packages", json!(missing.packages));
+                set("command", json!(missing.command));
+            }
             Ask::Extension(asked) => {
                 set("icon", json!(asked.icon));
                 set("source", json!(asked.source));

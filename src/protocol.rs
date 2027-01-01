@@ -296,6 +296,7 @@ const WELCOME_HTML: Packed = packed!("ui/pages/welcome.html");
 const WELCOME_CSS: Packed = packed!("ui/pages/welcome.css");
 const WELCOME_JS: Packed = packed!("ui/pages/welcome.js");
 const DEFAULT_BROWSER_JS: Packed = packed!("ui/pages/default_browser.js");
+const VIDEOS_JS: Packed = packed!("ui/pages/videos.js");
 const PASSWORDS_HTML: Packed = packed!("ui/pages/passwords.html");
 const PASSWORDS_JS: Packed = packed!("ui/pages/passwords.js");
 const ERROR_HTML: Packed = packed!("ui/pages/error.html");
@@ -478,6 +479,7 @@ fn asset(page: Option<InternalPage>, path: &str, lang: &str) -> Option<(Cow<'sta
         (InternalPage::Welcome, "/welcome.css") => Some((WELCOME_CSS, CSS)),
         (InternalPage::Welcome, "/welcome.js") => Some((WELCOME_JS, JS)),
         (InternalPage::Welcome | InternalPage::Settings, "/default-browser.js") => Some((DEFAULT_BROWSER_JS, JS)),
+        (InternalPage::Welcome | InternalPage::Settings, "/videos.js") => Some((VIDEOS_JS, JS)),
         (InternalPage::Passwords, "/" | "/index.html") => Some((PASSWORDS_HTML, HTML)),
         (InternalPage::Passwords, "/passwords.js") => Some((PASSWORDS_JS, JS)),
         (InternalPage::Error, "/" | "/index.html") => Some((ERROR_HTML, HTML)),
@@ -839,6 +841,7 @@ mod tests {
             ("pages/welcome.html", WELCOME_HTML),
             ("pages/welcome.js", WELCOME_JS),
             ("pages/default_browser.js", DEFAULT_BROWSER_JS),
+            ("pages/videos.js", VIDEOS_JS),
             ("pages/passwords.html", PASSWORDS_HTML),
             ("pages/passwords.js", PASSWORDS_JS),
             ("pages/error.html", ERROR_HTML),

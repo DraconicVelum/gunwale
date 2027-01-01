@@ -188,9 +188,9 @@ impl PageBucket {
     fn namespaces(self) -> Option<&'static [&'static str]> {
         match self {
             Self::Chrome => Some(&["chrome", "newtab", "tabs", "contextMenu"]),
-            Self::Overlay => Some(&["chrome", "overlay", "tabs", "contextMenu", "loginPopup", "permissions", "dialogs", "downloads", "machine", "workspaces", "profiles", "webApps", "extensions"]),
+            Self::Overlay => Some(&["chrome", "overlay", "tabs", "contextMenu", "loginPopup", "permissions", "dialogs", "videos", "downloads", "machine", "workspaces", "profiles", "webApps", "extensions"]),
             Self::About => Some(&["about"]),
-            Self::Welcome => Some(&["welcome", "settings"]),
+            Self::Welcome => Some(&["welcome", "settings", "videos"]),
             Self::History => Some(&["history", "pages"]),
             Self::Bookmarks => Some(&["bookmarks", "pages"]),
             Self::Downloads => Some(&["downloads", "pages"]),

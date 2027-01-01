@@ -43,6 +43,7 @@ fn run(scenario: &str) {
             ("page", page),
             ("common.js", include_str!("../ui/shared/common.js")),
             ("default_browser.js", include_str!("../ui/pages/default_browser.js")),
+            ("videos.js", include_str!("../ui/pages/videos.js")),
             ("welcome.js", include_str!("../ui/pages/welcome.js")),
             ("helpers", HELPERS),
             ("scenario", scenario),
@@ -203,4 +204,56 @@ fn both_screens_import_the_same() {
         assert!(settings.contains(&format!("id=\"{id}\" checked")), "{kind} in Settings");
     }
     assert!(setup.contains(r#"historyRange: "days90""#) && settings.contains(r#"value="days90" data-i18n="settings.migration.range90d" selected"#));
+}
+
+/// What is missing is said on the first step, before a video fails: only when the engine can't decode either.
+#[test]
+fn a_missing_video_package_is_said_in_the_setup() {
+    run(r#"
+        var ADVICE = { system: "Ubuntu", packages: ["gstreamer1.0-libav"], command: "sudo apt install gstreamer1.0-libav" };
+        var box = el("w-videos"), can = [], asked = 0;
+        window.MediaSource = { isTypeSupported: function (type) { asked++; return can.some(function (c) { return type.indexOf(c) > 0; }); } };
+        function answer(missing) { mbReceive({ type: "videoPackages", missing: missing }); }
+        function all(node) { return [node.textContent].concat((node.children || []).map(all)).join(" "); }
+        function buttons() { return box.querySelectorAll("button"); }
+
+        same(messages("getVideoPackages").length, 1, "the system is asked with the page");
+        answer(null);
+        same([box.hidden, asked], [true, 0], "nothing is missing: nothing is shown, and the engine isn't woken");
+        answer(ADVICE);
+        var said = all(box);
+        same([box.hidden, strong("w-next")], [false, false], "shown, and its button is the strong one");
+        same(["Ubuntu", "gstreamer1.0-libav", ADVICE.command, text("videos.run")].filter(function (t) { return said.indexOf(t) < 0; }), [], said);
+        same(/videos\.|\{(?!app)\w+\}/.test(said), false, said);
+
+        buttons()[0].click();
+        same(messages("copyVideoCommand"), [{ cmd: "copyVideoCommand" }], "the page sends no text to copy");
+        same(buttons()[0].textContent, text("videos.copied"), "it says so");
+        wait(3000);
+        same(buttons()[0].textContent, text("videos.copy"), "and can be used again");
+
+        var kept = buttons()[0];
+        answer(ADVICE);
+        same(buttons()[0] === kept, true, "the same answer draws nothing anew");
+        answer(null);
+        same([box.hidden, all(box).indexOf(text("videos.installed")) >= 0, strong("w-next")], [false, true, true], "installed meanwhile: open it again");
+        answer({ system: "", packages: ["gst-libav"], command: null });
+        same([buttons().length, buttons()[0].textContent], [1, text("videos.goOn")], "no command is made up");
+        same(all(box).indexOf(text("videos.thisSystem")) > 0, true, all(box));
+
+        buttons()[0].click();
+        same([box.hidden, el("w-step-2").hidden], [true, false], "goes on without it");
+        answer(ADVICE);
+        same(box.hidden, true, "and isn't told again");
+    "#);
+}
+
+/// The engine has the last word: another plugin can do what the missing one does.
+#[test]
+fn an_engine_that_plays_videos_is_believed() {
+    run(r#"
+        window.MediaSource = { isTypeSupported: function () { return true; } };
+        mbReceive({ type: "videoPackages", missing: { system: "Ubuntu", packages: ["gstreamer1.0-libav"], command: "x" } });
+        same(el("w-videos").hidden, true, "nothing is said");
+    "#);
 }

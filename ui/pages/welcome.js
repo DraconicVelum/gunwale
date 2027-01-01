@@ -121,7 +121,8 @@
     var next = $("w-next");
     next.dataset.i18n = waits ? "welcome.nextWithout" : "welcome.next";
     next.textContent = MB.t(next.dataset.i18n);
-    next.classList.toggle("primary", !waits);
+    // One strong button at a time: while a package is missing, the one that copies its command.
+    next.classList.toggle("primary", !waits && !(step === 1 && videos && videos.hasCommand()));
     $("w-import-btn").classList.toggle("primary", waits);
     $("w-import-btn").disabled = importing || saysScanning || !selectedBrowser();
     $("welcome-skip").hidden = step === TOTAL_STEPS;
@@ -648,6 +649,8 @@
   $("welcome-skip").addEventListener("click", function () { MB.send({ cmd: "completeOnboarding" }); });
   $("w-finish").addEventListener("click", function () { MB.send({ cmd: "completeOnboarding" }); });
   var defaultBrowser = MB.defaultBrowser($("default-browser-state"), $("default-browser"));
+  // Only Linux plays videos with packages of the system.
+  var videos = MB.meta.platform === "linux" ? MB.videos($("w-videos"), { goOn: function () { setStep(2); } }) : null;
 
   // ------------------------------------------------------------------
   // Locale & IPC
@@ -661,6 +664,8 @@
     renderPrivacyAndPerf();
     renderBrowsers();
     renderPreview();
+    if (videos) videos.render();
+    renderNavigation();
   }
 
   window.mbOnLocaleChange = renderAllText;
@@ -723,6 +728,12 @@
 
     if (msg.type === "defaultBrowser") {
       defaultBrowser.receive(msg);
+      return;
+    }
+
+    if (msg.type === "videoPackages") {
+      if (videos) videos.receive(msg);
+      renderNavigation();
       return;
     }
 

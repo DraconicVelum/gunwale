@@ -844,6 +844,14 @@ pub enum IpcMessage {
     /// Whether links of other programs open here, as the system says now.
     GetDefaultBrowser,
     MakeDefaultBrowser,
+    /// The package that the system lacks to play videos (Linux).
+    GetVideoPackages,
+    /// The command that installs it goes to the clipboard: ours, never a text of the page.
+    CopyVideoCommand,
+    /// A video couldn't play, and the engine lacks the codec for it (any tab, with its token).
+    VideoFailed {
+        token: String,
+    },
     /// The shortcuts of the system get the icon that the settings name.
     SetShortcutIcons,
     CompleteOnboarding,
@@ -1205,6 +1213,8 @@ impl IpcMessage {
                 | Self::GetMemory
                 | Self::GetPowerStatus
                 | Self::GetDefaultBrowser
+                | Self::GetVideoPackages
+                | Self::VideoFailed { .. }
                 | Self::GetUserscripts
                 | Self::GetHistory { .. }
                 | Self::GetBookmarks { .. }
@@ -1408,6 +1418,9 @@ impl IpcMessage {
             | Self::ExportTheme { .. }
             | Self::GetDefaultBrowser
             | Self::MakeDefaultBrowser
+            | Self::GetVideoPackages
+            | Self::CopyVideoCommand
+            | Self::VideoFailed { .. }
             | Self::CheckForUpdates
             | Self::ShowUpdate
             | Self::OpenUpdateRelease => true,
@@ -1480,6 +1493,7 @@ pub fn authorize(cap: Capability, body: &str, tab_token: Option<&str>) -> Result
             | IpcMessage::PageDrawn { token }
             | IpcMessage::PageUsed { token }
             | IpcMessage::PageTyped { token }
+            | IpcMessage::VideoFailed { token }
             | IpcMessage::AskHandler { token, .. }
             | IpcMessage::StoreAsks { token, .. }
             | IpcMessage::LinkClicked { token, .. } => Some(token.as_str()),
@@ -1520,7 +1534,7 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
     if let M::Profile { act, .. } = msg {
         return act.is_allowed(cap);
     }
-    if matches!(msg, M::AskHandler { .. } | M::StoreAsks { .. }) {
+    if matches!(msg, M::AskHandler { .. } | M::StoreAsks { .. } | M::VideoFailed { .. }) {
         return cap == Capability::Web;
     }
     if matches!(msg, M::PageDrawn { .. } | M::PageUsed { .. } | M::PageTyped { .. } | M::LinkClicked { .. }) {
@@ -1622,6 +1636,7 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
                 | M::RemoveBookmark { .. }
                 | M::Workspace { .. }
                 | M::WebApp { .. }
+                | M::CopyVideoCommand
                 | M::SetSitePaused { .. }
                 | M::SetBlocker { .. }
                 | M::SetSiteException { .. }
@@ -1681,6 +1696,8 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
                 | M::UpdateAdblockLists
                 | M::GetDefaultBrowser
                 | M::MakeDefaultBrowser
+                | M::GetVideoPackages
+                | M::CopyVideoCommand
                 | M::SetShortcutIcons
                 | M::CheckForUpdates
                 | M::CheckUpdatesChannel { .. }
@@ -1770,6 +1787,8 @@ pub fn is_allowed(cap: Capability, msg: &IpcMessage) -> bool {
                 | M::CompleteOnboarding
                 | M::GetDefaultBrowser
                 | M::MakeDefaultBrowser
+                | M::GetVideoPackages
+                | M::CopyVideoCommand
                 | M::OpenPage { .. }
                 | M::GetPowerStatus
         ),
@@ -2184,6 +2203,8 @@ mod tests {
             r#"{"cmd":"updateAdblockLists"}"#,
             r#"{"cmd":"getDefaultBrowser"}"#,
             r#"{"cmd":"makeDefaultBrowser"}"#,
+            r#"{"cmd":"getVideoPackages"}"#,
+            r#"{"cmd":"copyVideoCommand"}"#,
             r#"{"cmd":"setShortcutIcons"}"#,
             r#"{"cmd":"completeOnboarding"}"#,
             r#"{"cmd":"getBookmarkFolders"}"#,
@@ -2241,6 +2262,21 @@ mod tests {
             assert_eq!(authorize(Capability::Chrome, msg, None), Err(Denied::NotAllowed));
             assert_eq!(authorize(Capability::Overlay, msg, None), Err(Denied::NotAllowed));
         }
+    }
+
+    /// Only a website tells of a video that failed, and the command to copy is never its own.
+    #[test]
+    fn a_video_that_failed_is_told_with_the_token() {
+        let tells = r#"{"cmd":"videoFailed","token":"t"}"#;
+        assert!(authorize(Capability::Web, tells, Some("t")).is_ok_and(|msg| !msg.is_action()));
+        assert_eq!(authorize(Capability::Web, tells, Some("u")), Err(Denied::BadToken));
+        for cap in [Capability::Settings, Capability::Welcome, Capability::Overlay, Capability::Chrome] {
+            assert_eq!(authorize(cap, tells, None), Err(Denied::NotAllowed), "{cap:?}");
+        }
+        for cap in [Capability::Settings, Capability::Welcome, Capability::Overlay] {
+            assert!(authorize(cap, r#"{"cmd":"copyVideoCommand"}"#, None).is_ok(), "{cap:?}");
+        }
+        assert!(authorize(Capability::Overlay, r#"{"cmd":"getVideoPackages"}"#, None).is_err());
     }
 
     /// Only a website asks to open the links of a kind, and only Settings sees and takes back what was decided.

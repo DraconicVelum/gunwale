@@ -43,7 +43,6 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasher, Hasher};
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
@@ -53,6 +52,7 @@ use tao::window::WindowId;
 
 use crate::adblock::{self, AdBlockTier, AdBlocker, ResourceType};
 use crate::autofill;
+use crate::codecs::Missing;
 use crate::consumption::{self, Consumption};
 use crate::config::{
     Config, LayoutMode, NewTabPage, NewTabPlacement, NewTabPrefs, Paths, Session, SessionGroup, SessionSplit, SessionTab, Search, StartupBehavior, Theme,
@@ -76,6 +76,7 @@ use crate::loads::{LoadId, LoadSeq};
 use crate::memory;
 use crate::migration::{BrowserPreview, DetectedBrowser, DuplicatePolicy, Found, ImportOptions};
 use crate::navigation::{self, HistoryMove, OmniboxTarget, SearchEngine};
+use crate::owner_only;
 use crate::page_scripts::{self, Hiding, PageFile, SleepProbe};
 use crate::pictures;
 use crate::platform::{
@@ -170,8 +171,6 @@ pub enum ScriptKind {
     Plays,
     /// Whether the page is a file that the engine shows by itself.
     PageFile,
-    /// Whether the engine can decode the sound of videos ([`page_scripts::CODECS_PROBE`]).
-    Codecs,
     /// How far down the page is, for a click on its tab.
     ScrollTop,
     Find,
@@ -185,9 +184,6 @@ pub enum ScriptKind {
     /// The title of the page that stayed.
     Title,
 }
-
-/// Whether the engine has been asked about the codecs of the system and has answered.
-static CODECS_KNOWN: AtomicBool = AtomicBool::new(false);
 
 /// Tabs already replaced by another one, where views can be put over each other.
 #[derive(Debug, Default)]
@@ -1999,6 +1995,7 @@ impl Browser {
             block_webgl: self.config.privacy.is_webgl_blocked(host.as_deref()),
             webrtc_ip_protection: self.config.privacy.webrtc_ip_protection,
             site_databases: self.config.site_databases,
+            tells_lack: kind == ViewKind::Web && self.lack_of_codecs().is_some(),
         };
         let (page_script, video_script) = if kind == ViewKind::Web {
             (
@@ -3424,9 +3421,6 @@ impl Browser {
             let scroll = t.scroll;
             if self.views.kind(tab) == Some(ViewKind::Web) {
                 self.views.eval_tab_with_result(tab, page_scripts::FILE_PROBE, ScriptKind::PageFile);
-                if platform::CODECS_MAY_BE_MISSING && !CODECS_KNOWN.load(Ordering::Relaxed) {
-                    self.views.eval_tab_with_result(tab, page_scripts::CODECS_PROBE, ScriptKind::Codecs);
-                }
             }
             // While an error shows, the tab keeps the address that failed: nothing was visited.
             // Nor when the first load of the tab was stopped or had nothing to show.
@@ -3479,19 +3473,26 @@ impl Browser {
         self.mark_changed();
     }
 
-    /// The answer of [`page_scripts::CODECS_PROBE`]. What the system lacks is said once in a run.
-    fn on_codecs(&mut self, tab: TabId, result: &str) {
-        let can = match result.trim() {
-            "true" => true,
-            "false" => false,
-            _ => return,
-        };
-        if CODECS_KNOWN.swap(true, Ordering::Relaxed) || can {
-            return;
+    /// What the system lacks to play videos, while the person wasn't told so beside a video. Never in a
+    /// private window, which can't remember that it was said.
+    fn lack_of_codecs(&self) -> Option<Missing> {
+        if self.is_private() || self.paths.codecs_told_file().exists() {
+            return None;
         }
-        if let Some(address) = self.tabs.get(tab).map(|t| t.url.clone()) {
-            self.on_question(tab, Question { id: hold(|_| {}), address, ask: Ask::Codecs });
+        platform::missing_codecs()
+    }
+
+    /// A video of this tab can't play, and its engine lacks the codec: said once in a profile.
+    fn on_video_failed(&mut self, tab: TabId) {
+        let Some(missing) = self.lack_of_codecs() else { return };
+        let Some(address) = self.tabs.get(tab).map(|t| t.url.clone()) else { return };
+        // A disk that keeps no mark would bring the panel back with each video.
+        if let Err(e) = owner_only::create_file(&self.paths.codecs_told_file()) {
+            return tracing::warn!("could not note that the missing codecs were named: {e}");
         }
+        // `packaging/linux/try_codecs.sh` runs this very command.
+        tracing::info!("a video needs codecs of the system: {}", missing.command.as_deref().unwrap_or("no command"));
+        self.on_question(tab, Question { id: hold(|_| {}), address, ask: Ask::Codecs(missing) });
     }
 
     /// The page of a tab asks for another tab. `click`: what the engine knows about how the person
@@ -3831,7 +3832,6 @@ impl Browser {
                     _ => {}
                 }
             }
-            ScriptKind::Codecs => self.on_codecs(tab, result),
             ScriptKind::Plays => {
                 // It may be back, or do something else by now: then this is asked again when that is over.
                 let quiet = self.tabs.get(tab).is_some_and(|t| !t.playing_audio && !t.loading);
@@ -4474,6 +4474,11 @@ impl Browser {
             IpcMessage::PromptAnswer { id, yes, remember, stop, text, password } => {
                 self.answer_question(id, Reply { yes, remember, text, password }, stop);
             }
+            IpcMessage::VideoFailed { token } => {
+                if let Some(id) = source_tab.filter(|&id| self.views.verify_tab_token(id, &token)) {
+                    self.on_video_failed(id);
+                }
+            }
             IpcMessage::AskHandler { scheme, url, token } => {
                 if let Some(id) = source_tab.filter(|&id| self.views.verify_tab_token(id, &token)) {
                     self.on_handler_asked(id, scheme, url);
@@ -4756,6 +4761,17 @@ impl Browser {
                     platform::make_default_browser(move |done| {
                         let _ = proxy.send_event(UserEvent::DefaultBrowserAsked { window, tab, cap, done });
                     });
+                }
+            }
+            IpcMessage::GetVideoPackages => {
+                if let Some(id) = source_tab {
+                    let answer = serde_json::json!({ "type": "videoPackages", "missing": platform::missing_codecs() });
+                    self.send_to_page(id, cap, &answer);
+                }
+            }
+            IpcMessage::CopyVideoCommand => {
+                if let Some(command) = platform::missing_codecs().and_then(|missing| missing.command) {
+                    self.copy_text_to_clipboard(&command);
                 }
             }
             IpcMessage::SetShortcutIcons => {

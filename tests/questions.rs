@@ -34,7 +34,7 @@ const HELPERS: &str = r#"
     { kind: "outside", scheme: "mailto", message: "mailto:a@b.c", remember: true },
     { kind: "outside", scheme: "zoommtg", message: "zoommtg://x", remember: true });
   var OTHERS = [{ kind: "message", message: "Hi" }, { kind: "confirm", message: "Sure?" },
-    { kind: "input", message: "Name?", text: "Ana" }, { kind: "leave" }, { kind: "codecs" }, { kind: "signIn", message: "Router" }];
+    { kind: "input", message: "Name?", text: "Ana" }, { kind: "leave" }, { kind: "codecs", system: "Ubuntu", packages: ["gstreamer1.0-libav"], command: "sudo apt install gstreamer1.0-libav" }, { kind: "signIn", message: "Router" }];
 "#;
 
 fn run_in(language: &str, scenario: &str) {
@@ -273,6 +273,28 @@ fn what_an_extension_cannot_do_is_said_before_what_it_may() {
                show({ panel: "extensions", width: 340, items: [], review: review });
                same(PANEL.querySelectorAll("p").filter(function (p) { return p.className === "note warn"; }).length, 0, text(PANEL));
                same(labels().join("|"), MB.t("extensions.cancel") + "|" + MB.t("extensions.accept"));"#,
+        );
+    }
+}
+
+/// It names the package and gives the command. The page that failed never gets to say what is copied.
+#[test]
+fn a_missing_codec_has_its_package_and_its_command() {
+    for (language, _) in gunwale::i18n::available_languages() {
+        run_in(
+            language,
+            r#"var ASKS = OTHERS.filter(function (q) { return q.kind === "codecs"; })[0];
+               show(ASKS);
+               same(text(PANEL).indexOf("Ubuntu") > 0 && text(PANEL).indexOf("sudo apt install gstreamer1.0-libav") > 0, true, text(PANEL));
+               var buttons = PANEL.querySelectorAll("button");
+               buttons[0].click();
+               same([messages("copyVideoCommand").length, buttons[0].textContent, answers()], [1, MB.t("videos.copied"), []], "copied, and still open");
+               same(messages("copyVideoCommand")[0], { cmd: "copyVideoCommand" }, "no text goes along");
+               buttons[1].click();
+               same(answers(), [[7, true, false, false]], "done");
+               show({ kind: "codecs", system: "", packages: ["gst-libav"], command: null });
+               same(PANEL.querySelectorAll("button").length, 1, "nothing to copy where no command is known");
+               same(text(PANEL).indexOf(MB.t("videos.noCommand")) > 0, true, text(PANEL));"#,
         );
     }
 }
