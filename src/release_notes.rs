@@ -376,6 +376,12 @@ mod tests {
             "the files are of another version"
         );
 
+        // A section pasted twice went unseen when the version changed.
+        let headings: Vec<&str> = text.lines().filter(|line| line.starts_with("## ")).collect();
+        for (at, heading) in headings.iter().enumerate() {
+            assert!(!headings[..at].contains(heading), "twice: {heading}");
+        }
+
         let all = read(text);
         for (language, _) in i18n::available_languages() {
             let notes = all.for_language(language);
