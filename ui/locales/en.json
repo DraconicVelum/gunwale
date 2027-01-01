@@ -1821,6 +1821,8 @@
     "all": "All files"
   },
   "dialogs": {
+    "codecs": "{site} can’t play videos on this computer yet",
+    "codecsText": "Your system is missing a package that decodes sound and video. Install gstreamer1.0-libav (Arch: gst-libav; Fedora: gstreamer1-plugin-libav; openSUSE: gstreamer-plugins-libav). Then close all windows and open {app} again.",
     "leave": "Leave {site}?",
     "leaveText": "What you wrote there may be lost.",
     "stay": "Stay",

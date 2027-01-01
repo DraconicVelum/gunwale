@@ -284,6 +284,9 @@ compile_error!("This browser currently supports Windows, Linux and macOS only.")
 /// belongs to the engine's process: there a script in each page tells (`webview::used_script`).
 pub const SEES_INPUT: bool = cfg!(not(target_os = "windows"));
 
+/// The engine decodes with the packages of the system (GStreamer), and some of them can be missing.
+pub const CODECS_MAY_BE_MISSING: bool = cfg!(target_os = "linux");
+
 static LAST_INPUT: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 
 /// The last click, key or scrolling in a window of this program, where [`SEES_INPUT`].

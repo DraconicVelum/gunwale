@@ -1601,6 +1601,9 @@
           : [e(content.byStore ? "leavesStore" : "leavesText")],
         answers: [yes, no],
       });
+    } else if (kind === "codecs") {
+      yes = { label: d("ok"), kind: "primary", first: true, run: yes.run };
+      ask({ glyph: icon("warning"), title: d("codecs"), content: [d("codecsText")], answers: [yes] });
     } else if (kind === "leave") {
       no = { label: d("stay"), kind: "primary", run: no.run };
       yes = { label: d("leaveNow"), run: yes.run };

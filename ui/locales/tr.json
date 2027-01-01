@@ -1821,6 +1821,8 @@
     "all": "Tüm dosyalar"
   },
   "dialogs": {
+    "codecs": "{site} bu bilgisayarda henüz video oynatamıyor",
+    "codecsText": "Sisteminizde sesi ve videoyu çözen bir paket eksik. gstreamer1.0-libav paketini yükleyin (Arch: gst-libav; Fedora: gstreamer1-plugin-libav; openSUSE: gstreamer-plugins-libav). Sonra tüm pencereleri kapatıp {app} uygulamasını yeniden açın.",
     "leave": "{site} sayfasından çıkılsın mı?",
     "leaveText": "Orada yazdıklarınız kaybolabilir.",
     "stay": "Kal",

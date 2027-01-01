@@ -1821,6 +1821,8 @@
     "all": "Todos os arquivos"
   },
   "dialogs": {
+    "codecs": "{site} ainda não consegue tocar vídeos neste computador",
+    "codecsText": "Falta no seu sistema um pacote que decodifica som e vídeo. Instale gstreamer1.0-libav (Arch: gst-libav; Fedora: gstreamer1-plugin-libav; openSUSE: gstreamer-plugins-libav). Depois feche todas as janelas e abra o {app} de novo.",
     "leave": "Sair de {site}?",
     "leaveText": "O que você escreveu ali pode se perder.",
     "stay": "Ficar",
